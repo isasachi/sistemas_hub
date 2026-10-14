@@ -14,6 +14,14 @@
 // $0 de LLM: solo el conteo del SSR (~2s por anunciante). No re-verifica las
 // reglas — si un anunciante cambió de producto, eso lo corrige el pipeline
 // completo, no este refresco.
+//
+// ⚠️ EL CONTEO ES EN EL PAÍS DE LA FILA (`row.country`), no global: `ad_count`
+// decide el rango, y el rango se mide en el país del producto. Hasta el
+// 2026-10-14 este script leía `country=ALL` y deshacía en cada vuelta lo que
+// `remedir-rangos.ts` corrigió (64 de 320 productos habían bajado de rango).
+// Consecuencia buscada: 0 anuncios EN ESE PAÍS = baja, aunque paute en otros —
+// el buscador promete "se está pautando en <país>". Filas sin país (legado)
+// siguen midiéndose global.
 import './bootstrap'
 import { launchScraperContext, runPool, isPersistentlyBlocked, noteNavResult, CONCURRENCY } from '../lib/product-hunter/scraper'
 import { fetchAdCount } from '../lib/product-hunter/ad-count'
@@ -33,7 +41,7 @@ async function main() {
   let reRangeados = 0
   try {
     const settled = await runPool(rows, pages, async (row, page) => {
-      const count = await fetchAdCount(page, row.page_id)
+      const count = await fetchAdCount(page, row.page_id, row.country)
       noteNavResult(count === null ? 0 : 1)
       const outcome = await saveRefresh(row.niche, row.page_id, count, row.status === 'inactivo')
       return { row, count, outcome }

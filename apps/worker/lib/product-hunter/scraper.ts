@@ -257,9 +257,12 @@ export function searchUrl(keyword: string, country: string): string {
   return `https://www.facebook.com/ads/library/?${p}`
 }
 
-export function pageUrl(pageId: string): string {
+// `country` acota los anuncios a ese mercado. El RANGO del buscador se mide en el
+// país del producto (agents/buscador-productos.md, "EL RANGO SE MIDE EN EL PAÍS
+// DEL PRODUCTO"); 'ALL' es volumen mundial y sirve para creativos, no para rangos.
+export function pageUrl(pageId: string, country = 'ALL'): string {
   const p = new URLSearchParams({
-    active_status: 'active', ad_type: 'all', country: 'ALL',
+    active_status: 'active', ad_type: 'all', country,
     is_targeted_country: 'false', media_type: 'all', search_type: 'page',
     'sort_data[mode]': 'total_impressions', 'sort_data[direction]': 'desc',
     view_all_page_id: pageId,

@@ -17,13 +17,19 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 // null = no se pudo leer (página rara o navegación bloqueada). 0 = el anunciante
 // existe pero no tiene anuncios activos. La diferencia importa: solo el 0
 // justifica dar de baja un producto.
-export async function fetchAdCount(page: Page, pageId: string): Promise<number | null> {
+//
+// ⚠️ PASÁ EL PAÍS cuando el número va a `ad_count`. Sin país cuenta el volumen
+// MUNDIAL, y `ad_count` decide el RANGO, que se mide en el país del producto:
+// InvigorFate tiene 685 anuncios en el mundo y 47 en México. Hasta el
+// 2026-10-14 `refresh-active` y `scrape-raw` escribían el global y pisaban lo
+// que `remedir-rangos` había corregido.
+export async function fetchAdCount(page: Page, pageId: string, country: string | null = 'ALL'): Promise<number | null> {
   if (isPersistentlyBlocked()) throw new PersistentBlockError()
   const gate = rateGateMs()
   if (gate > 0) await sleep(gate)
   if (JITTER_MS) await sleep(Math.random() * JITTER_MS)
 
-  await page.goto(pageUrl(pageId), { timeout: 30_000, waitUntil: 'domcontentloaded' })
+  await page.goto(pageUrl(pageId, country ?? 'ALL'), { timeout: 30_000, waitUntil: 'domcontentloaded' })
   const deadline = Date.now() + COUNT_TIMEOUT_MS
   while (Date.now() < deadline) {
     const count = await page.evaluate(() => {

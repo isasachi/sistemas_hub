@@ -176,7 +176,8 @@ async function scrapeRawNiche(niche: string): Promise<void> {
     )
 
     const counted = await runPool(toCount, pages, async (c, page: Page) => {
-      const adCount = await fetchAdCount(page, c.pageId)
+      // En el país donde se lo encontró: es el que decide el rango (ver fetchAdCount).
+      const adCount = await fetchAdCount(page, c.pageId, c.country)
       noteNavResult(adCount === null ? 0 : 1)
       return { c, adCount }
     })
