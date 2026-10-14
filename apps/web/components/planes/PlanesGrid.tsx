@@ -16,10 +16,10 @@ import { PLANS, TIERS, RAW_BUCKETS, RAW_BUCKET_LABEL, precioUSD, unlocksBucket, 
  * El sistema tiene dos ejes y aquí caen justos:
  *   · CARMESÍ = acción, y "un solo objeto carmesí pleno por pantalla". Se lo
  *     lleva Scale, que es el plan que queremos que se elija.
- *   · CREMA = prestigio (`.jr-btn-gold` es "el único relleno crema del sistema",
- *     17.14:1 sobre granate). Se lo lleva Empire, que tiene que leerse premium
- *     sin robarle el carmesí a Scale.
- * Start queda en el botón secundario: presente, sin pelear.
+ *   · CREMA = prestigio (botón `prestige`, granate sobre crema = 17:1). Se lo
+ *     lleva Empire, que tiene que leerse premium sin robarle el carmesí a Scale.
+ * Start queda en el botón secundario: presente, sin pelear. Las variantes las
+ * resuelve `PlanCTA` (`variant`), que deja `data-variant` en el `<a>` para los tests.
  *
  * ── El layout: paneles hundidos, no una lista plana ─────────────────────────
  * Tomado de una referencia visual que el dueño del repo pasó (una tabla de
@@ -100,12 +100,13 @@ export const INCLUIDO_EN_TODOS = [
   },
 ];
 
+// Las etiquetas van en contorno, nunca rellenas: el único relleno carmesí de la
+// tabla es el CTA de Scale y el único crema el de Empire. Una etiqueta rellena
+// le robaría la jerarquía al botón (BRANDBOOK §2, "los dos ejes").
 const ETIQUETA_TONO = {
-  // Crema tenue: presente sin competir. El eyebrow carmesí le robaría la
-  // jerarquía al CTA (BRANDBOOK §2, "los dos ejes").
-  neutro: "border-white/[0.12] bg-white/[0.04] text-[#c9b4ae]",
-  accion: "border-transparent bg-[#bd1347] text-[#f6f2eb]",
-  prestigio: "border-transparent bg-[#e8dcd6] text-[#1e0811]",
+  neutro: "border-line-strong text-ink-muted",
+  accion: "border-line-strong text-action-text",
+  prestigio: "border-line-strong text-prestige",
 } as const;
 
 function Item({ texto, incluido, chip }: {
@@ -119,15 +120,13 @@ function Item({ texto, incluido, chip }: {
     <li className="flex items-start gap-2.5">
       <Icono
         aria-hidden
-        className={`mt-[3px] h-4 w-4 shrink-0 ${incluido ? "text-[#e8467a]" : "text-[#8d7470]"}`}
+        className={`mt-[3px] h-4 w-4 shrink-0 ${incluido ? "text-success" : "text-ink-faint"}`}
       />
-      <span
-        className={`font-[Lato] text-[14px] leading-[1.5] ${incluido ? "text-[#c9b4ae]" : "text-[#8d7470]"}`}
-      >
+      <span className={`text-ui tnum ${incluido ? "text-ink-muted" : "text-ink-faint"}`}>
         {texto}
       </span>
       {chip && (
-        <span className="ml-auto mt-[1px] shrink-0 whitespace-nowrap rounded-full bg-white/[0.06] px-2 py-0.5 font-[Lato] text-[10px] font-bold text-[#a98c88]">
+        <span className="ml-auto shrink-0 whitespace-nowrap rounded-chip border border-line-strong px-2 py-0.5 text-caption font-bold text-ink-subtle">
           {chip}
         </span>
       )}
@@ -146,9 +145,9 @@ function Panel({ titulo, Icono, children }: {
   children: React.ReactNode;
 }) {
   return (
-    <div className="rounded-xl border border-white/[0.07] bg-white/[0.04] p-4">
-      <p className="mb-3 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#efe7e0]">
-        <Icono className="h-3.5 w-3.5 shrink-0" aria-hidden />
+    <div className="rounded-card border border-line bg-panel p-4">
+      <p className="mb-3 flex items-center gap-1.5 text-label font-bold uppercase tracking-[0.14em] text-ink-head">
+        <Icono className="h-3.5 w-3.5 shrink-0 text-ink-subtle" aria-hidden />
         {titulo}
       </p>
       <ul className="flex list-none flex-col gap-2.5 p-0">{children}</ul>
@@ -186,13 +185,14 @@ export function PlanesGrid({ hrefDe, actual = null, bloqueado = false }: PlanesG
         // al final de la card. Va a ancho completo: es el objeto de acción de la
         // columna y en la referencia es lo primero que se ve después del número.
         const boton = esActual ? (
-          <p className="rounded-lg border border-white/[0.12] py-3 text-center font-[Lato] text-[14px] text-[#a98c88]">
+          <p className="flex h-12 items-center justify-center gap-2 rounded-control border border-line-focus text-body font-bold text-ink">
+            <Check className="h-4 w-4 text-success" aria-hidden />
             Tu plan actual
           </p>
         ) : bloqueado ? (
           // Mismo recuadro que "Tu plan actual", más apagado: ahora este texto
           // ocupa el hueco del botón a media card y suelto se leía huérfano.
-          <p className="rounded-lg border border-dashed border-white/[0.10] py-3 text-center font-[Lato] text-[13px] text-[#8d7470]">
+          <p className="flex h-12 items-center justify-center rounded-control border border-dashed border-line-strong text-ui text-ink-subtle">
             Ya incluido en tu acceso
           </p>
         ) : (
@@ -204,9 +204,7 @@ export function PlanesGrid({ hrefDe, actual = null, bloqueado = false }: PlanesG
             tier={tier}
             actual={actual}
             href={hrefDe(tier)}
-            className={`block w-full rounded-lg px-6 py-3.5 text-center font-[Lato] text-[14px] font-semibold no-underline ${
-              tier === 2 ? "lp-cta" : tier === 3 ? "jr-btn-gold" : "lp-btn"
-            }`}
+            variant={tier === 2 ? "primary" : tier === 3 ? "prestige" : "secondary"}
           >
             {copy.cta}
           </PlanCTA>
@@ -215,15 +213,15 @@ export function PlanesGrid({ hrefDe, actual = null, bloqueado = false }: PlanesG
         return (
           <div
             key={tier}
-            className={`lp-card ${tier === 3 ? "lp-leak" : ""} flex h-full flex-col p-8 ${
-              destacado ? "border-[rgba(232,70,122,0.45)] lg:-mt-4 lg:pb-10" : ""
+            className={`relative flex h-full flex-col rounded-panel border bg-raised p-6 md:p-8 ${tier === 3 ? "ds-leak" : ""} ${
+              destacado ? "border-line-focus shadow-lift lg:-mt-4 lg:pb-10" : "border-line"
             }`}
           >
             <div className="flex items-start justify-between gap-3">
-              <span className="lp-label !text-[10px] !text-[#c9b4ae]">{plan.nombre}</span>
+              <span className="text-label font-bold uppercase tracking-[0.14em] text-ink-muted">{plan.nombre}</span>
               <span
-                className={`flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] ${
-                  esActual ? "border-white/[0.28] bg-white/[0.10] text-[#f6f2eb]" : ETIQUETA_TONO[copy.etiqueta.tono]
+                className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-label font-bold uppercase tracking-[0.08em] ${
+                  esActual ? "border-line-focus bg-overlay text-ink" : ETIQUETA_TONO[copy.etiqueta.tono]
                 }`}
               >
                 {!esActual && <copy.etiqueta.Icono className="h-3 w-3" aria-hidden />}
@@ -234,7 +232,7 @@ export function PlanesGrid({ hrefDe, actual = null, bloqueado = false }: PlanesG
             {/* min-h = dos renglones. El copy de cada plan tiene largo distinto y
                 sin reservar el alto los paneles de las tres columnas arrancan a
                 alturas distintas: comparar deja de ser leer una fila. */}
-            <p className="mt-2 min-h-[39px] font-[Lato] text-[13px] leading-[1.5] text-[#a98c88]">
+            <p className="mt-2 min-h-[39px] text-small text-ink-subtle">
               {copy.para}
             </p>
 
@@ -242,13 +240,13 @@ export function PlanesGrid({ hrefDe, actual = null, bloqueado = false }: PlanesG
                 al final de la card, detrás de tres bloques de features: quien ya se
                 decidió por el precio tenía que recorrerlos igual para encontrarlo. */}
             <div className="mt-6 flex items-baseline gap-2">
-              <span className="readout text-[44px] font-bold leading-none text-[#f6f2eb]">
+              <span className="text-[44px] font-bold leading-none text-ink tnum">
                 {precioUSD(plan)}
               </span>
-              <span className="font-[Lato] text-[13px] text-[#8d7470]">/ mes</span>
+              <span className="text-small text-ink-subtle">/ mes</span>
             </div>
 
-            <p className="mt-3 min-h-[42px] font-[Lato] text-[14px] leading-[1.5] text-[#efe7e0]">
+            <p className="mt-3 min-h-[42px] text-ui text-ink-head">
               {copy.promesa}
             </p>
 
@@ -283,7 +281,7 @@ export function PlanesGrid({ hrefDe, actual = null, bloqueado = false }: PlanesG
                 diferencia nada, así que no merece un panel propio compitiendo con
                 los dos de arriba, que son los que sí cambian entre columnas. */}
             <div className="mt-6">
-              <p className="mb-2.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#a98c88]">
+              <p className="mb-2.5 flex items-center gap-1.5 text-label font-bold uppercase tracking-[0.14em] text-ink-subtle">
                 <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />
                 Incluido también
               </p>
@@ -304,16 +302,16 @@ export function PlanesGrid({ hrefDe, actual = null, bloqueado = false }: PlanesG
 export function IncluidoEnTodos() {
   return (
     <section className="mt-12">
-      <p className="mb-6 text-center text-[11px] font-semibold uppercase tracking-[0.18em] text-[#a98c88]">
+      <p className="mb-6 text-center text-label font-bold uppercase tracking-[0.14em] text-ink-subtle">
         Todo esto está incluido en cualquier plan
       </p>
       <div className="mx-auto grid max-w-[900px] gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
         {INCLUIDO_EN_TODOS.map((i) => (
           <div key={i.titulo} className="flex items-start gap-2.5">
-            <Check className="mt-[3px] h-4 w-4 shrink-0 text-[#e8467a]" aria-hidden />
+            <Check className="mt-[3px] h-4 w-4 shrink-0 text-success" aria-hidden />
             <div>
-              <p className="font-[Lato] text-[14px] font-bold text-[#efe7e0]">{i.titulo}</p>
-              <p className="mt-0.5 font-[Lato] text-[13px] leading-[1.5] text-[#a98c88]">
+              <p className="text-ui font-bold text-ink-head">{i.titulo}</p>
+              <p className="mt-0.5 text-small text-ink-subtle">
                 {i.detalle}
               </p>
             </div>

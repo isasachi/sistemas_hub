@@ -2,9 +2,10 @@
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
-import { Loader2, Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import type { AuthState } from "@/app/actions/auth";
 import { createClient } from "@/lib/supabase/client";
+import { Button, Field, Input, Notice, StatusLine } from "@/components/ds";
 
 type Mode = "login" | "signup";
 
@@ -36,14 +37,24 @@ const COPY = {
   },
 } as const;
 
+/** El logo de Google lleva SUS colores: es la marca de un tercero, no chrome del hub. */
 function GoogleIcon() {
   return (
-    <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" aria-hidden>
+    <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" aria-hidden>
       <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1Z" />
       <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23Z" />
       <path fill="#FBBC05" d="M5.84 14.1a6.6 6.6 0 0 1 0-4.2V7.06H2.18a11 11 0 0 0 0 9.88l3.66-2.84Z" />
       <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1A11 11 0 0 0 2.18 7.06l3.66 2.84C6.71 7.31 9.14 5.38 12 5.38Z" />
     </svg>
+  );
+}
+
+function FieldError({ id, children }: { id: string; children?: string }) {
+  if (!children) return null;
+  return (
+    <div id={id}>
+      <StatusLine tone="danger">{children}</StatusLine>
+    </div>
   );
 }
 
@@ -70,103 +81,94 @@ export function AuthForm({ mode, action, next, initialError }: AuthFormProps) {
     if (error) setGoogleLoading(false);
   }
 
+  const emailError = state.fieldErrors?.email;
+  const passwordError = state.fieldErrors?.password;
+
   return (
-    <div className="jr-card lp-leak jr-rise w-full max-w-[400px] rounded-2xl p-7">
-      <h1 className="relative mb-1 text-[22px] text-[#f6f2eb]">{c.title}</h1>
-      <p className="relative mb-6 font-[Lato] text-[13px] leading-[1.5] text-[#c9b4ae]">{c.subtitle}</p>
+    <div className="w-full max-w-[420px] rounded-panel border border-line bg-panel p-6 shadow-card sm:p-8">
+      <h1 className="m-0 text-h2">{c.title}</h1>
+      <p className="mt-2 text-ui text-ink-muted">{c.subtitle}</p>
 
       {/* Google OAuth */}
-      <button
-        type="button"
+      <Button
+        variant="secondary"
+        size="lg"
+        block
+        className="mt-6"
         onClick={signInWithGoogle}
         disabled={googleLoading || pending}
-        className="relative w-full flex items-center justify-center gap-2.5 bg-white/[0.04] border border-white/[0.12] hover:bg-white/[0.07] hover:border-white/[0.2] rounded-xl py-2.5 text-[14px] font-semibold text-[#efe7e0] transition-all duration-200 cursor-pointer disabled:opacity-50"
+        loading={googleLoading}
+        icon={<GoogleIcon />}
       >
-        {googleLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <GoogleIcon />}
         {c.google}
-      </button>
+      </Button>
 
       {/* Divisor */}
-      <div className="relative flex items-center gap-3 my-5">
-        <div className="flex-1 h-px bg-white/[0.08]" />
-        <span className="text-[11px] text-[#a98c88] uppercase tracking-[1px]">o con email</span>
-        <div className="flex-1 h-px bg-white/[0.08]" />
+      <div className="my-6 flex items-center gap-3" aria-hidden>
+        <span className="h-px flex-1 bg-line" />
+        <span className="text-label font-bold uppercase tracking-[0.14em] text-ink-subtle">o con email</span>
+        <span className="h-px flex-1 bg-line" />
       </div>
 
-      <form action={formAction} className="relative flex flex-col gap-4">
+      <form action={formAction} className="flex flex-col gap-5">
         {next && <input type="hidden" name="next" value={next} />}
 
-        {/* Email */}
-        <div>
-          <label htmlFor="email" className="block text-[12px] font-semibold text-[#c9b4ae] mb-1.5">
-            Email
-          </label>
-          <input
+        <Field label="Email" htmlFor="email">
+          <Input
             id="email"
             name="email"
             type="email"
             inputMode="email"
             autoComplete="email"
             placeholder="tu@email.com"
-            className="jr-field w-full rounded-xl px-3.5 py-2.5 text-[14px]"
+            aria-invalid={emailError ? true : undefined}
+            aria-describedby={emailError ? "email-error" : undefined}
           />
-          {state.fieldErrors?.email && (
-            <p className="text-[12px] text-[#fca5a5] mt-1.5">{state.fieldErrors.email}</p>
-          )}
-        </div>
+          <FieldError id="email-error">{emailError}</FieldError>
+        </Field>
 
-        {/* Contraseña */}
-        <div>
-          <label htmlFor="password" className="block text-[12px] font-semibold text-[#c9b4ae] mb-1.5">
-            Contraseña
-          </label>
+        <Field label="Contraseña" htmlFor="password">
           <div className="relative">
-            <input
+            <Input
               id="password"
               name="password"
               type={showPw ? "text" : "password"}
               autoComplete={mode === "login" ? "current-password" : "new-password"}
               placeholder={mode === "signup" ? "Mínimo 8 caracteres" : "Tu contraseña"}
-              className="jr-field w-full rounded-xl px-3.5 py-2.5 pr-11 text-[14px]"
+              className="pr-12"
+              aria-invalid={passwordError ? true : undefined}
+              aria-describedby={passwordError ? "password-error" : undefined}
             />
             <button
               type="button"
               onClick={() => setShowPw((s) => !s)}
               aria-label={showPw ? "Ocultar contraseña" : "Mostrar contraseña"}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-[#a98c88] hover:text-[#efe7e0] transition-colors cursor-pointer"
+              className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-control text-ink-subtle transition-colors duration-200 ease-brand hover:text-ink"
             >
-              {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              {showPw ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
             </button>
           </div>
-          {state.fieldErrors?.password && (
-            <p className="text-[12px] text-[#fca5a5] mt-1.5">{state.fieldErrors.password}</p>
-          )}
-        </div>
+          <FieldError id="password-error">{passwordError}</FieldError>
+        </Field>
 
         {/* Error / aviso global */}
         {state.error && (
-          <div role="alert" className="bg-[rgba(233,61,61,0.08)] border border-[rgba(233,61,61,0.2)] rounded-xl px-3.5 py-2.5 text-[12px] text-[#fca5a5] leading-[1.5]">
-            {state.error}
+          <div role="alert" className="rounded-control border border-line-strong bg-raised px-4 py-3">
+            <StatusLine tone="danger" size="ui">
+              {state.error}
+            </StatusLine>
           </div>
         )}
-        {state.notice && (
-          <div role="status" className="rounded-xl border border-[rgba(246,242,235,0.3)] bg-[rgba(246,242,235,0.08)] px-3.5 py-2.5 text-[12px] leading-[1.5] text-[#e8dcd6]">
-            {state.notice}
-          </div>
-        )}
+        {state.notice && <Notice tone="success" title={state.notice} />}
 
-        <button
-          type="submit"
-          disabled={pending || googleLoading}
-          className="jr-cta mt-1 w-full rounded-xl py-3 text-[14px] cursor-pointer"
-        >
-          {pending ? <Loader2 className="w-4 h-4 animate-spin" /> : c.submit}
-        </button>
+        <Button type="submit" variant="primary" size="lg" block loading={pending} disabled={googleLoading}>
+          {c.submit}
+        </Button>
       </form>
 
-      <p className="relative mt-5 text-center text-[13px] text-[#a98c88]">
+      <p className="mt-6 text-center text-ui text-ink-subtle">
         {c.altText}{" "}
-        <Link href={c.altLink} className="text-[#e8467a] font-semibold no-underline hover:underline">
+        <Link href={c.altLink} className="font-bold text-action-text no-underline hover:text-ink hover:underline">
           {c.altCta}
         </Link>
       </p>

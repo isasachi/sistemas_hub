@@ -1,3 +1,5 @@
+import { Seccion } from "@/components/views/cuenta/StandaloneHeader";
+
 /**
  * Piezas compartidas por la lista y la ficha. Server components: nada de estado.
  *
@@ -22,10 +24,11 @@ export const ESTADO: Record<string, { texto: string; tono: "ok" | "aviso" | "mal
   drafted: { texto: "Sin completar", tono: "aviso" },
 };
 
+/** Color de texto por tono. Las insignias llevan siempre la palabra: el color no va solo. */
 export const TONO: Record<"ok" | "aviso" | "malo", string> = {
-  ok: "border-emerald-400/30 bg-emerald-400/10 text-emerald-300",
-  aviso: "border-amber-400/30 bg-amber-400/10 text-amber-300",
-  malo: "border-[rgba(233,61,61,0.3)] bg-[rgba(233,61,61,0.1)] text-[#fca5a5]",
+  ok: "text-success",
+  aviso: "text-warning",
+  malo: "text-danger",
 };
 
 /**
@@ -58,16 +61,13 @@ export function Card({
   children: React.ReactNode;
 }) {
   return (
-    <section className="jr-card rounded-2xl p-6">
-      <h2 className="relative mb-1 text-[17px] text-[#f6f2eb]">{title}</h2>
-      {description && (
-        <p className="relative mb-4 text-[12px] leading-[1.6] text-[#a98c88]">{description}</p>
-      )}
-      <div className={`relative ${description ? "" : "mt-4"}`}>{children}</div>
-    </section>
+    <Seccion title={title} description={description}>
+      {children}
+    </Seccion>
   );
 }
 
+/** Insignia chica (Admin, Cortesía, +N créditos): contorno y palabra. */
 export function Insignia({
   tono,
   children,
@@ -77,9 +77,12 @@ export function Insignia({
 }) {
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${TONO[tono]}`}
+      className={`inline-flex items-center gap-1 rounded-full border border-line-strong bg-panel px-2 py-0.5 text-caption font-bold ${TONO[tono]}`}
     >
       {children}
     </span>
   );
 }
+
+/** Insignia de estado de la suscripción (la del cliente, reusada). */
+export { EstadoBadge } from "@/components/views/cuenta/StandaloneHeader";

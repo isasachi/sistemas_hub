@@ -91,6 +91,94 @@
   --color-border-brand: rgba(232, 70, 122, 0.35);
 }
 
+/* ══════════════════════════════════════════════════════════════════
+   TOKENS DE PRODUCTO — sistema "Legacy Brand"
+   ------------------------------------------------------------------
+   Es la capa que usan TODAS las pantallas del hub (components/ds,
+   components/shell, components/views). Regla del sistema: ningún hex
+   en TSX; si falta un rol, se agrega acá.
+
+   Superficies, de abajo hacia arriba:
+     canvas → panel → raised → overlay
+   (fondo de la app → menú y panel de herramienta → cards → popovers,
+   chip activo, skeletons).
+
+   Texto: ink (valores), ink-head (titulares), ink-muted (cuerpo),
+   ink-subtle (labels, metadata), ink-faint (piso, 4.91:1).
+
+   Un solo carmesí por pantalla: `action` es RELLENO (3.05:1, no sirve
+   de texto). Todo carmesí que sea texto o icono es `action-text`.
+   ══════════════════════════════════════════════════════════════════ */
+@theme {
+  --color-canvas: #0d0308;
+  --color-panel: #14050a;
+  --color-raised: #1e0811;
+  --color-overlay: #2a0f1a;
+
+  --color-ink: #f6f2eb;
+  --color-ink-head: #efe7e0;
+  --color-ink-muted: #c9b4ae;
+  --color-ink-subtle: #a98c88;
+  --color-ink-faint: #967b76;
+  --color-on-prestige: #1e0811;
+
+  --color-action: #bd1347;
+  --color-action-hover: #cc1a52;
+  --color-action-text: #e8467a;
+  --color-prestige: #e8dcd6;
+
+  --color-line-soft: rgba(246, 242, 235, 0.07);
+  --color-line: rgba(246, 242, 235, 0.09);
+  --color-line-strong: rgba(246, 242, 235, 0.14);
+  --color-line-focus: rgba(246, 242, 235, 0.28);
+  --color-veil: rgba(246, 242, 235, 0.04);
+  --color-scrim: rgba(13, 3, 8, 0.6);
+
+  /* Marcadores de contenido del CLIENTE (la imagen que va a generar la IA).
+     No son del chrome: imitan papel para que un marcador no se lea como UI. */
+  --color-preview-paper: #ebe5dc;
+  --color-preview-line: #b9b0a6;
+  --color-preview-ink: #6b625a;
+
+  --color-success: #3ed88a;
+  --color-success-deep: #0f3a34;
+  --color-warning: #f6ad55;
+  --color-danger: #ff5a3c;
+  --color-info: #4aa3ff;
+
+  /* Los 9 tamaños del sistema y ninguno más. */
+  --text-display: 40px;
+  --text-display--line-height: 1.1;
+  --text-h1: 32px;
+  --text-h1--line-height: 1.2;
+  --text-h2: 24px;
+  --text-h2--line-height: 1.25;
+  --text-h3: 20px;
+  --text-h3--line-height: 1.3;
+  --text-body: 16px;
+  --text-body--line-height: 1.55;
+  --text-ui: 14px;
+  --text-ui--line-height: 1.45;
+  --text-small: 13px;
+  --text-small--line-height: 1.45;
+  --text-caption: 12px;
+  --text-caption--line-height: 1.4;
+  --text-label: 11px;
+  --text-label--line-height: 1.3;
+
+  --radius-chip: 8px;
+  --radius-control: 12px;
+  --radius-card: 16px;
+  --radius-panel: 24px;
+
+  --shadow-card: 0 4px 12px 0 rgba(8, 2, 5, 0.45);
+  --shadow-lift: 0 8px 30px 0 rgba(8, 2, 5, 0.55);
+  --shadow-modal: inset 0 1px 0 0 rgba(246, 242, 235, 0.04), 0 20px 60px 0 rgba(8, 2, 5, 0.55);
+  --shadow-warm: 0 8px 30px 0 rgba(189, 19, 71, 0.4);
+
+  --ease-brand: cubic-bezier(0.29, 0.63, 0.44, 1);
+}
+
 :root {
   /* ── Superficies — la familia granate del logotipo ────────── */
   --bg: #0d0308;
@@ -241,11 +329,132 @@
     letter-spacing: -0.01em;
     color: var(--text-head);
   }
-  /* Foco visible siempre — anillo carmesí (BRANDBOOK §6). */
+  /* Foco visible siempre: contorno SÓLIDO de 2px en action-text con 2px de
+     separación. El anillo translúcido anterior daba 2.3:1 y no cumplía. */
   :focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 3px rgba(232, 70, 122, 0.35);
-    border-radius: 6px;
+    outline: 2px solid var(--color-action-text);
+    outline-offset: 2px;
+  }
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  /* Barras de scroll del sistema: finas, hairline crema sobre transparente.
+     La nativa de Windows (gris, con flechas) rompía el panel de categorías.
+     `scrollbar-*` cubre Firefox y Chromium ≥121; el bloque webkit es para
+     Safari, que todavía no lo implementa. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+  *:hover {
+    scrollbar-color: var(--color-line-focus) transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-line-strong);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--color-line-focus);
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   PRODUCTO — piezas que Tailwind no expresa bien
+   ══════════════════════════════════════════════════════════════════ */
+
+/* Cifras que cambian: ancho uniforme. */
+.tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+/* La fuga de luz: barra crema de 1px que se apaga al cruzar el borde
+   superior de la card. La usa la ficha y el panel de detalle. */
+.ds-leak {
+  position: relative;
+}
+.ds-leak::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(246, 242, 235, 0.55), rgba(246, 242, 235, 0) 60%);
+}
+
+/* Skeleton. */
+.ds-shimmer {
+  background:
+    linear-gradient(100deg, rgba(246, 242, 235, 0) 30%, rgba(246, 242, 235, 0.05) 50%, rgba(246, 242, 235, 0) 70%),
+    var(--color-overlay);
+  background-size: 220% 100%;
+  animation: ds-shimmer 2.2s var(--ease-brand) infinite;
+}
+@keyframes ds-shimmer {
+  from { background-position: 180% 0; }
+  to { background-position: -80% 0; }
+}
+
+/* Pulso del marcador "Generando". */
+.ds-pulse {
+  animation: ds-pulse 1.6s var(--ease-brand) infinite;
+}
+@keyframes ds-pulse {
+  0%, 100% { opacity: 0.55; transform: scale(0.92); }
+  50% { opacity: 1; transform: scale(1); }
+}
+
+/* Entrada de paneles laterales. */
+.ds-slide-in {
+  animation: ds-slide-in 0.3s var(--ease-brand) both;
+}
+@keyframes ds-slide-in {
+  from { transform: translateX(24px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+.ds-fade-in {
+  animation: ds-fade-in 0.2s var(--ease-brand) both;
+}
+@keyframes ds-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Barras de progreso indeterminadas. */
+.ds-indeterminate {
+  animation: ds-indeterminate 1.4s var(--ease-brand) infinite;
+}
+@keyframes ds-indeterminate {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-shimmer,
+  .ds-pulse,
+  .ds-slide-in,
+  .ds-fade-in,
+  .ds-indeterminate,
+  .animate-spin {
+    animation: none;
+  }
+  .ds-lift:hover {
+    transform: none;
   }
 }
 

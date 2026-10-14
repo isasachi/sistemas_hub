@@ -1,17 +1,14 @@
-"use client";
+import { Suspense } from "react";
+import type { Metadata } from "next";
+import { AnunciosView } from "@/components/views/anuncios/AnunciosView";
 
-import ToolIntro from "@/components/tools/ui/ToolIntro";
-import { SESSION_KEY } from "@/store/wizard";
+export const metadata: Metadata = { title: "Generador de anuncios — Legacy Brand" };
 
-export default function GeneradorAnuncios() {
+// La vista lee `?s=<lote>` con useSearchParams: va dentro de Suspense.
+export default function GeneradorAnunciosPage() {
   return (
-    <ToolIntro
-      name="Generador de Anuncios"
-      slug="generador-anuncios"
-      sessionKey={SESSION_KEY}
-      title="Genera anuncios ganadores"
-      description="Sube el anuncio que quieres replicar y una foto de tu producto. Analizamos qué hace que funcione, adaptamos su estructura y mensaje a tu oferta y generamos la nueva creatividad lista para pautar."
-      cta="Crear mi anuncio"
-    />
+    <Suspense fallback={null}>
+      <AnunciosView />
+    </Suspense>
   );
 }

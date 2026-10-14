@@ -1,0 +1,569 @@
+"use client";
+
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Check, Circle, Download, Sparkles } from "lucide-react";
+import {
+  Button,
+  Chip,
+  EmptyState,
+  Input,
+  MultiChipGroup,
+  Notice,
+  SectionHeader,
+  SectionLabel,
+  Skeleton,
+  Spinner,
+  StatusLine,
+} from "@/components/ds";
+import { FichaCard, GenerateBar, HistoryButton, PanelSection, PendingSlot, ToolHeader, ToolLayout } from "@/components/tool/ToolLayout";
+import { HistoryDrawer } from "@/components/tool/HistoryDrawer";
+import { useFicha, useHub, usePorts } from "@/lib/client/HubProvider";
+import { useAction, useAsync, usePoll } from "@/lib/client/hooks";
+import type { BrandingCatalogo, BriefMarca, Marca } from "@/lib/client/ports";
+import { descargarArchivo } from "./Muestras";
+import { DireccionView, GuiaVacia, LogoGrid, PiezasGrid } from "./Resultados";
+
+const VACIO: BriefMarca = { nombre: "", vibras: [], estilos: [] };
+
+const mismoBrief = (a: BriefMarca, b: BriefMarca) =>
+  a.nombre.trim() === b.nombre.trim() &&
+  [...a.vibras].sort().join("|") === [...b.vibras].sort().join("|") &&
+  [...a.estilos].sort().join("|") === [...b.estilos].sort().join("|");
+
+/** "Personas de 25 a 45…" → "Para personas de 25 a 45…. Viene de la ficha activa." */
+function detallePublico(publico: string | undefined) {
+  const p = (publico ?? "").trim().replace(/\.$/, "");
+  if (!p) return "Viene de la ficha activa. Agrega el público en la ficha para afinar la marca.";
+  return `Para ${p.charAt(0).toLowerCase()}${p.slice(1)}. Viene de la ficha activa.`;
+}
+
+const completo = (m: Marca) => m.etiqueta.estado === "listo" && m.mockup.estado === "listo";
+const opcionDe = (m: Marca, id: string | null) => {
+  const i = m.logos.findIndex((l) => l.id === id);
+  return i < 0 ? null : i + 1;
+};
+
+// ── Avance del kit ──────────────────────────────────────────────────────
+
+type Paso = { titulo: string; estado: "listo" | "generando" | "pendiente"; detalle: string };
+
+function pasos(m: Marca | null): Paso[] {
+  const job = m?.enCurso ?? null;
+  const dir: Paso = m?.direccion
+    ? { titulo: "Dirección de marca", estado: "listo", detalle: "Lista" }
+    : job?.etapa === "direccion"
+      ? { titulo: "Dirección de marca", estado: "generando", detalle: "Generando" }
+      : { titulo: "Dirección de marca", estado: "pendiente", detalle: "Falta proponer" };
+
+  const n = m ? opcionDe(m, m.logoElegido) : null;
+  const logo: Paso =
+    job?.etapa === "logos"
+      ? { titulo: "Logo", estado: "generando", detalle: `Generando · ${job.hecho} de ${job.total}` }
+      : m && n
+        ? { titulo: "Logo", estado: "listo", detalle: `Elegiste la opción ${n} de ${m.logos.length}` }
+        : m?.logos.length
+          ? { titulo: "Logo", estado: "pendiente", detalle: `Elige una de las ${m.logos.length} opciones` }
+          : { titulo: "Logo", estado: "pendiente", detalle: "Falta generar" };
+
+  const piezasLogo = m ? opcionDe(m, m.etiqueta.logoId) : null;
+  const piezas: Paso =
+    job?.etapa === "piezas"
+      ? { titulo: "Etiqueta y mockup", estado: "generando", detalle: `Generando · ${job.hecho} de ${job.total}` }
+      : m && completo(m) && piezasLogo === n
+        ? { titulo: "Etiqueta y mockup", estado: "listo", detalle: "Listos" }
+        : m && completo(m)
+          ? { titulo: "Etiqueta y mockup", estado: "pendiente", detalle: `Hechos con el logo ${piezasLogo}` }
+          : { titulo: "Etiqueta y mockup", estado: "pendiente", detalle: "Falta generar" };
+
+  return [dir, logo, piezas];
+}
+
+function AvanceKit({ marca }: { marca: Marca | null }) {
+  return (
+    <ol className="m-0 flex list-none flex-col border-t border-line p-0">
+      {pasos(marca).map((p) => (
+        <li key={p.titulo} className="flex gap-3 border-b border-line py-3.5 last:border-b-0">
+          <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center" aria-hidden>
+            {p.estado === "listo" ? (
+              <Check className="h-5 w-5 text-success" />
+            ) : p.estado === "generando" ? (
+              <Spinner className="h-4 w-4" />
+            ) : (
+              <Circle className="h-5 w-5 text-ink-faint" />
+            )}
+          </span>
+          <span className="flex min-w-0 flex-col">
+            <span className="text-ui font-bold text-ink">{p.titulo}</span>
+            <span className="text-small text-ink-subtle tnum">{p.detalle}</span>
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+// ── Vista ─────────────────────────────────────────────────────────────
+
+export function BrandingView() {
+  const ports = usePorts();
+  const { bump, pulse, abrirEditorFicha } = useHub();
+  const { ficha, loading: fichaLoading, setFichaId } = useFicha();
+  const fichaId = ficha?.id ?? null;
+  const router = useRouter();
+  const pathname = usePathname();
+  const s = useSearchParams().get("s");
+  const [historyOpen, setHistoryOpen] = useState(false);
+
+  const catalogo = useAsync(() => ports.branding.catalogo(), [ports]);
+  const cat: BrandingCatalogo | undefined = catalogo.data;
+
+  // La marca abierta: la del `?s=` o la más reciente de la ficha.
+  const marcaQ = useAsync(
+    async () => {
+      if (!fichaId) return null;
+      return s ? ports.branding.obtener(s) : ports.branding.actual(fichaId);
+    },
+    [ports, s, fichaId],
+    { enabled: !fichaLoading },
+  );
+  // Solo vale si es de la ficha activa (al cambiar de ficha queda un instante la vieja).
+  const marca = marcaQ.data && marcaQ.data.fichaId === fichaId ? marcaQ.data : null;
+
+  // Se cambió la ficha en la barra con una marca de otra abierta: vuelve a la de esta ficha.
+  useEffect(() => {
+    const d = marcaQ.data;
+    if (!marcaQ.loading && s && d && d.id === s && fichaId && d.fichaId !== fichaId) {
+      router.replace(pathname, { scroll: false });
+    }
+  }, [marcaQ.data, marcaQ.loading, s, fichaId, pathname, router]);
+
+  const historial = useAsync(() => ports.branding.history.list("ficha", fichaId), [ports, fichaId, pulse]);
+
+  // El brief del panel: arranca con el de la marca abierta y se edita para la próxima dirección.
+  const [draft, setDraft] = useState<BriefMarca>(VACIO);
+  const [tocado, setTocado] = useState(false);
+  const [sugeridos, setSugeridos] = useState<string[]>([]);
+  const marcaKey = marca?.id ?? (marcaQ.loading ? null : `sin:${fichaId}`);
+  useEffect(() => {
+    if (!marcaKey) return;
+    setDraft(marca ? structuredClone(marca.brief) : VACIO);
+    setSugeridos([]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [marcaKey]);
+
+  // Polling mientras hay una generación en curso.
+  usePoll(
+    async () => {
+      if (!marca) return;
+      const m = await ports.branding.obtener(marca.id);
+      marcaQ.setData(m);
+      if (!m.enCurso) bump();
+    },
+    1500,
+    !!marca?.enCurso,
+  );
+
+  const nombreError = useMemo(() => {
+    const n = draft.nombre.trim().length;
+    if (!cat) return null;
+    if (n < cat.nombreMin) return "Escribe el nombre de la marca o pide una sugerencia.";
+    if (n > cat.nombreMax) return `El nombre no puede pasar de ${cat.nombreMax} caracteres.`;
+    return null;
+  }, [draft.nombre, cat]);
+
+  // ── Acciones ──
+  const sugerir = useAction(async () => {
+    if (!fichaId) return;
+    setSugeridos(await ports.branding.sugerirNombres(fichaId, draft));
+  });
+
+  const proponer = useAction(async () => {
+    if (!fichaId) return;
+    setTocado(true);
+    if (nombreError) {
+      document.getElementById("branding-nombre")?.focus();
+      return;
+    }
+    const m = await ports.branding.proponerDireccion(fichaId, draft);
+    bump();
+    marcaQ.setData(m);
+    router.push(`${pathname}?s=${m.id}`, { scroll: false });
+  });
+
+  const generarLogos = useAction(async () => {
+    if (!marca) return;
+    const m = await ports.branding.generarLogos(marca.id);
+    bump();
+    marcaQ.setData(m);
+  });
+
+  const elegir = useAction(async (logoId: string) => {
+    if (!marca) return;
+    marcaQ.setData((prev) => prev && { ...prev, logoElegido: logoId });
+    marcaQ.setData(await ports.branding.elegirLogo(marca.id, logoId));
+  });
+
+  const piezas = useAction(async () => {
+    if (!marca) return;
+    const m = await ports.branding.generarPiezas(marca.id);
+    bump();
+    marcaQ.setData(m);
+  });
+
+  const [bajando, setBajando] = useState<"logo" | "etiqueta" | "mockup" | "kit" | null>(null);
+  const descargar = useAction(async (que: "logo" | "etiqueta" | "mockup" | "kit") => {
+    if (!marca) return;
+    setBajando(que);
+    try {
+      descargarArchivo(await ports.branding.descargar(marca.id, que));
+    } finally {
+      setBajando(null);
+    }
+  });
+
+  // ── El siguiente paso pendiente: el único carmesí ──
+  const job = marca?.enCurso ?? null;
+  const costos = cat?.costos;
+  const nElegido = marca ? opcionDe(marca, marca.logoElegido) : null;
+  const nPiezas = marca ? opcionDe(marca, marca.etiqueta.logoId) : null;
+  const errorPanel = proponer.error ?? generarLogos.error ?? piezas.error;
+
+  const cargando = fichaLoading || (marcaQ.loading && !marca);
+  let accion: ReactNode;
+  if (cargando) {
+    accion = <Skeleton className="h-12" />;
+  } else if (job) {
+    const label =
+      job.etapa === "direccion"
+        ? "Generando la dirección"
+        : job.etapa === "logos"
+          ? `Generando logos · ${job.hecho} de ${job.total}`
+          : `Generando etiqueta y mockup · ${job.hecho} de ${job.total}`;
+    accion = (
+      <GenerateBar note="Puedes salir de esta página: el trabajo sigue en curso.">
+        <Button variant="primary" size="lg" block loading>
+          {label}
+        </Button>
+      </GenerateBar>
+    );
+  } else if (!marca?.direccion) {
+    accion = (
+      <GenerateBar note={!fichaId ? "Crea una ficha para empezar." : "Sale del nombre, la vibra, el estilo y tu ficha."}>
+        <Button
+          variant="primary"
+          size="lg"
+          block
+          cost={costos?.direccion}
+          disabled={!fichaId || !cat}
+          loading={proponer.pending}
+          onClick={() => void proponer.run()}
+        >
+          Proponer dirección de marca
+        </Button>
+      </GenerateBar>
+    );
+  } else if (!marca.logos.length) {
+    accion = (
+      <GenerateBar note="Usan el nombre y la paleta de la dirección.">
+        <Button variant="primary" size="lg" block cost={costos?.logos} loading={generarLogos.pending} onClick={() => void generarLogos.run()}>
+          Generar 4 logos
+        </Button>
+      </GenerateBar>
+    );
+  } else if (completo(marca) && nPiezas === nElegido) {
+    accion = (
+      <GenerateBar note="Tu kit está completo: logo, etiqueta y mockup.">
+        <Button
+          variant="prestige"
+          size="lg"
+          block
+          icon={<Download className="h-4 w-4" aria-hidden />}
+          loading={bajando === "kit"}
+          onClick={() => void descargar.run("kit")}
+        >
+          Descargar el kit
+        </Button>
+      </GenerateBar>
+    );
+  } else {
+    const otraVez = completo(marca);
+    accion = (
+      <GenerateBar
+        note={
+          !nElegido
+            ? "Elige un logo para seguir."
+            : otraVez
+              ? `Las actuales usan el logo ${nPiezas}. Se rehacen con el logo ${nElegido}.`
+              : "Usa el logo elegido y la paleta de la dirección."
+        }
+      >
+        <Button
+          variant="primary"
+          size="lg"
+          block
+          cost={costos?.piezas}
+          disabled={!nElegido}
+          loading={piezas.pending}
+          onClick={() => void piezas.run()}
+        >
+          {otraVez ? "Generar etiqueta y mockup otra vez" : "Generar etiqueta y mockup"}
+        </Button>
+      </GenerateBar>
+    );
+  }
+
+  const briefCambiado = !!marca && !mismoBrief(draft, marca.brief);
+
+  // ── Panel ──
+  const panel = (
+    <>
+      <div className="flex flex-col gap-2">
+        <SectionLabel as="label" htmlFor="branding-nombre">
+          Nombre de la marca
+        </SectionLabel>
+        <Input
+          id="branding-nombre"
+          value={draft.nombre}
+          maxLength={cat?.nombreMax}
+          placeholder="Ej.: Erguía"
+          autoComplete="off"
+          aria-invalid={tocado && !!nombreError}
+          aria-describedby="branding-nombre-ayuda"
+          onChange={(e) => setDraft((d) => ({ ...d, nombre: e.target.value }))}
+          onBlur={() => setTocado(true)}
+        />
+        <div id="branding-nombre-ayuda" className="flex flex-col gap-2">
+          {tocado && nombreError && <p className="text-small text-danger">{nombreError}</p>}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <Button
+              variant="link"
+              size="sm"
+              icon={<Sparkles className="h-3.5 w-3.5" aria-hidden />}
+              loading={sugerir.pending}
+              disabled={!fichaId}
+              onClick={() => void sugerir.run()}
+              className="min-h-11 sm:min-h-0"
+            >
+              {sugeridos.length ? "Otros nombres" : "Sugerir un nombre"}
+            </Button>
+            <span className="text-caption text-ink-subtle">No gasta créditos</span>
+          </div>
+          {sugerir.error && <p className="text-small text-danger">No salieron nombres. Vuelve a intentarlo o escribe uno.</p>}
+          {sugeridos.length > 0 && (
+            <div role="group" aria-label="Nombres sugeridos" className="flex flex-wrap gap-2">
+              {sugeridos.map((n) => (
+                <Chip
+                  key={n}
+                  selected={draft.nombre.trim() === n}
+                  onClick={() => {
+                    setDraft((d) => ({ ...d, nombre: n }));
+                    setTocado(true);
+                  }}
+                >
+                  {n}
+                </Chip>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <PanelSection label="Qué vendes y a quién" id="branding-ficha">
+        <FichaCard detalle={detallePublico(ficha?.publico)} />
+      </PanelSection>
+
+      <PanelSection label="Vibra" id="branding-vibra" hint={cat ? `Hasta ${cat.vibraMax}.` : undefined}>
+        {cat ? (
+          <MultiChipGroup
+            label="Vibra de la marca"
+            options={cat.vibras}
+            value={draft.vibras}
+            max={cat.vibraMax}
+            onChange={(v) => setDraft((d) => ({ ...d, vibras: v }))}
+          />
+        ) : (
+          <Skeleton className="h-24" />
+        )}
+      </PanelSection>
+
+      <PanelSection label="Estilo" id="branding-estilo">
+        {cat ? (
+          <MultiChipGroup
+            label="Estilo gráfico"
+            options={cat.estilos}
+            value={draft.estilos}
+            max={cat.estiloMax}
+            onChange={(v) => setDraft((d) => ({ ...d, estilos: v }))}
+          />
+        ) : (
+          <Skeleton className="h-12" />
+        )}
+        {briefCambiado && marca?.direccion && (
+          <p className="text-small text-ink-subtle">Estos cambios se usan al proponer otra dirección. La actual no cambia.</p>
+        )}
+      </PanelSection>
+
+      <PanelSection label="Avance del kit" id="branding-avance">
+        <AvanceKit marca={marca} />
+      </PanelSection>
+
+      <div className="flex flex-col gap-3">
+        {accion}
+        {errorPanel && <StatusLine tone="danger">{errorPanel}</StatusLine>}
+      </div>
+    </>
+  );
+
+  // ── Resultados ──
+  const nombre = marca?.brief.nombre;
+  let resultados: ReactNode;
+  if (cargando) {
+    resultados = (
+      <div className="flex flex-col gap-6" aria-busy="true" aria-label="Cargando la marca">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-64" />
+        <Skeleton className="h-48" />
+      </div>
+    );
+  } else if (!fichaId) {
+    resultados = (
+      <EmptyState
+        title="Primero, la ficha del producto"
+        actions={
+          <Button variant="secondary" onClick={() => abrirEditorFicha("new")}>
+            Crear ficha
+          </Button>
+        }
+      >
+        La marca parte de qué vendes y a quién. Crea la ficha una vez y todas las herramientas la usan.
+      </EmptyState>
+    );
+  } else if (marcaQ.error) {
+    resultados = (
+      <Notice
+        tone="danger"
+        title="No pudimos abrir esta marca."
+        action={
+          <Button size="sm" onClick={() => (s ? router.replace(pathname, { scroll: false }) : void marcaQ.reload())}>
+            {s ? "Ver la más reciente" : "Reintentar"}
+          </Button>
+        }
+      >
+        {s ? "Puede que ya no exista. Abre otra desde el historial." : "Revisa tu conexión y vuelve a intentarlo."}
+      </Notice>
+    );
+  } else if (!marca) {
+    resultados = <GuiaVacia costos={costos} />;
+  } else {
+    resultados = (
+      <div className="flex flex-col gap-12">
+        <section className="flex flex-col gap-5" aria-labelledby="branding-direccion">
+          <SectionHeader
+            title={<span id="branding-direccion">Dirección de marca</span>}
+            action={
+              marca.direccion ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  cost={costos?.direccion}
+                  disabled={!!job || !cat}
+                  loading={proponer.pending}
+                  onClick={() => void proponer.run()}
+                >
+                  Proponer otra dirección
+                </Button>
+              ) : undefined
+            }
+          />
+          {marca.direccion ? (
+            <DireccionView d={marca.direccion} />
+          ) : job?.etapa === "direccion" ? (
+            <PendingSlot
+              state="generando"
+              title="Generando la dirección de marca"
+              detail={`Concepto, tipografía y paleta para ${marca.brief.nombre}.`}
+              className="min-h-64 rounded-panel"
+            />
+          ) : (
+            <Notice tone="danger" title="No salió la dirección de marca.">
+              Vuelve a proponerla con el botón del panel.
+            </Notice>
+          )}
+        </section>
+
+        {marca.direccion && (
+          <>
+            <section className="flex flex-col gap-5" aria-labelledby="branding-logo">
+              <SectionHeader
+                title={<span id="branding-logo">Logo</span>}
+                action={
+                  marca.logos.length > 0 ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      cost={costos?.logos}
+                      disabled={!!job}
+                      loading={generarLogos.pending}
+                      onClick={() => void generarLogos.run()}
+                    >
+                      Generar 4 logos más
+                    </Button>
+                  ) : undefined
+                }
+              />
+              <LogoGrid
+                marca={marca}
+                onElegir={(id) => void elegir.run(id)}
+                onDescargar={() => void descargar.run("logo")}
+                descargando={bajando === "logo"}
+                error={(marca.logos.length > 0 ? generarLogos.error : null) ?? elegir.error}
+              />
+            </section>
+
+            <section className="flex flex-col gap-5" aria-labelledby="branding-piezas">
+              <SectionHeader title={<span id="branding-piezas">Etiqueta y mockup</span>} />
+              <PiezasGrid
+                marca={marca}
+                producto={ficha?.nombre ?? ""}
+                onDescargar={(q) => void descargar.run(q)}
+                descargando={bajando === "etiqueta" || bajando === "mockup" ? bajando : null}
+              />
+            </section>
+          </>
+        )}
+        {descargar.error && <StatusLine tone="danger">{descargar.error}</StatusLine>}
+      </div>
+    );
+  }
+
+  return (
+    <ToolLayout panel={panel} panelWidth={320} panelLabel="Datos de la marca">
+      <ToolHeader
+        title="Generador de branding"
+        subtitle={
+          nombre
+            ? `La identidad de ${nombre}, pieza por pieza. Cada una se apoya en la anterior.`
+            : "La identidad de tu marca, pieza por pieza. Cada una se apoya en la anterior."
+        }
+        actions={
+          <HistoryButton count={historial.data?.length} onClick={() => setHistoryOpen(true)} expanded={historyOpen} />
+        }
+      />
+      {resultados}
+
+      <HistoryDrawer
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        title="Historial de marcas"
+        port={ports.branding.history}
+        activeId={marca?.id}
+        onOpenEntry={(e) => {
+          if (e.fichaId !== fichaId) setFichaId(e.fichaId);
+          router.push(`${pathname}?s=${e.id}`, { scroll: false });
+          setHistoryOpen(false);
+        }}
+      />
+    </ToolLayout>
+  );
+}

@@ -1,0 +1,13 @@
+# Cada 24h. Persistent=true → si la máquina estaba apagada, corre al encender.
+# RandomizedDelaySec para no caer encima de refresh-active (48h).
+[Unit]
+Description=Re-medición de guardados del buscador cada 24h
+
+[Timer]
+OnBootSec=45min
+OnUnitActiveSec=24h
+Persistent=true
+RandomizedDelaySec=45min
+
+[Install]
+WantedBy=timers.target

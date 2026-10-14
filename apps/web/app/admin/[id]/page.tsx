@@ -4,7 +4,7 @@ import { ArrowLeft, ShieldCheck, Gift } from "lucide-react";
 import { PLANS, precioUSD } from "@ph/shared";
 import { getUsuario, creditosDe, consumo, actividad } from "@/lib/admin";
 import { currentAdmin } from "@/lib/roles";
-import { ESTADO, TONO, fecha, Card, Insignia } from "../ui";
+import { ESTADO, fecha, Card, Insignia, EstadoBadge } from "../ui";
 import { RolForm, AccesoForm, CreditosForm } from "../Acciones";
 
 export const dynamic = "force-dynamic";
@@ -30,15 +30,15 @@ export default async function FichaUsuario({ params }: { params: Promise<{ id: s
 
   return (
     <>
-      <header className="mb-2">
+      <header className="mb-2 flex flex-col gap-2">
         <Link
           href="/admin"
-          className="mb-4 inline-flex items-center gap-1.5 text-[13px] text-[#a98c88] no-underline transition-colors hover:text-[#f6f2eb]"
+          className="mb-2 inline-flex min-h-11 items-center gap-2 self-start text-ui font-bold text-ink-muted no-underline transition-colors duration-200 ease-brand hover:text-ink"
         >
-          <ArrowLeft className="h-3.5 w-3.5" />
+          <ArrowLeft className="h-4 w-4" aria-hidden />
           Volver a usuarios
         </Link>
-        <h1 className="lp-serif mb-1.5 flex flex-wrap items-center gap-2 text-[26px] leading-[1.15] text-[#f6f2eb]">
+        <h1 className="m-0 flex flex-wrap items-center gap-3 break-all text-h1 tracking-[-0.02em]">
           {u.email ?? "(sin correo)"}
           {u.role === "admin" && (
             <Insignia tono="ok">
@@ -46,7 +46,7 @@ export default async function FichaUsuario({ params }: { params: Promise<{ id: s
             </Insignia>
           )}
         </h1>
-        <p className="text-[14px] leading-[1.6] text-[#c9b4ae]">
+        <p className="text-body text-ink-muted">
           {u.fullName ?? "Sin nombre"} · alta{" "}
           {u.createdAt ? fecha.instante(u.createdAt) : "desconocida"} · último ingreso{" "}
           {u.lastSignInAt ? fecha.instante(u.lastSignInAt) : "nunca"}
@@ -56,21 +56,19 @@ export default async function FichaUsuario({ params }: { params: Promise<{ id: s
       <div className="grid gap-4 md:grid-cols-2">
         <Card title="Plan y acceso">
           <div className="flex flex-wrap items-center gap-3">
-            <p className="text-[22px] font-extrabold leading-none text-[#f6f2eb]">
+            <p className="m-0 font-[Poppins] text-h2 font-semibold leading-none text-ink tnum">
               {u.access ? PLANS[u.access.tier].nombre : "Sin plan"}
               {u.access && (
-                <span className="ml-2 text-[14px] font-normal text-[#c9b4ae]">
+                <span className="ml-2 font-[Lato] text-ui font-normal text-ink-muted">
                   {precioUSD(PLANS[u.access.tier])} / mes
                 </span>
               )}
             </p>
-            <span className={`rounded-full border px-2.5 py-1 text-[11px] font-bold ${TONO[estado.tono]}`}>
-              {estado.texto}
-            </span>
+            <EstadoBadge tono={estado.tono}>{estado.texto}</EstadoBadge>
             {u.manual && <Insignia tono="aviso">Cortesía</Insignia>}
           </div>
 
-          <dl className="mt-4 flex flex-col gap-1.5 text-[12px]">
+          <dl className="mt-5 flex flex-col text-small">
             <Dato k="Renovación">
               {u.access?.renewalPeriodEnd ? fecha.instante(u.access.renewalPeriodEnd) : "—"}
             </Dato>
@@ -84,17 +82,17 @@ export default async function FichaUsuario({ params }: { params: Promise<{ id: s
         </Card>
 
         <Card title="Créditos del período">
-          <p className="text-[22px] font-extrabold leading-none text-[#f6f2eb]">
+          <p className="m-0 text-h1 font-bold leading-none text-ink tnum">
             {credits.restantes}
-            <span className="ml-2 text-[14px] font-normal text-[#c9b4ae]">
+            <span className="ml-2 text-ui font-normal text-ink-muted">
               de {credits.limite}
             </span>
           </p>
-          <p className="mt-2 text-[12px] text-[#a98c88]">
+          <p className="mt-3 text-small text-ink-subtle tnum">
             Usó {credits.usados} desde el {fecha.dia(credits.desde)}.
           </p>
           {u.creditBonus > 0 && (
-            <p className="mt-2 inline-flex items-center gap-1 text-[12px] text-amber-300">
+            <p className="mt-2 inline-flex items-center gap-1.5 text-small text-warning">
               <Gift className="h-3.5 w-3.5" aria-hidden />
               Incluye {u.creditBonus} de cortesía sobre los {PLANS[credits.tier].creditos} del plan.
             </p>
@@ -107,20 +105,20 @@ export default async function FichaUsuario({ params }: { params: Promise<{ id: s
         description="Generaciones que este usuario ya le costó al hub. Las de video no gastan crédito (el render lo paga con su propia key de KIE) pero sí cuestan análisis."
       >
         {gasto.total === 0 ? (
-          <p className="text-[13px] text-[#a98c88]">No generó nada en este período.</p>
+          <p className="text-ui text-ink-subtle">No generó nada en este período.</p>
         ) : (
           <>
-            <p className="mb-3 text-[13px] text-[#efe7e0]">
-              <strong className="font-extrabold">{gasto.total}</strong> generaciones ·{" "}
+            <p className="mb-3 text-ui text-ink tnum">
+              <strong className="font-bold">{gasto.total}</strong> generaciones ·{" "}
               {gasto.imagenes} gastaron crédito
             </p>
-            <ul className="flex list-none flex-wrap gap-2 p-0">
+            <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
               {gasto.porKind.map((k) => (
                 <li
                   key={k.kind}
-                  className="rounded-full border border-white/[0.10] bg-white/[0.03] px-2.5 py-1 text-[12px] text-[#c9b4ae]"
+                  className="rounded-chip border border-line-strong bg-panel px-2.5 py-1 text-small text-ink-muted tnum"
                 >
-                  {k.kind} <strong className="ml-1 text-[#efe7e0]">{k.total}</strong>
+                  {k.kind} <strong className="ml-1 text-ink">{k.total}</strong>
                 </li>
               ))}
             </ul>
@@ -134,12 +132,12 @@ export default async function FichaUsuario({ params }: { params: Promise<{ id: s
       >
         <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {act.map((a) => (
-            <div key={a.tool} className="rounded-xl border border-white/[0.08] p-3">
-              <p className="text-[11px] uppercase tracking-[0.1em] text-[#a98c88]">{a.tool}</p>
-              <p className="mt-1 text-[20px] font-extrabold leading-none text-[#f6f2eb]">
+            <div key={a.tool} className="rounded-control border border-line bg-panel p-4">
+              <p className="truncate text-label font-bold uppercase tracking-[0.14em] text-ink-subtle">{a.tool}</p>
+              <p className="mt-2 text-h2 font-bold leading-none text-ink tnum">
                 {a.total}
               </p>
-              <p className="mt-1 text-[11px] text-[#8d7470]">
+              <p className="mt-1.5 text-caption text-ink-subtle tnum">
                 {a.ultima ? `última ${fecha.instante(a.ultima)}` : "sin sesiones"}
               </p>
             </div>
@@ -176,9 +174,9 @@ export default async function FichaUsuario({ params }: { params: Promise<{ id: s
 
 function Dato({ k, children }: { k: string; children: React.ReactNode }) {
   return (
-    <div className="flex justify-between gap-3">
-      <dt className="text-[#a98c88]">{k}</dt>
-      <dd className="m-0 text-right text-[#efe7e0]">{children}</dd>
+    <div className="flex justify-between gap-4 border-b border-line py-2.5 last:border-b-0">
+      <dt className="text-ink-subtle">{k}</dt>
+      <dd className="m-0 text-right font-bold text-ink">{children}</dd>
     </div>
   );
 }

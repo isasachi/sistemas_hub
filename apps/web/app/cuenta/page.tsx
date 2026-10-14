@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
-import { ArrowLeft, ArrowUpRight, ArrowDownRight, Check, Sparkles } from "lucide-react";
+import { ArrowUpRight, ArrowDownRight, Check } from "lucide-react";
 import { PLANS, TIERS, RAW_BUCKET_LABEL, creditosBajos, precioUSD, type Tier } from "@ph/shared";
 import { getUser } from "@/lib/supabase/server";
 import { getAccess, type Access } from "@/lib/whop";
@@ -8,6 +7,8 @@ import { creditStatus, type CreditStatus } from "@/lib/credits";
 import { getProfile, getKieKey, maskKey } from "@/lib/user-settings";
 import { PerfilForm, AvatarForm, KieKeyForm, CancelarForm } from "./Formularios";
 import { PlanCTA } from "@/components/planes/PlanCTA";
+import { Button } from "@/components/ds";
+import { EstadoBadge, Seccion, StandaloneHeader } from "@/components/views/cuenta/StandaloneHeader";
 
 /**
  * "Mi cuenta": perfil, plan, créditos y la API key de KIE.
@@ -37,12 +38,6 @@ const ESTADO: Record<string, { texto: string; tono: "ok" | "aviso" | "malo" }> =
   drafted: { texto: "Sin completar", tono: "aviso" },
 };
 
-const TONO: Record<"ok" | "aviso" | "malo", string> = {
-  ok: "border-emerald-400/30 bg-emerald-400/10 text-emerald-300",
-  aviso: "border-amber-400/30 bg-amber-400/10 text-amber-300",
-  malo: "border-[rgba(233,61,61,0.3)] bg-[rgba(233,61,61,0.1)] text-[#fca5a5]",
-};
-
 /**
  * ⚠️ LA ZONA HORARIA VA FIJA, y no es un detalle cosmético. Sin `timeZone`,
  * `toLocaleDateString` usa la del SERVIDOR: UTC en Vercel, la del equipo en local,
@@ -65,22 +60,6 @@ const fecha = {
     }),
 };
 
-function Card({ title, description, children }: {
-  title: string;
-  description?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="jr-card rounded-2xl p-6">
-      <h2 className="relative mb-1 text-[17px] text-[#f6f2eb]">{title}</h2>
-      {description && (
-        <p className="relative mb-4 text-[12px] leading-[1.6] text-[#a98c88]">{description}</p>
-      )}
-      <div className={`relative ${description ? "" : "mt-4"}`}>{children}</div>
-    </section>
-  );
-}
-
 /** Lo que incluye un plan, derivado de `PLANS` — nunca escrito a mano. */
 const incluye = (t: Tier) => [
   PLANS[t].buckets.map((b) => RAW_BUCKET_LABEL[b]).join(" · "),
@@ -99,35 +78,21 @@ function PlanActual({ access }: { access: Access }) {
     : ESTADO[access.status ?? ""] ?? { texto: "Sin información", tono: "aviso" };
 
   return (
-    <div
-      className="relative overflow-hidden rounded-2xl border border-white/[0.10] p-5"
-      style={{
-        background:
-          "linear-gradient(135deg, rgba(189,19,71,0.22) 0%, rgba(189,19,71,0.06) 45%, rgba(246,242,235,0.03) 100%)",
-      }}
-    >
+    <div className="rounded-card border border-line-strong bg-panel p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <span className="flex items-center gap-1.5 text-[11px] uppercase tracking-[1px] text-[#e8467a]">
-            <Sparkles className="h-3 w-3" aria-hidden />
-            Tu plan
+        <p className="m-0 font-[Poppins] text-h2 font-semibold text-ink tnum">
+          {plan.nombre}
+          <span className="ml-2 font-[Lato] text-body font-normal text-ink-muted">
+            {precioUSD(plan)} / mes
           </span>
-          <p className="mt-1 text-[24px] font-extrabold leading-none text-[#f6f2eb]">
-            {plan.nombre}
-            <span className="ml-2 text-[15px] font-normal text-[#c9b4ae]">
-              {precioUSD(plan)} / mes
-            </span>
-          </p>
-        </div>
-        <span className={`rounded-full border px-2.5 py-1 text-[11px] font-bold ${TONO[estado.tono]}`}>
-          {estado.texto}
-        </span>
+        </p>
+        <EstadoBadge tono={estado.tono}>{estado.texto}</EstadoBadge>
       </div>
 
-      <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-2">
+      <ul className="m-0 mt-4 flex list-none flex-wrap gap-x-6 gap-y-2 p-0">
         {incluye(access.tier).map((linea) => (
-          <li key={linea} className="flex items-center gap-1.5 text-[13px] text-[#e8dcd6]">
-            <Check className="h-3.5 w-3.5 shrink-0 text-[#e8467a]" aria-hidden />
+          <li key={linea} className="flex items-center gap-2 text-ui text-ink tnum">
+            <Check className="h-4 w-4 shrink-0 text-success" aria-hidden />
             {linea}
           </li>
         ))}
@@ -139,8 +104,8 @@ function PlanActual({ access }: { access: Access }) {
           cuando termina el período que ya pagó, que es también lo que le prometió
           el aviso de confirmación. */}
       {access.bajaA && (
-        <p className="mt-4 rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 py-2 text-[12px] leading-[1.6] text-[#c9b4ae]">
-          Cambiaste a <span className="font-bold text-[#efe7e0]">{PLANS[access.bajaA].nombre}</span>.
+        <p className="mt-4 rounded-control border border-line bg-raised px-4 py-3 text-small text-ink-muted">
+          Cambiaste a <span className="font-bold text-ink">{PLANS[access.bajaA].nombre}</span>.
           Conservas los beneficios de {plan.nombre}
           {access.renewalPeriodEnd ? ` hasta el ${fecha.instante(access.renewalPeriodEnd)}` : ""}; después
           pasas al plan nuevo. No tienes que cancelar nada.
@@ -151,9 +116,9 @@ function PlanActual({ access }: { access: Access }) {
           esta línea diría "Termina el…" justo debajo de "después pasas al plan
           nuevo": el aviso de arriba ya da la fecha y dice qué pasa después. */}
       {access.renewalPeriodEnd && !access.bajaA && (
-        <p className="mt-4 border-t border-white/[0.08] pt-3 text-[12px] text-[#a98c88]">
+        <p className="mt-4 border-t border-line pt-3 text-small text-ink-subtle">
           {access.status === "canceling" ? "Termina el " : "Se renueva el "}
-          <span className="text-[#efe7e0]">{fecha.instante(access.renewalPeriodEnd)}</span>
+          <span className="font-bold text-ink">{fecha.instante(access.renewalPeriodEnd)}</span>
         </p>
       )}
     </div>
@@ -177,23 +142,20 @@ function CambiarA({ tier, actual }: { tier: Tier; actual: Tier }) {
       tier={tier}
       actual={actual}
       href={`/api/whop/checkout?plan=${tier}`}
-      className="group flex flex-1 items-center justify-between gap-3 rounded-xl border border-white/[0.12] px-4 py-3 no-underline transition-colors hover:border-[rgba(232,70,122,0.5)] hover:bg-white/[0.04]"
+      className="group flex min-h-14 flex-1 items-center justify-between gap-3 rounded-control border border-line-strong bg-panel px-4 py-3 no-underline transition-colors duration-200 ease-brand hover:border-line-focus hover:bg-overlay"
     >
       <span className="min-w-0">
-        <span className="block text-[13px] font-bold text-[#efe7e0]">
+        <span className="block text-ui font-bold text-ink tnum">
           {plan.nombre} · {precioUSD(plan)}
         </span>
         {/* La diferencia que importa, no la lista entera: acá el usuario compara. */}
-        <span className="block truncate text-[11px] text-[#a98c88]">
+        <span className="block truncate text-caption text-ink-subtle tnum">
           {plan.porRango} productos · {plan.creditos} créditos
         </span>
       </span>
-      <span
-        className="flex shrink-0 items-center gap-1 text-[12px] font-bold"
-        style={{ color: sube ? "#e8467a" : "#a98c88" }}
-      >
+      <span className={`flex shrink-0 items-center gap-1 text-small font-bold ${sube ? "text-action-text" : "text-ink-subtle"}`}>
         {sube ? "Subir" : "Bajar"}
-        <Icono className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+        <Icono className="h-4 w-4 transition-transform duration-200 ease-brand group-hover:translate-x-0.5" aria-hidden />
       </span>
     </PlanCTA>
   );
@@ -208,46 +170,40 @@ function AnilloCreditos({ credits }: { credits: CreditStatus }) {
   // alcanza para terminar lo que el usuario está haciendo. El umbral es compartido
   // con el contador de la barra (`@ph/shared`), para que no digan cosas distintas.
   const bajo = creditosBajos(credits.restantes, credits.limite);
-  const color = credits.restantes === 0 ? "#e93d3d" : bajo ? "#f59e0b" : "#bd1347";
+  const arco = credits.restantes === 0 ? "stroke-danger" : bajo ? "stroke-warning" : "stroke-action";
 
   return (
     <div className="flex flex-wrap items-center gap-6">
       <div className="relative h-[104px] w-[104px] shrink-0">
         <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90" aria-hidden>
-          <circle cx="50" cy="50" r={R} fill="none" stroke="rgba(246,242,235,0.10)" strokeWidth="9" />
+          <circle cx="50" cy="50" r={R} fill="none" className="stroke-overlay" strokeWidth="9" />
           <circle
-            cx="50" cy="50" r={R} fill="none" stroke={color} strokeWidth="9" strokeLinecap="round"
+            cx="50" cy="50" r={R} fill="none" className={arco} strokeWidth="9" strokeLinecap="round"
             strokeDasharray={CIRC} strokeDashoffset={CIRC * (1 - usadoPct)}
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-[26px] font-extrabold leading-none text-[#f6f2eb]">
+          <span className="font-[Poppins] text-h2 font-semibold leading-none text-ink tnum">
             {credits.restantes}
           </span>
-          <span className="text-[10px] uppercase tracking-[0.5px] text-[#a98c88]">
+          <span className="mt-1 text-caption text-ink-subtle tnum">
             de {credits.limite}
           </span>
         </div>
       </div>
 
-      <div className="min-w-[200px] flex-1">
-        <p className="text-[14px] text-[#efe7e0]">
-          Te quedan <strong className="font-extrabold">{credits.restantes}</strong> créditos
-          {bajo && credits.restantes > 0 && (
-            <span className="ml-1.5 rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[11px] font-bold text-amber-300">
-              quedan pocas
-            </span>
-          )}
-          {credits.restantes === 0 && (
-            <span className="ml-1.5 rounded-full border border-[rgba(233,61,61,0.3)] bg-[rgba(233,61,61,0.1)] px-2 py-0.5 text-[11px] font-bold text-[#fca5a5]">
-              sin créditos
-            </span>
-          )}
+      <div className="flex min-w-[200px] flex-1 flex-col gap-1.5">
+        <p className="flex flex-wrap items-center gap-2 text-body text-ink">
+          <span>
+            Te quedan <strong className="font-bold tnum">{credits.restantes}</strong> créditos
+          </span>
+          {bajo && credits.restantes > 0 && <EstadoBadge tono="aviso">Quedan pocos</EstadoBadge>}
+          {credits.restantes === 0 && <EstadoBadge tono="malo">Sin créditos</EstadoBadge>}
         </p>
-        <p className="mt-1 text-[12px] text-[#a98c88]">
+        <p className="text-small text-ink-subtle tnum">
           Usaste {credits.usados} desde el {fecha.dia(credits.desde)}.
         </p>
-        <p className="mt-3 text-[12px] leading-[1.6] text-[#8d7470]">
+        <p className="mt-2 text-small text-ink-subtle">
           Cada imagen de Anuncios, Branding o Landing consume 1 crédito. El generador de
           video y la calculadora no gastan créditos.
         </p>
@@ -277,23 +233,21 @@ export default async function CuentaPage() {
   const cancelable = !!access && !access.grandfathered && access.cancelable;
 
   return (
-    <div className="min-h-screen bg-[#14050a] px-6 py-12">
-      <div className="mx-auto flex w-full max-w-[760px] flex-col gap-4">
-        <header className="mb-2">
-          {/* Sin plan, "volver al panel" rebota al paywall: el layout de `(app)` lo
-              manda ahí. Se le ofrece el destino que de verdad va a ver. */}
-          <Link
-            href={access ? "/dashboard" : "/suscripcion"}
-            className="mb-4 inline-flex items-center gap-1.5 text-[13px] text-[#a98c88] no-underline transition-colors hover:text-[#f6f2eb]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            {access ? "Volver al panel" : "Ver planes"}
-          </Link>
-          <h1 className="lp-serif mb-1.5 text-[26px] leading-[1.15] text-[#f6f2eb]">Mi cuenta</h1>
-          <p className="text-[14px] leading-[1.6] text-[#c9b4ae]">{user.email}</p>
+    <div className="min-h-screen bg-canvas text-ink-muted">
+      {/* Sin plan, "volver al hub" rebota al paywall: el layout de `(app)` lo
+          manda ahí. Se le ofrece el destino que de verdad va a ver. */}
+      <StandaloneHeader
+        href={access ? "/dashboard" : "/suscripcion"}
+        label={access ? "Volver al hub" : "Ver planes"}
+      />
+
+      <main className="mx-auto flex w-full max-w-[760px] flex-col gap-5 px-4 py-10 sm:px-6">
+        <header className="mb-2 flex flex-col gap-2">
+          <h1 className="m-0 text-h1 tracking-[-0.02em]">Mi cuenta</h1>
+          <p className="text-body text-ink-muted">{user.email}</p>
         </header>
 
-        <Card
+        <Seccion
           title="Tu perfil"
           description="Tu correo es el que usas para entrar y no se puede cambiar desde acá."
         >
@@ -301,19 +255,19 @@ export default async function CuentaPage() {
             <AvatarForm avatarUrl={perfil.avatarUrl} />
             <PerfilForm fullName={perfil.fullName} phone={perfil.phone} />
           </div>
-        </Card>
+        </Seccion>
 
-        <Card title="Tu plan">
+        <Seccion title="Tu plan">
           {access ? (
             <>
               <PlanActual access={access} />
 
               {otrosPlanes.length > 0 && (
-                <div className="mt-5">
-                  <p className="mb-2.5 text-[12px] uppercase tracking-[1px] text-[#a98c88]">
+                <div className="mt-6 flex flex-col gap-3">
+                  <p className="text-label font-bold uppercase tracking-[0.14em] text-ink-subtle">
                     Cambiar de plan
                   </p>
-                  <div className="flex flex-col gap-2 sm:flex-row">
+                  <div className="flex flex-col gap-3 sm:flex-row">
                     {otrosPlanes.map((t) => (
                       <CambiarA key={t} tier={t} actual={access.tier} />
                     ))}
@@ -321,7 +275,7 @@ export default async function CuentaPage() {
                   {/* Whop sigue sin tener cambio de plan: contratar otro crea una
                       suscripción NUEVA. La diferencia es que ahora la anterior la
                       cancela el webhook (`cancelPreviousMemberships`), no el usuario. */}
-                  <p className="mt-2.5 text-[11px] leading-[1.6] text-[#8d7470]">
+                  <p className="text-caption text-ink-subtle">
                     El cambio es automático: cancelamos tu plan anterior y conservas sus
                     beneficios hasta que termine el período que ya pagaste. El cobro y los
                     comprobantes los gestiona Whop.
@@ -330,7 +284,7 @@ export default async function CuentaPage() {
               )}
 
               {cancelable && (
-                <div className="mt-5 border-t border-white/[0.08] pt-4">
+                <div className="mt-6 border-t border-line pt-5">
                   <CancelarForm
                     plan={PLANS[access.bajaA ?? access.tier].nombre}
                     // En una bajada esa fecha es la del plan ALTO, no la del nuevo que
@@ -345,34 +299,31 @@ export default async function CuentaPage() {
           ) : (
             /* Sin suscripción activa. Esta rama es la razón por la que la página vive
                fuera de `(app)`: alguien con el pago vencido llega hasta acá. */
-            <div className="flex flex-col items-start gap-3">
-              <p className="text-[13px] leading-[1.6] text-[#c9b4ae]">
+            <div className="flex flex-col items-start gap-4">
+              <p className="text-ui text-ink-muted">
                 No tienes un plan activo, así que las herramientas están bloqueadas. Tus
                 datos y tu API key siguen guardados.
               </p>
-              <Link
-                href="/suscripcion"
-                className="jr-cta flex items-center justify-center rounded-xl px-5 py-2.5 text-[14px] no-underline"
-              >
+              <Button href="/suscripcion" variant="primary" size="lg">
                 Ver planes
-              </Link>
+              </Button>
             </div>
           )}
-        </Card>
+        </Seccion>
 
         {credits && (
-          <Card title="Créditos">
+          <Seccion title="Créditos">
             <AnilloCreditos credits={credits} />
-          </Card>
+          </Seccion>
         )}
 
-        <Card
+        <Seccion
           title="API key de KIE"
           description="El render de video lo pagas con tu propia cuenta de KIE, por eso viene incluido en los tres planes. Puedes crear tu key en kie.ai."
         >
           <KieKeyForm guardada={maskKey(kie)} />
-        </Card>
-      </div>
+        </Seccion>
+      </main>
     </div>
   );
 }

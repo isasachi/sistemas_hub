@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { ArrowLeft, Search, ShieldCheck, Gift } from "lucide-react";
+import { Search, ShieldCheck, Gift } from "lucide-react";
 import { PLANS } from "@ph/shared";
 import { listUsuarios, consumo, type AdminUser } from "@/lib/admin";
-import { ESTADO, TONO, fecha, Card, Insignia } from "./ui";
+import { Button, Input, Meter } from "@/components/ds";
+import { ESTADO, fecha, Card, Insignia, EstadoBadge } from "./ui";
 
 /**
  * Lista de usuarios del hub.
@@ -45,16 +46,10 @@ export default async function AdminPage({
 
   return (
     <>
-      <header className="mb-2">
-        <Link
-          href="/dashboard"
-          className="mb-4 inline-flex items-center gap-1.5 text-[13px] text-[#a98c88] no-underline transition-colors hover:text-[#f6f2eb]"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Volver al panel
-        </Link>
-        <h1 className="lp-serif mb-1.5 text-[26px] leading-[1.15] text-[#f6f2eb]">Usuarios</h1>
-        <p className="text-[14px] leading-[1.6] text-[#c9b4ae]">
+      <header className="mb-2 flex flex-col gap-2">
+        <p className="text-label font-bold uppercase tracking-[0.14em] text-ink-subtle">Administración</p>
+        <h1 className="m-0 text-h1 tracking-[-0.02em]">Usuarios</h1>
+        <p className="text-body text-ink-muted tnum">
           {usuarios.length} en total · {conAcceso} con acceso al hub
         </p>
       </header>
@@ -64,7 +59,7 @@ export default async function AdminPage({
         title="Consumo de los últimos 30 días"
         description="Cada fila de ph_gen_usage es una generación que ya se pagó a Gemini u OpenAI. Es lo más cerca que estamos de ver el costo del hub."
       >
-        <div className="flex flex-wrap gap-6">
+        <div className="flex flex-wrap gap-x-10 gap-y-4">
           <Cifra valor={gasto.total} etiqueta="generaciones" />
           <Cifra valor={gasto.imagenes} etiqueta="gastaron crédito" />
           <Cifra valor={gasto.hoy} etiqueta="hoy" />
@@ -89,27 +84,25 @@ export default async function AdminPage({
       </Card>
 
       <Card title="Todos los usuarios">
-        <form method="get" className="mb-4 flex items-center gap-2">
+        <form method="get" role="search" className="mb-5 flex items-center gap-3">
           <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#a98c88]" />
-            <input
+            <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle" aria-hidden />
+            <Input
               type="search"
               name="q"
               defaultValue={q}
+              aria-label="Buscar usuarios"
               placeholder="Buscar por correo o nombre"
-              className="w-full rounded-xl border border-white/[0.12] bg-white/[0.03] py-2.5 pl-9 pr-3 text-[13px] text-[#f6f2eb] outline-none placeholder:text-[#8d7470] focus:border-[rgba(232,70,122,0.5)]"
+              className="pl-11"
             />
           </div>
-          <button
-            type="submit"
-            className="cursor-pointer rounded-xl border border-white/[0.12] bg-white/[0.04] px-4 py-2.5 text-[13px] text-[#efe7e0] transition-colors hover:border-[rgba(232,70,122,0.5)]"
-          >
+          <Button type="submit" variant="secondary" size="lg">
             Buscar
-          </button>
+          </Button>
         </form>
 
         {visibles.length === 0 ? (
-          <p className="py-6 text-center text-[13px] text-[#a98c88]">
+          <p className="py-6 text-center text-ui text-ink-subtle">
             {q ? `Nadie coincide con “${q}”.` : "Todavía no hay usuarios."}
           </p>
         ) : (
@@ -118,7 +111,7 @@ export default async function AdminPage({
           <div className="-mx-2 overflow-x-auto px-2">
             <table className="w-full min-w-[720px] border-collapse text-left">
               <thead>
-                <tr className="border-b border-white/[0.08] text-[10px] uppercase tracking-[0.12em] text-[#a98c88]">
+                <tr className="border-b border-line text-label uppercase tracking-[0.14em] text-ink-subtle">
                   <Th>Usuario</Th>
                   <Th>Plan</Th>
                   <Th>Acceso</Th>
@@ -132,18 +125,18 @@ export default async function AdminPage({
                   return (
                     <tr
                       key={u.id}
-                      className="border-b border-white/[0.05] transition-colors hover:bg-white/[0.03]"
+                      className="border-b border-line-soft transition-colors duration-200 ease-brand hover:bg-veil"
                     >
                       <td className="py-3 pr-4 align-top">
                         <Link
                           href={`/admin/${u.id}`}
-                          className="text-[13px] text-[#f6f2eb] no-underline hover:text-[#e8467a]"
+                          className="text-ui font-bold text-ink no-underline hover:text-action-text"
                         >
                           {u.email ?? "(sin correo)"}
                         </Link>
                         <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                           {u.fullName && (
-                            <span className="text-[11px] text-[#a98c88]">{u.fullName}</span>
+                            <span className="text-caption text-ink-subtle">{u.fullName}</span>
                           )}
                           {u.role === "admin" && (
                             <Insignia tono="ok">
@@ -157,20 +150,16 @@ export default async function AdminPage({
                           )}
                         </div>
                       </td>
-                      <td className="py-3 pr-4 align-top text-[13px] text-[#c9b4ae]">
+                      <td className="py-3 pr-4 align-top text-ui text-ink-muted">
                         {u.access ? PLANS[u.access.tier].nombre : "—"}
                       </td>
                       <td className="py-3 pr-4 align-top">
-                        <span
-                          className={`rounded-full border px-2 py-0.5 text-[11px] font-bold ${TONO[estado.tono]}`}
-                        >
-                          {estado.texto}
-                        </span>
+                        <EstadoBadge tono={estado.tono}>{estado.texto}</EstadoBadge>
                       </td>
-                      <td className="py-3 pr-4 align-top text-[12px] text-[#a98c88]">
+                      <td className="py-3 pr-4 align-top text-small text-ink-subtle tnum">
                         {u.createdAt ? fecha.instante(u.createdAt) : "—"}
                       </td>
-                      <td className="py-3 align-top text-[12px] text-[#a98c88]">
+                      <td className="py-3 align-top text-small text-ink-subtle tnum">
                         {u.lastSignInAt ? fecha.instante(u.lastSignInAt) : "Nunca entró"}
                       </td>
                     </tr>
@@ -186,14 +175,14 @@ export default async function AdminPage({
 }
 
 const Th = ({ children }: { children: React.ReactNode }) => (
-  <th className="pb-2 pr-4 font-semibold">{children}</th>
+  <th className="pb-2 pr-4 font-bold">{children}</th>
 );
 
 function Cifra({ valor, etiqueta }: { valor: number; etiqueta: string }) {
   return (
     <div>
-      <p className="text-[24px] font-extrabold leading-none text-[#f6f2eb]">{valor}</p>
-      <p className="mt-1 text-[12px] text-[#a98c88]">{etiqueta}</p>
+      <p className="text-h1 font-bold leading-none text-ink tnum">{valor}</p>
+      <p className="mt-1.5 text-small text-ink-subtle">{etiqueta}</p>
     </div>
   );
 }
@@ -208,13 +197,13 @@ function Ranking({
   const max = Math.max(...filas.map((f) => f.total), 1);
   return (
     <div>
-      <p className="mb-2 text-[10px] uppercase tracking-[0.12em] text-[#a98c88]">{titulo}</p>
-      <ul className="flex list-none flex-col gap-1.5 p-0">
+      <p className="mb-3 text-label font-bold uppercase tracking-[0.14em] text-ink-subtle">{titulo}</p>
+      <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {filas.map((f) => (
           <li key={f.label} className="flex items-center gap-3">
-            <span className="w-[55%] truncate text-[12px] text-[#c9b4ae]">
+            <span className="w-[55%] truncate text-small text-ink-muted">
               {f.href ? (
-                <Link href={f.href} className="text-[#c9b4ae] no-underline hover:text-[#e8467a]">
+                <Link href={f.href} className="text-ink-muted no-underline hover:text-action-text">
                   {f.label}
                 </Link>
               ) : (
@@ -223,13 +212,8 @@ function Ranking({
             </span>
             {/* Barra proporcional: comparar 8 números pegados es más rápido con
                 largo que leyendo cifras. */}
-            <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.06]">
-              <span
-                className="block h-full rounded-full bg-[#bd1347]"
-                style={{ width: `${Math.round((f.total / max) * 100)}%` }}
-              />
-            </span>
-            <span className="w-10 text-right text-[12px] font-bold text-[#efe7e0]">{f.total}</span>
+            <Meter value={f.total} max={max} className="flex-1" />
+            <span className="w-10 text-right text-small font-bold text-ink tnum">{f.total}</span>
           </li>
         ))}
       </ul>

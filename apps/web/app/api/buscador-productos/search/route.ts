@@ -6,7 +6,7 @@ import {
   RAW_BUCKETS, RAW_BUCKET_LABEL, isRawBucket, isCategoryId, categoryOf,
   PLANS, lockedBuckets, unlocksBucket, isPais, isAntiguedad,
   type RawBucket, type RawProductEntry, type RawBucketGroup, type RawSearchResponse,
-  type RawFilters, type Tier,
+  type RawFilters, type Tier, guardadosKeys, parseProductoId,
 } from '@ph/shared'
 import { getUser } from '@/lib/supabase/server'
 import { getAccess } from '@/lib/whop'
@@ -44,10 +44,30 @@ const ORDEN_AUTO = [...RAW_BUCKETS].reverse() as RawBucket[]
  * gate de todos modos, y devolver el tramo gratuito es mejor respuesta a un
  * request raro que un 401 que la UI no sabe mostrar.
  */
-async function tierDeLaRequest(): Promise<Tier> {
-  const user = await getUser().catch(() => null)
+async function tierDeLaRequest(user: Awaited<ReturnType<typeof getUser>>): Promise<Tier> {
   if (!user) return 1
   return (await getAccess(user.id, user.email))?.tier ?? 1
+}
+
+/**
+ * Qué productos de la respuesta tiene guardados este usuario. Marca filas, no
+ * decide cuáles se sirven (la economía del visto sigue eliminada).
+ *
+ * ⚠️ FALLA ABIERTO: si `ph_guardados` no responde, la búsqueda sale igual sin
+ * marcas. Perder el sello "Guardado" es mucho más barato que perder la vitrina.
+ */
+async function marcarGuardados(user: Awaited<ReturnType<typeof getUser>>, productos: RawProductEntry[]) {
+  if (!user || !productos.length) return productos
+  try {
+    const keys = await guardadosKeys(user.id)
+    return productos.map((p) => {
+      const ref = parseProductoId(p.id)
+      return { ...p, guardado: !!ref && keys.has(`${ref.pageId}|${ref.clusterKey}`) }
+    })
+  } catch (err) {
+    console.error('[buscador-productos/search guardados]', err)
+    return productos
+  }
 }
 
 /**
@@ -103,13 +123,18 @@ async function buscar(req: NextRequest) {
     minDias: isAntiguedad(body.minDias) ? body.minDias : null,
   }
 
-  const tier = await tierDeLaRequest()
+  const user = await getUser().catch(() => null)
+  const tier = await tierDeLaRequest(user)
   const plan = PLANS[tier]
   const bloqueados = lockedBuckets(tier)
   const limite = plan.porRango
 
-  const responder = (payload: RawSearchResponse) =>
-    NextResponse.json({ ...payload, tier, locked: bloqueados, porRango: limite })
+  const responder = async (payload: RawSearchResponse) => {
+    const groups = await Promise.all(
+      payload.groups.map(async (g) => ({ ...g, products: await marcarGuardados(user, g.products) })),
+    )
+    return NextResponse.json({ ...payload, groups, tier, locked: bloqueados, porRango: limite })
+  }
 
   // Rango pedido que el plan NO desbloquea. Se responde `ready` con el grupo
   // vacío —no un 403— para que la UI deje el filtro a la vista y pinte el

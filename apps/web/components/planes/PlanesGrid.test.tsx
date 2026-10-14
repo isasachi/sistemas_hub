@@ -64,20 +64,30 @@ describe('lo que se vende es lo que se sirve', () => {
   })
 })
 
+// Las variantes salen del sistema de diseño (`buttonClass`, vía `PlanCTA`), que
+// deja `data-variant` en el `<a>`. Además de la variante pedida se cuenta el
+// RELLENO real (`bg-action` / `bg-prestige` como clase suelta): una etiqueta o un
+// adorno rellenos también le robarían la jerarquía al CTA.
+const clases = (html: string, clase: string) =>
+  [...html.matchAll(/class="([^"]*)"/g)].filter((m) => m[1].split(/\s+/).includes(clase)).length
+
 describe('jerarquía visual (BRANDBOOK: carmesí = acción, crema = prestigio)', () => {
   it('Scale se lleva el ÚNICO relleno carmesí', () => {
     const html = landing()
-    expect(html.split('lp-cta').length - 1).toBe(1)
+    expect(html.split('data-variant="primary"').length - 1).toBe(1)
+    expect(clases(html, 'bg-action')).toBe(1)
+    expect(html).toMatch(/<a href="\/signup" data-variant="primary"[^>]*>Empezar con Scale</)
   })
 
   it('Empire se lleva el relleno crema, que es el eje de prestigio', () => {
     const html = landing()
-    expect(html).toContain('jr-btn-gold')
-    expect(html.split('jr-btn-gold').length - 1).toBe(1)
+    expect(html.split('data-variant="prestige"').length - 1).toBe(1)
+    expect(clases(html, 'bg-prestige')).toBe(1)
+    expect(html).toMatch(/data-variant="prestige"[^>]*>Empezar con Empire</)
   })
 
   it('Start queda en el botón secundario', () => {
-    expect(landing()).toContain('lp-btn')
+    expect(landing()).toMatch(/data-variant="secondary"[^>]*>Empezar con Start</)
   })
 
   it('las etiquetas son las tres pedidas', () => {

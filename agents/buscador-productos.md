@@ -84,6 +84,46 @@ VPS daemon (systemd, 24/7)              Supabase                Vercel (Next.js)
 
 6. **Resolución de nicho antes del cold start.** `search` resuelve la consulta contra los nichos existentes (`apps/web/lib/product-hunter/niche-match.ts`): match exacto del id, o la consulta contiene una keyword expandida / el id de un nicho. Tolerancia: plural (-s/-es), acentos y derivación por raíz vía prefijo común ≥4 chars que cubra casi toda la palabra corta ("rodillera" → `rodilla` incluso si el nicho está pending sin keywords). Prefijo y NO substring libre ("peso" ⊄ "espeso"). Precision-first: una consulta genuinamente nueva no matchea y sigue el cold start normal.
 
+### UI nueva, guardados y fichas (2026-10-14)
+
+La pantalla se rehizo (`components/views/buscador/*`) y ya no llama a la ruta directo: consume
+`BuscadorPort` (`apps/web/lib/client/ports/buscador.ts`) y su adaptador real es
+`apps/web/lib/client/http/buscador.ts`. El serving de `/search` **no cambió**; lo que cambió alrededor:
+
+- **Rango inicial siempre `0-50` y tabla ordenada por anuncios** (decisiones del dueño, 2026-10-14). La UI
+  manda `bucket` siempre, así que la autoelección de la ruta queda solo para quien le pegue sin rango.
+  Ordenar en el cliente NO cambia qué se sirve (la rotación sigue eligiendo la vitrina), pero sí deshace el
+  reparto de verificados de `intercalar` dentro de la página: es el precio aceptado de ese orden.
+- ⚠️ **LA PAGINACIÓN ES DEL ADAPTADOR.** Una consulta por combinación de filtros, cortada en páginas de 10.
+  Pedirle la página 2 al servidor devolvería otra vitrina (el serving baraja) y repetiría productos.
+- **El cuadro "Monoproducto N %" solo con `verificado`.** Sirviendo clusters, `share` es "qué parte de la
+  pauta del anunciante es este producto": un 15 % legítimo no es un "Monoproducto 15 %". La señal `ninguna`
+  no se muestra (ver arriba: no dice nada).
+- **Guardados (`ph_guardados`, migración `20261014000001`).** Es estado POR USUARIO, pero no reabre la
+  economía del visto: no cambia qué se sirve, solo marca filas (`guardado` en cada `RawProductEntry`) y
+  alimenta el panel. Clave `(user_id, page_id, cluster_key)` **sin nicho**: el mismo producto está en varios
+  nichos. Es la única escritura del buscador desde Vercel (una fila por click, sin LLM ni browser:
+  `POST/DELETE /api/buscador-productos/guardados`), y la marca en `/search` **falla abierto** con abort de
+  3 s — perder el sello "Guardado" es más barato que perder la vitrina frente al `statement_timeout`.
+  El snapshot al guardar sale de la fila del serving, nunca del cliente.
+- **"+6 desde que lo guardaste" = `apps/worker/scripts/refresh-guardados.ts`** (timer 24 h, $0 LLM). Relee
+  los anuncios del anunciante **en el país del producto** (como el rango) y escribe SOLO `ph_guardados` — no
+  toca `ph_raw_products` ni `ph_raw_clusters` (cambiar su `ad_count`/`status` re-rangea y des-descarta, ver
+  `saveRefresh`). Un producto se **re-estima**, no se re-clusteriza: `round(proporcion × anuncios del
+  anunciante en el país)`, con `proporcion = muestra_n / muestra_tot` guardada al guardar — la misma fórmula
+  que escribió `ph_raw_clusters.ad_count`. Re-clusterizar daría otra clave (al escanear se fusionan clusters
+  por embeddings). Lectura inconclusa → no se toca ni el número ni `activo`.
+  ⚠️ **Arreglado el mismo día: `refresh-active.ts` y `scrape-raw.ts` contaban GLOBAL.** Los dos llamaban
+  `fetchAdCount(page, pageId)`, que iba con `country=ALL`, y escribían ese número en
+  `ph_raw_products.ad_count` — o sea `refresh-active` deshacía en cada vuelta de 48 h lo que
+  `remedir-rangos` corrigió, y `scrape-raw` nacía cada fila con el volumen mundial. Ahora `fetchAdCount`
+  recibe el país (`row.country` / el de la búsqueda) y `pageUrl` lo acepta; sin país sigue siendo `ALL`
+  (filas legadas y los usos de creativos). Consecuencia buscada: 0 anuncios EN ESE PAÍS da de baja la fila
+  aunque el anunciante paute en otros, porque el buscador promete "se está pautando en <país>".
+- **Fichas (`fichas`, misma migración).** "Guardar como ficha" crea la ficha con `origen_page_id` /
+  `origen_cluster_key` y la categoría del nicho (`categoryOf`); si el producto está guardado, el guardado pasa
+  a "Ya es tu ficha", y si se guarda después, nace vinculado.
+
 **⚠️ REGLAS DE ORO DE PRODUCTO — no romper (requisito explícito del usuario, 2026-06-11):**
 
 `ph_products` SOLO contiene productos que cumplen las TRES reglas, SIEMPRE: **≥40 anuncios activos · ≥10 días corriendo · NO pautado en Perú**. Tres capas lo garantizan:

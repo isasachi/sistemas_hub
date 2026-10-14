@@ -1,58 +1,55 @@
 import { redirect } from "next/navigation";
+import { planOf, type Tier } from "@ph/shared";
 import { getUser } from "@/lib/supabase/server";
 import { getAccess } from "@/lib/whop";
 import { getProfile } from "@/lib/user-settings";
 import { isAdmin } from "@/lib/roles";
-import { creditStatus } from "@/lib/credits";
-import { AppShell } from "@/components/dashboard/AppShell";
+import { AppShell } from "@/components/shell/AppShell";
 
-// Gate de autenticación del área privada (/dashboard y /tools/*). El middleware
-// ya redirige a /login, pero esto es defensa en profundidad y nos da el user
-// para el shell.
+// Gate de autenticación del área privada (/dashboard y /tools/*). El proxy ya
+// redirige a /login, pero esto es defensa en profundidad y nos da el usuario y
+// el plan para el armazón.
 //
 // Y gate de SUSCRIPCIÓN: acá se lee `user_entitlements` (una query, sobre un
-// round-trip que este layout ya hacía). Va acá y no en el middleware porque el
-// middleware corre en cada request y hoy solo hace `getUser()`; sumarle una lectura
-// de DB por request para gatear lo mismo sería pagar de más.
+// round-trip que este layout ya hacía). Va acá y no en el proxy porque el proxy
+// corre en cada request y hoy solo hace `getUser()`.
 //
-// ⚠️ Esto gatea la UI. Las rutas de `/api/*` NO pasan por acá ni por el middleware
-// (ver el matcher de `proxy.ts`) — es un hueco previo a este cambio, no uno que el
-// paywall introduzca: esas rutas hoy no piden sesión de ninguna clase. Ver la nota
-// en AGENTS.md antes de asumir que el paywall las cubre.
-export default async function AppLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+// ⚠️ Esto gatea la UI. Las rutas de `/api/*` NO pasan por acá ni por el proxy
+// (ver el matcher de `proxy.ts`). Ver la nota en AGENTS.md antes de asumir que
+// el paywall las cubre.
+//
+// Los créditos ya no se leen acá: el armazón los pide por su puerto
+// (`lib/client/ports/core.ts`) y los relee solo al generar y cada minuto —
+// este layout NO se vuelve a renderizar al navegar entre herramientas, así
+// que un número pintado desde el servidor se congelaba (medido 2026-09-18).
+
+function planResumen(tier: Tier) {
+  const p = planOf(tier);
+  return { tier, nombre: p.nombre, resumen: `${p.porRango} productos por rango · ${p.creditos} créditos al mes` };
+}
+
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
   // Bypass temporal: AUTH_DISABLED=true entra como invitado, sin sesión.
   if (process.env.AUTH_DISABLED === "true") {
-    return <AppShell user={{ label: "Invitado" }}>{children}</AppShell>;
+    return (
+      <AppShell usuario={{ nombre: "Invitado" }} plan={planResumen(2)} demo>
+        {children}
+      </AppShell>
+    );
   }
 
   const user = await getUser();
   if (!user) redirect("/login");
 
-  // `getAccess` en vez de `hasAccess`: el objeto que devuelve es el que necesita
-  // `creditStatus` para saber el tier y el ancla del período, así que pedirlo acá
-  // evita una segunda consulta de entitlement.
   const access = await getAccess(user.id, user.email);
   if (!access) redirect("/suscripcion");
 
-  // El nombre, la foto y los créditos de la barra. Van DESPUÉS del gate (para no
-  // pagarlos cuando el usuario ni siquiera va a ver el shell) y en paralelo entre
-  // sí, así el shell no cuesta la suma de los dos round-trips.
-  const [perfil, credits, admin] = await Promise.all([
-    getProfile(user.id),
-    creditStatus(user.id, access),
-    isAdmin(user.id, user.email),
-  ]);
-  const label = perfil.fullName ?? user.email ?? "Cuenta";
+  const [perfil, admin] = await Promise.all([getProfile(user.id), isAdmin(user.id, user.email)]);
 
   return (
     <AppShell
-      user={{ label, avatarUrl: perfil.avatarUrl }}
-      credits={{ restantes: credits.restantes, limite: credits.limite }}
-      admin={admin}
+      usuario={{ nombre: perfil.fullName ?? user.email ?? "Cuenta", email: user.email, avatarUrl: perfil.avatarUrl, admin }}
+      plan={planResumen(access.tier)}
     >
       {children}
     </AppShell>

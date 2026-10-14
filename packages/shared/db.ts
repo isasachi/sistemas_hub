@@ -1306,3 +1306,162 @@ export async function saveRefresh(
   if (error) throw new Error(error.message)
   return outcome
 }
+
+// ─── Guardados del buscador (20261014000001_fichas_y_guardados.sql) ──────────
+//
+// Lo que un usuario sigue del buscador. NO cambia qué se sirve ni en qué orden
+// (la economía del visto sigue eliminada): solo marca filas y alimenta el panel
+// "Guardados". Lo escriben la web (guardar / quitar) y el worker (re-medir).
+
+/** Id de una fila del buscador, tal como lo arma `toEntry` en apps/web. */
+export interface ProductoRef {
+  niche: string
+  pageId: string
+  /** '' = fila de anunciante (`ph_raw_products`); con valor, un producto. */
+  clusterKey: string
+}
+
+/**
+ * `${niche}:${page_id}` (anunciante) o `${niche}:${page_id}:${cluster_key}`
+ * (producto). El cluster_key puede traer ':' (es un título cuando el destino es
+ * un chat), así que todo lo que sigue al page_id es la clave.
+ */
+export function parseProductoId(id: string): ProductoRef | null {
+  const i = id.indexOf(':')
+  if (i <= 0) return null
+  const niche = id.slice(0, i)
+  const rest = id.slice(i + 1)
+  const j = rest.indexOf(':')
+  const pageId = j === -1 ? rest : rest.slice(0, j)
+  if (!pageId) return null
+  return { niche, pageId, clusterKey: j === -1 ? '' : rest.slice(j + 1) }
+}
+
+/** La fila del serving que corresponde a un id (para guardar sin confiar en el cliente). */
+export async function getFilaServida(ref: ProductoRef): Promise<RawProductRow | RawClusterRow | null> {
+  const q = ref.clusterKey
+    ? getDb().from('ph_raw_clusters').select('*')
+        .eq('niche', ref.niche).eq('page_id', ref.pageId).eq('cluster_key', ref.clusterKey)
+    : getDb().from('ph_raw_products').select('*')
+        .eq('niche', ref.niche).eq('page_id', ref.pageId)
+  const { data, error } = await q.maybeSingle()
+  if (error) throw new Error(error.message)
+  return (data as RawProductRow | RawClusterRow | null) ?? null
+}
+
+export interface GuardadoRow {
+  user_id: string
+  page_id: string
+  cluster_key: string
+  niche: string
+  country: string | null
+  nombre: string
+  anunciante: string
+  anuncios_al_guardar: number
+  proporcion: number
+  anuncios_actuales: number | null
+  activo: boolean
+  revisado_en: string | null
+  ficha_id: string | null
+  guardado_en: string
+}
+
+export async function listGuardados(userId: string): Promise<GuardadoRow[]> {
+  const { data, error } = await getDb()
+    .from('ph_guardados').select('*')
+    .eq('user_id', userId)
+    .order('guardado_en', { ascending: false })
+  if (error) throw new Error(error.message)
+  return (data as GuardadoRow[]) ?? []
+}
+
+/** Claves `${page_id}|${cluster_key}` guardadas por el usuario (para marcar filas). */
+// ⚠️ Va con abort corto: corre en el camino de `/search`, que ya pelea con el
+// `statement_timeout` de 8 s. Marcar filas no puede costar la búsqueda.
+export async function guardadosKeys(userId: string): Promise<Set<string>> {
+  const { data, error } = await getDb()
+    .from('ph_guardados').select('page_id,cluster_key')
+    .eq('user_id', userId)
+    .abortSignal(AbortSignal.timeout(3_000))
+  if (error) throw new Error(error.message)
+  return new Set((data ?? []).map((r: { page_id: string; cluster_key: string }) => `${r.page_id}|${r.cluster_key}`))
+}
+
+/**
+ * Guarda (o re-guarda) un producto. Re-guardar NO pisa `anuncios_al_guardar`
+ * ni `guardado_en`: el delta se mide desde la PRIMERA vez.
+ */
+export async function insertGuardado(
+  row: Omit<GuardadoRow, 'anuncios_actuales' | 'activo' | 'revisado_en' | 'guardado_en'>,
+): Promise<void> {
+  const { error } = await getDb()
+    .from('ph_guardados')
+    .upsert(row, { onConflict: 'user_id,page_id,cluster_key', ignoreDuplicates: true })
+  if (error) throw new Error(error.message)
+}
+
+export async function deleteGuardado(userId: string, pageId: string, clusterKey: string): Promise<void> {
+  const { error } = await getDb()
+    .from('ph_guardados').delete()
+    .eq('user_id', userId).eq('page_id', pageId).eq('cluster_key', clusterKey)
+  if (error) throw new Error(error.message)
+}
+
+export async function linkGuardadoFicha(
+  userId: string, pageId: string, clusterKey: string, fichaId: string,
+): Promise<void> {
+  const { error } = await getDb()
+    .from('ph_guardados').update({ ficha_id: fichaId })
+    .eq('user_id', userId).eq('page_id', pageId).eq('cluster_key', clusterKey)
+  if (error) throw new Error(error.message)
+}
+
+/** Un producto guardado, una vez: varios usuarios pueden seguir el mismo. */
+export interface GuardadoARevisar {
+  page_id: string
+  cluster_key: string
+  country: string | null
+  /** Ver la columna en la migración: re-estima sin re-clusterizar. */
+  proporcion: number
+}
+
+/**
+ * Cola del refresco: los nunca revisados primero, después los más viejos.
+ * Deduplica por (page_id, cluster_key, country): una lectura sirve a todos los
+ * usuarios que guardaron lo mismo.
+ */
+export async function getGuardadosARevisar(limit = 200): Promise<GuardadoARevisar[]> {
+  const { data, error } = await getDb()
+    .from('ph_guardados')
+    .select('page_id,cluster_key,country,proporcion')
+    .order('revisado_en', { ascending: true, nullsFirst: true })
+    .limit(limit * 4)
+  if (error) throw new Error(error.message)
+  const vistos = new Map<string, GuardadoARevisar>()
+  for (const r of (data ?? []) as GuardadoARevisar[]) {
+    const k = `${r.page_id}|${r.cluster_key}|${r.country ?? ''}`
+    if (!vistos.has(k)) vistos.set(k, r)
+    if (vistos.size >= limit) break
+  }
+  return [...vistos.values()]
+}
+
+/**
+ * Escribe la re-medición en TODAS las filas de ese producto (todos los usuarios).
+ * `anuncios = null` = no se pudo leer: solo se marca la revisión, no se toca el
+ * número ni `activo` — un fallo de red no es una baja.
+ */
+export async function saveRevisionGuardado(
+  pageId: string, clusterKey: string, country: string | null, anuncios: number | null,
+): Promise<void> {
+  const patch: Record<string, unknown> = { revisado_en: new Date().toISOString() }
+  if (anuncios !== null) {
+    patch.anuncios_actuales = anuncios
+    patch.activo = anuncios > 0
+  }
+  let q = getDb().from('ph_guardados').update(patch)
+    .eq('page_id', pageId).eq('cluster_key', clusterKey)
+  q = country === null ? q.is('country', null) : q.eq('country', country)
+  const { error } = await q
+  if (error) throw new Error(error.message)
+}

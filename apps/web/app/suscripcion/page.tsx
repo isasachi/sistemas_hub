@@ -4,6 +4,8 @@ import { getUser } from "@/lib/supabase/server";
 import { getAccess, type Access } from "@/lib/whop";
 import { signOut } from "@/app/actions/auth";
 import { PlanesGrid, IncluidoEnTodos } from "@/components/planes/PlanesGrid";
+import { Notice } from "@/components/ds";
+import { StandaloneHeader } from "@/components/views/cuenta/StandaloneHeader";
 
 /**
  * Paywall Y página de cambio de plan. Vive FUERA del grupo `(app)` a propósito:
@@ -55,33 +57,42 @@ export default async function SuscripcionPage({
   if (pago === "ok") {
     if (access) redirect("/dashboard"); // el webhook ya llegó
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#14050a] px-6 py-10">
-        <div className="jr-card w-full max-w-[420px] rounded-2xl p-7 text-center">
-          <h1 className="relative mb-1 text-[22px] text-[#f6f2eb]">
-            Estamos confirmando tu pago
-          </h1>
-          <p className="relative mb-6 text-[13px] leading-[1.5] text-[#c9b4ae]">
-            Suele tardar unos segundos. Tu acceso se activa solo.
-          </p>
-          <a
-            href="/suscripcion?pago=ok"
-            className="jr-cta relative flex w-full items-center justify-center rounded-xl py-3 text-[14px] no-underline"
-          >
-            Actualizar
-          </a>
-        </div>
+      <div className="flex min-h-screen flex-col bg-canvas text-ink-muted">
+        <StandaloneHeader href="/cuenta" label="Mi cuenta" />
+        <main className="flex flex-1 items-center justify-center px-4 py-10 sm:px-6">
+          <div className="w-full max-w-[440px] rounded-panel border border-line bg-panel p-6 text-center shadow-card sm:p-8">
+            <h1 className="m-0 text-h2">Estamos confirmando tu pago</h1>
+            <p className="mt-2 text-ui text-ink-muted">
+              Suele tardar unos segundos. Tu acceso se activa solo.
+            </p>
+            {/* `<a>` y no `<Link>`: es una recarga completa a propósito, para que el
+                servidor vuelva a leer la suscripción. */}
+            <a
+              href="/suscripcion?pago=ok"
+              className="mt-6 inline-flex h-12 w-full items-center justify-center rounded-control bg-action px-6 text-body font-bold text-ink no-underline shadow-card transition-colors duration-200 ease-brand hover:bg-action-hover"
+            >
+              Actualizar
+            </a>
+          </div>
+        </main>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#14050a] px-6 py-12">
-      <div className="mx-auto w-full max-w-[1000px]">
-        <header className="mb-9 text-center">
-          <h1 className="mb-1.5 text-[26px] text-[#f6f2eb]">
+    <div className="min-h-screen bg-canvas text-ink-muted">
+      {/* Sin plan, el hub rebota acá mismo: la salida útil es Mi cuenta. */}
+      <StandaloneHeader
+        href={access ? "/dashboard" : "/cuenta"}
+        label={access ? "Volver al hub" : "Mi cuenta"}
+      />
+
+      <main className="mx-auto w-full max-w-[1080px] px-4 py-10 sm:px-6 lg:py-14">
+        <header className="mb-10 flex flex-col items-center gap-2 text-center">
+          <h1 className="m-0 text-h1 tracking-[-0.02em]">
             {access ? "Planes" : "Activa tu acceso"}
           </h1>
-          <p className="text-[14px] leading-[1.6] text-[#c9b4ae]">
+          <p className="max-w-[60ch] text-body text-ink-muted">
             {access
               ? "Tu plan actual está marcado abajo."
               : "Elige tu plan y empieza hoy. Cancelas cuando quieras."}
@@ -89,12 +100,7 @@ export default async function SuscripcionPage({
         </header>
 
         {error && ERRORES[error] && (
-          <div
-            role="alert"
-            className="mx-auto mb-6 max-w-[560px] rounded-xl border border-[rgba(233,61,61,0.2)] bg-[rgba(233,61,61,0.08)] px-3.5 py-2.5 text-[12px] leading-[1.5] text-[#fca5a5]"
-          >
-            {ERRORES[error]}
-          </div>
+          <Notice tone="danger" title={ERRORES[error]} className="mx-auto mb-6 max-w-[600px]" />
         )}
 
         {/* ⚠️ Acá decía "acuérdate de cancelar la anterior desde tu cuenta de Whop".
@@ -103,10 +109,13 @@ export default async function SuscripcionPage({
             —contratar otro crea una suscripción nueva—, así que el mecanismo es el
             mismo de antes; lo que cambió es quién lo ejecuta. */}
         {access && !access.grandfathered && (
-          <div className="mx-auto mb-6 max-w-[560px] rounded-xl border border-white/[0.12] bg-white/[0.03] px-3.5 py-2.5 text-[12px] leading-[1.6] text-[#c9b4ae]">
-            Si contratas otro plan cancelamos el anterior por ti. Conservas los
-            beneficios del que tienes hasta que termine el período que ya pagaste.
-          </div>
+          <Notice
+            tone="info"
+            className="mx-auto mb-8 max-w-[600px]"
+            title="Si contratas otro plan cancelamos el anterior por ti."
+          >
+            Conservas los beneficios del que tienes hasta que termine el período que ya pagaste.
+          </Notice>
         )}
 
         <PlanesGrid
@@ -117,15 +126,15 @@ export default async function SuscripcionPage({
 
         <IncluidoEnTodos />
 
-        <div className="mt-8 text-center text-[13px] text-[#a98c88]">
-          Sesión iniciada como {user.email}
+        <div className="mt-10 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 border-t border-line pt-6 text-center text-ui text-ink-subtle">
+          <span>Sesión iniciada como {user.email}</span>
           {/* Sin esta salida, quien ya tiene acceso queda encerrado en el paywall:
               la página dejó de redirigirlo al dashboard. */}
           {access && (
             <>
-              {" · "}
-              <Link href="/dashboard" className="font-bold text-[#e8467a] no-underline">
-                Volver al panel
+              <span aria-hidden>·</span>
+              <Link href="/dashboard" className="font-bold text-action-text no-underline hover:text-ink">
+                Volver al hub
               </Link>
             </>
           )}
@@ -134,24 +143,24 @@ export default async function SuscripcionPage({
               sea justo donde un usuario con el plan vencido no puede entrar. Sin
               esta línea, "Mi cuenta" existe pero solo se alcanza escribiendo la URL,
               y de nada sirve haberla sacado de `(app)` para que él pudiera verla. */}
-          {" · "}
-          <Link href="/cuenta" className="font-bold text-[#e8467a] no-underline">
+          <span aria-hidden>·</span>
+          <Link href="/cuenta" className="font-bold text-action-text no-underline hover:text-ink">
             Mi cuenta
           </Link>
           {/* Y la salida del hub. Cerrar sesión vive en AppShell, que solo se pinta
               dentro de `(app)`: sin esto, quien no tiene plan no puede cambiar de
               cuenta ni salir sin borrar cookies a mano. */}
-          {" · "}
+          <span aria-hidden>·</span>
           <form action={signOut} className="inline">
             <button
               type="submit"
-              className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-bold text-[#e8467a] underline-offset-2 hover:underline"
+              className="min-h-11 cursor-pointer border-0 bg-transparent p-0 text-ui font-bold text-action-text hover:text-ink hover:underline"
             >
               Cerrar sesión
             </button>
           </form>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

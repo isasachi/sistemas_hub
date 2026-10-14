@@ -1,0 +1,25 @@
+# Re-medición de los productos GUARDADOS del buscador (scripts/refresh-guardados.ts).
+# Relee los anuncios activos de cada anunciante guardado, en el país del
+# producto, y los escribe en `ph_guardados` (el "+6 desde que lo guardaste" y
+# "Dejó de pautarse" del panel). No toca las tablas del serving. $0 de LLM.
+#
+# Instalar como user unit (misma máquina que refresh-active):
+#   cp apps/worker/deploy/refresh-guardados.{service,timer} ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now refresh-guardados.timer
+# Ver:      journalctl --user -u refresh-guardados -f
+# Probar:   systemctl --user start refresh-guardados
+#
+# ⚠️ Comparte IP con el daemon y con refresh-active: concurrencia baja a
+# propósito. Ajustar WorkingDirectory si el clon está en otra ruta.
+
+[Unit]
+Description=Buscador de productos — re-medición de guardados (24h)
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/isasachi/chamba/sistemas_hub/apps/worker
+Environment=PH_CONCURRENCY=3
+Environment=PH_GUARDADOS_LIMIT=300
+ExecStart=/usr/bin/env bash -c 'export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" >/dev/null 2>&1; exec npx tsx scripts/refresh-guardados.ts'
+SyslogIdentifier=refresh-guardados

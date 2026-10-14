@@ -26,8 +26,7 @@ const existe = (url: string) => {
   })
 }
 
-// Las 5 tools cuyas sesiones aparecen como card en el historial del dashboard
-// (SESSION_TOOLS en ProjectHistory). buscador-productos no produce sesiones.
+// Las 5 tools con historial de sesiones. buscador-productos no produce sesiones.
 const CON_SESION = [
   'generador-anuncios',
   'generador-branding',
@@ -38,14 +37,14 @@ const CON_SESION = [
 
 describe('rutas de las tools', () => {
   it('el sanity check se apoya en rutas que sí encontró', () => {
-    expect(REALES.length).toBeGreaterThan(10)
-    expect(existe('/tools/generador-anuncios/sesion/abc')).toBe(true)
-    expect(existe('/tools/no-existe/sesion/abc')).toBe(false)
+    expect(REALES.length).toBeGreaterThan(5)
+    expect(existe('/tools/generador-anuncios')).toBe(true)
+    expect(existe('/tools/no-existe')).toBe(false)
   })
 
-  // El bug: ProjectHistory linkeaba TODA card a /tools/<slug>/sesion/<id> y
-  // branding nunca tuvo esa ruta → 404 al hacerle click.
-  it('la card de cada tool con sesiones apunta a una ruta que existe', () => {
+  // Una sesión del historial abre la página de su herramienta con `?s=`; el
+  // destino tiene que existir (antes branding apuntaba a una ruta que no había).
+  it('la entrada de cada tool con sesiones apunta a una ruta que existe', () => {
     for (const slug of CON_SESION) {
       expect(existe(sessionHref(slug, 'abc123')), `card de ${slug}`).toBe(true)
     }

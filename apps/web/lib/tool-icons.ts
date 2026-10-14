@@ -3,18 +3,21 @@ import {
   ImagePlus,
   Video,
   Sparkles,
+  Sparkle,
+  Calculator,
   DollarSign,
   LayoutTemplate,
   type LucideIcon,
 } from "lucide-react";
 
-// Mapa único nombre→icono para las tools (antes triplicado en ToolCard/AppShell/
-// ComingSoon con fallbacks divergentes). Un icono nuevo en tools.ts se agrega acá.
+// Mapa único nombre→icono para las tools. Un icono nuevo en tools.ts se agrega acá.
+// Sparkles se pinta como Sparkle (una sola estrella): es el trazo del menú nuevo.
 const TOOL_ICONS: Record<string, LucideIcon> = {
   PackageSearch,
   ImagePlus,
   Video,
-  Sparkles,
+  Sparkles: Sparkle,
+  Calculator,
   DollarSign,
   LayoutTemplate,
 };

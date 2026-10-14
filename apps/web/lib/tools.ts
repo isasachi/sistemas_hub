@@ -4,6 +4,8 @@ export interface Tool {
   description: string;
   longDescription: string;
   icon: string; // Lucide icon name
+  /** Nombre del menú lateral ("Anuncios", "Video ads"). */
+  navLabel: string;
   tag: string;
   tagStyle: "brand" | "new" | "utility" | "neutral";
   status: "live" | "soon"; // "soon" = muestra <ComingSoon> al abrir su view
@@ -37,6 +39,7 @@ export const tools: Tool[] = [
     longDescription:
       "Elige una categoría y la herramienta te muestra productos físicos que se están pautando ahora mismo en LATAM, agrupados por cantidad de anuncios activos. Ves un rango a la vez y entras a la Biblioteca de Anuncios de cada anunciante con un clic.",
     icon: "PackageSearch",
+    navLabel: "Buscador de productos",
     stage: "investigar",
     tag: "Nuevo",
     tagStyle: "new",
@@ -59,6 +62,7 @@ export const tools: Tool[] = [
     longDescription:
       "Carga un anuncio de referencia y la foto de tu producto. La IA analiza la composición, estilo y copy, luego genera un nuevo anuncio con tu marca — fiel al original pero 100% tuyo.",
     icon: "ImagePlus",
+    navLabel: "Anuncios",
     stage: "crear",
     tag: "IA Real",
     tagStyle: "new",
@@ -79,6 +83,7 @@ export const tools: Tool[] = [
     longDescription:
       "Empieza con un video de referencia vertical. Lo desglosamos corte por corte —qué se ve, qué se dice, cómo está encuadrado, cuánto dura cada toma— y sacamos el esqueleto de su guión: una plantilla con espacios que se completan con tu producto, tu ángulo y tu público. Con ese guión renderizamos el video en clips verticales que descargas por separado.",
     icon: "Video",
+    navLabel: "Video ads",
     stage: "crear",
     tag: "IA Real",
     tagStyle: "new",
@@ -104,6 +109,7 @@ export const tools: Tool[] = [
     longDescription:
       "Cuéntanos tu negocio y la IA define una dirección de marca (paleta + tipografía + concepto), genera opciones de logo para elegir, diseña tu etiqueta y la monta en el envase para mostrarte el producto terminado.",
     icon: "Sparkles",
+    navLabel: "Branding",
     stage: "crear",
     tag: "IA Real",
     tagStyle: "new",
@@ -125,7 +131,8 @@ export const tools: Tool[] = [
       "Proyecta el P&G completo de tu campaña de e-commerce y exporta el análisis a Excel.",
     longDescription:
       "Responde unas preguntas sobre tus costos, tu embudo (leads o mensajes) y tus ofertas. La calculadora arma tu estado de resultados completo — utilidad neta, márgenes, ROAS, ROI, CPA máximo y capital mínimo — y te deja exportar todo a un Excel idéntico al modelo.",
-    icon: "DollarSign",
+    icon: "Calculator",
+    navLabel: "Calculadora de costos",
     stage: "investigar",
     tag: "Nuevo",
     tagStyle: "new",
@@ -145,6 +152,7 @@ export const tools: Tool[] = [
     longDescription:
       "Con tu producto, tus fotos y tu público, derivamos la identidad visual de la marca —paleta, materiales y talento— y con ella generamos cada sección de la landing como una imagen: hero, oferta, beneficios, testimonios, preguntas frecuentes, garantía y llamado final. Las revisas una por una, regeneras la que no te convenza y las descargas.",
     icon: "LayoutTemplate",
+    navLabel: "Landing pages",
     stage: "crear",
     tag: "IA Real",
     tagStyle: "new",
@@ -161,16 +169,23 @@ export const tools: Tool[] = [
   },
 ];
 
-// Destino de la card de un proyecto en el historial del dashboard.
-// ponytail: branding nunca tuvo /sesion/[id] — su pantalla de detalle es la de
-// resultado, que ya carga la sesión por ?s=. Sin esta rama la card daba 404.
-// `lib/tools.test.ts` comprueba contra app/ que los cinco destinos existan.
+// Destino de una sesión guardada: cada herramienta es UNA página y la sesión se
+// abre por `?s=<id>` (el historial vive en un panel lateral de la misma vista).
+// `lib/tools.test.ts` comprueba contra app/ que los destinos existan.
 export function sessionHref(slug: string, id: string): string {
-  return slug === "generador-branding"
-    ? `/tools/generador-branding/nuevo/resultado?s=${id}`
-    : `/tools/${slug}/sesion/${id}`;
+  return `/tools/${slug}?s=${encodeURIComponent(id)}`;
 }
 
 export function getToolBySlug(slug: string): Tool | undefined {
   return tools.find((t) => t.slug === slug);
 }
+
+/** Menú lateral: las herramientas por etapa, en el orden del flujo. */
+export const NAV_STAGES: { stage: Tool["stage"]; label: string; slugs: string[] }[] = [
+  { stage: "investigar", label: "Investigar", slugs: ["buscador-productos", "calculadora-costos"] },
+  {
+    stage: "crear",
+    label: "Crear",
+    slugs: ["generador-anuncios", "generador-video-ads", "generador-branding", "generador-landing"],
+  },
+];

@@ -13,6 +13,7 @@ vi.mock('@ph/shared', async (importOriginal) => ({
   countRawPending: vi.fn().mockResolvedValue(0),
   getRawNicheStatus: vi.fn().mockResolvedValue({ id: 'acne', status: 'active' }),
   upsertRawNiche: vi.fn().mockResolvedValue(undefined),
+  guardadosKeys: vi.fn().mockResolvedValue(new Set()),
 }))
 
 vi.mock('@/lib/product-hunter/entry', () => ({
@@ -34,7 +35,7 @@ import { NextRequest } from 'next/server'
 import { POST } from './route'
 import {
   getApprovedByBucket, getApprovedByCategory, getNichesWithInventory,
-  countApproved, PLANS, type RawBucket, type Tier,
+  countApproved, guardadosKeys, PLANS, type RawBucket, type Tier,
 } from '@ph/shared'
 import { getAccess } from '@/lib/whop'
 import { getUser } from '@/lib/supabase/server'
@@ -358,5 +359,24 @@ describe('POST /api/buscador-productos/search — filtros globales', () => {
     const data = await (await POST(req({ niche: 'acne', country: 'PE' }))).json()
     expect(data.status).toBe('ready')
     expect(data.total).toBe(0)
+  })
+})
+
+describe('guardados del usuario en la respuesta', () => {
+  it('marca las filas guardadas sin cambiar cuáles se sirven', async () => {
+    conStock({ '100+': 2 })
+    vi.mocked(guardadosKeys).mockResolvedValueOnce(new Set(['p100+0|']))
+    const data = await (await POST(req({ niche: 'acne', bucket: '100+' }))).json()
+    const prods = data.groups[0].products
+    expect(prods).toHaveLength(2)
+    expect(prods.map((p: { guardado?: boolean }) => p.guardado)).toEqual([true, false])
+  })
+
+  it('si los guardados fallan, la búsqueda sale igual (falla abierto)', async () => {
+    conStock({ '100+': 2 })
+    vi.mocked(guardadosKeys).mockRejectedValueOnce(new Error('timeout'))
+    const res = await POST(req({ niche: 'acne', bucket: '100+' }))
+    expect(res.status).toBe(200)
+    expect((await res.json()).groups[0].products).toHaveLength(2)
   })
 })

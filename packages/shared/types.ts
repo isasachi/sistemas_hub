@@ -342,6 +342,9 @@ export interface RawProductEntry {
   // Días que lleva corriendo el anuncio más viejo del anunciante. null = todavía
   // sin medir (la columna se llena a medida que el worker re-scrapea).
   diasCorriendo: number | null
+  // El usuario de la request lo tiene en `ph_guardados`. Marca la fila, no
+  // cambia qué se sirve. Ausente sin sesión.
+  guardado?: boolean
 }
 
 // Respuesta del buscador: UN rango a la vez, 10 productos. `groups` sigue

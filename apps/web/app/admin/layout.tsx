@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { getUser } from "@/lib/supabase/server";
 import { isAdmin } from "@/lib/roles";
+import { StandaloneHeader } from "@/components/views/cuenta/StandaloneHeader";
 
 /**
  * Panel de administración. Gate de ROL, y de nada más.
@@ -26,8 +27,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   if (!(await isAdmin(user.id, user.email))) notFound();
 
   return (
-    <div className="min-h-screen bg-[#14050a] px-6 py-12">
-      <div className="mx-auto flex w-full max-w-[1080px] flex-col gap-4">{children}</div>
+    <div className="min-h-screen bg-canvas text-ink-muted">
+      <StandaloneHeader href="/dashboard" label="Volver al hub" />
+      <main className="mx-auto flex w-full max-w-[1080px] flex-col gap-5 px-4 py-10 sm:px-6">{children}</main>
     </div>
   );
 }

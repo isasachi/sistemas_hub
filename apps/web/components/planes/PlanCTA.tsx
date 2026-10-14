@@ -1,6 +1,7 @@
 "use client";
 
 import { PLANS, RAW_BUCKET_LABEL, lockedBuckets, type Tier } from "@ph/shared";
+import { buttonClass, type ButtonVariant } from "@/components/ds";
 
 /**
  * El botón que lleva al checkout de un plan. Lo comparten la tabla de precios
@@ -26,6 +27,7 @@ export function PlanCTA({
   actual,
   href,
   className,
+  variant,
   children,
 }: {
   tier: Tier;
@@ -33,6 +35,12 @@ export function PlanCTA({
   actual: Tier | null;
   href: string;
   className?: string;
+  /**
+   * Piel de botón del sistema (lg, ancho completo). Se resuelve ACÁ y no en quien
+   * lo usa porque `buttonClass` vive en un módulo de cliente: una página de
+   * servidor no puede llamarlo. Sin `variant`, manda `className` tal cual.
+   */
+  variant?: ButtonVariant;
   children: React.ReactNode;
 }) {
   const baja = actual != null && tier < actual;
@@ -40,7 +48,8 @@ export function PlanCTA({
   return (
     <a
       href={href}
-      className={className}
+      data-variant={variant}
+      className={variant ? buttonClass({ variant, size: "lg", block: true, className }) : className}
       onClick={
         baja
           ? (e) => {

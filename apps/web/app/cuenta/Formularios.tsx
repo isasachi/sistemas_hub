@@ -1,7 +1,8 @@
 "use client";
 
 import { useActionState, useRef, useState } from "react";
-import { Loader2, Upload, User } from "lucide-react";
+import { Upload, User } from "lucide-react";
+import { Button, Field, Input, Spinner, StatusLine } from "@/components/ds";
 import {
   guardarPerfil, guardarKieKey, subirAvatar, quitarAvatar, cancelarSuscripcion,
   type FormState,
@@ -9,9 +10,6 @@ import {
 
 // Los formularios de la cuenta en un archivo: comparten el input, el botón y el
 // mensaje de estado, y separarlos serían tres archivos de doce líneas.
-
-const INPUT =
-  "w-full rounded-xl border border-white/[0.12] bg-[#1e0811] px-3.5 py-2.5 text-[13px] text-[#efe7e0] placeholder:text-[#8d7470]";
 
 function Campo({ label, name, defaultValue, placeholder, type = "text", maxLength, hint }: {
   label: string;
@@ -22,45 +20,37 @@ function Campo({ label, name, defaultValue, placeholder, type = "text", maxLengt
   maxLength?: number;
   hint?: string;
 }) {
+  const id = `cuenta-${name}`;
   return (
-    <label className="flex flex-col gap-1.5">
-      <span className="text-[12px] text-[#a98c88]">{label}</span>
-      <input
+    <Field label={label} htmlFor={id} hint={hint}>
+      <Input
+        id={id}
         name={name}
         type={type}
         defaultValue={defaultValue ?? ""}
         placeholder={placeholder}
         maxLength={maxLength}
         autoComplete="off"
-        className={INPUT}
       />
-      {hint && <span className="text-[11px] text-[#8d7470]">{hint}</span>}
-    </label>
+    </Field>
   );
 }
 
 function Estado({ state }: { state: FormState }) {
   if (!state.error && !state.ok) return null;
   return (
-    <p
-      role="status"
-      className={`text-[12px] ${state.error ? "text-[#fca5a5]" : "text-emerald-300"}`}
-    >
-      {state.error ?? state.ok}
-    </p>
+    <div role="status">
+      <StatusLine tone={state.error ? "danger" : "success"}>{state.error ?? state.ok}</StatusLine>
+    </div>
   );
 }
 
+/** Guardar es `secondary`: el carmesí de esta pantalla no es de un formulario. */
 function Guardar({ pending, children = "Guardar" }: { pending: boolean; children?: string }) {
   return (
-    <button
-      type="submit"
-      disabled={pending}
-      className="jr-cta flex items-center justify-center gap-2 self-start rounded-xl px-5 py-2.5 text-[13px] disabled:opacity-40"
-    >
-      {pending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+    <Button type="submit" variant="secondary" loading={pending} className="self-start">
       {children}
-    </button>
+    </Button>
   );
 }
 
@@ -93,12 +83,12 @@ export function AvatarForm({ avatarUrl }: { avatarUrl: string | null }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-4">
-        <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/[0.12] bg-[rgba(246,242,235,0.08)]">
+        <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-line-strong bg-overlay">
           {preview || avatarUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={preview ?? avatarUrl!} alt="Tu foto de perfil" className="h-full w-full object-cover" />
           ) : (
-            <User className="h-7 w-7 text-[#a98c88]" aria-hidden />
+            <User className="h-7 w-7 text-ink-subtle" aria-hidden />
           )}
         </div>
 
@@ -117,29 +107,28 @@ export function AvatarForm({ avatarUrl }: { avatarUrl: string | null }) {
               formRef.current?.requestSubmit();
             }}
           />
-          <button
-            type="button"
+          <Button
+            variant="ghost"
             onClick={() => inputRef.current?.click()}
-            disabled={pending}
-            className="flex items-center gap-2 rounded-xl border border-white/[0.14] px-4 py-2.5 text-[13px] text-[#efe7e0] transition-colors hover:bg-white/[0.05] disabled:opacity-40"
+            loading={pending}
+            icon={<Upload className="h-4 w-4" aria-hidden />}
           >
-            {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
             {avatarUrl ? "Cambiar foto" : "Subir foto"}
-          </button>
+          </Button>
         </form>
 
         {avatarUrl && (
           <form action={quitarAvatar}>
             <button
               type="submit"
-              className="rounded-xl px-2 py-2.5 text-[13px] text-[#a98c88] transition-colors hover:text-[#f6f2eb]"
+              className="inline-flex min-h-10 items-center rounded-control px-3 text-ui font-bold text-ink-subtle transition-colors duration-200 ease-brand hover:text-ink"
             >
-              Quitar
+              Quitar foto
             </button>
           </form>
         )}
       </div>
-      <p className="text-[11px] text-[#8d7470]">PNG, JPG o WEBP. Hasta 2 MB.</p>
+      <p className="text-small text-ink-subtle">PNG, JPG o WEBP. Hasta 2 MB.</p>
       <Estado state={state} />
     </div>
   );
@@ -149,15 +138,16 @@ export function KieKeyForm({ guardada }: { guardada: string | null }) {
   const [state, action, pending] = useActionState(guardarKieKey, INICIAL);
   return (
     <form action={action} className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <input
+      <div className="flex flex-wrap items-center gap-3">
+        <Input
           type="password"
           name="key"
+          aria-label="API key de KIE"
           placeholder={guardada ? `Guardada: ${guardada}` : "Pega aquí tu API key de KIE"}
           autoComplete="off"
           spellCheck={false}
           maxLength={200}
-          className={`${INPUT} min-w-[240px] flex-1`}
+          className="min-w-[240px] flex-1"
         />
         <Guardar pending={pending} />
       </div>
@@ -191,9 +181,10 @@ export function CancelarForm({ plan, hasta }: { plan: string; hasta: string | nu
       <button
         type="submit"
         disabled={pending}
-        className="flex items-center gap-2 self-start rounded-xl border border-[rgba(233,61,61,0.3)] px-4 py-2 text-[13px] text-[#fca5a5] transition-colors hover:bg-[rgba(233,61,61,0.1)] disabled:opacity-40"
+        aria-busy={pending || undefined}
+        className="inline-flex h-10 items-center gap-2 self-start rounded-control border border-line-strong px-4 text-ui font-bold text-danger transition-colors duration-200 ease-brand hover:border-line-focus hover:bg-veil disabled:opacity-40"
       >
-        {pending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+        {pending && <Spinner className="h-4 w-4" />}
         Cancelar suscripción
       </button>
       <Estado state={state} />
