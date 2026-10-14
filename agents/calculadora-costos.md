@@ -1,5 +1,26 @@
 ## Tool: Calculadora de Costos (`calculadora-costos`)
 
+### UI nueva y análisis por ficha (2026-10-14)
+
+La pantalla se rehizo (`components/views/calculadora/*`): UNA página con las dos hojas (Mi precio / Mi
+rentabilidad) y el historial en panel lateral; las rutas `/precio`, `/rentabilidad` y `/sesion/[id]` se
+borraron. **El modelo no cambió**: `model.ts`, `stored.ts` y `export-xlsx.ts` son los mismos, y la hoja se
+sigue calculando en el navegador con cada tecla. Lo que cambió es cómo se guarda:
+
+- **Cada análisis cuelga de una FICHA** (`calc_sessions.ficha_id`, migración `20261014000002`) y **se
+  sobrescribe** al volver a guardar (`PUT`) en vez de crear una fila por guardado. Tiene `titulo` propio
+  (Duplicar → "… (copia)") y `updated_at`. Las 16 sesiones anteriores quedaron con `ficha_id` null: se
+  abren igual y salen en "Todas las fichas" — verificado leyendo las 16 reales con el código nuevo.
+- ⚠️ **El servidor recalcula; no confía en el cliente.** `POST`/`PUT` reciben solo `inputs`; el snapshot lo
+  arma `snapshotDe` en la ruta, y una hoja que el modelo no puede calcular devuelve 400 (`leerInputs`).
+- **El margen de la ficha lo escribe la calculadora** al guardar una RENTABILIDAD (`margenDeFicha`: margen
+  neto del modelo, % con un decimal — 17,1 con la hoja del maestro). Un costeo de precio no lo toca. El
+  editor de la ficha no puede escribirlo. Colgar un análisis de una ficha ajena da 404 (si no, le escribiría
+  el margen a otro).
+- Títulos, detalle y estado del historial salen de `lib/calculadora-costos/historial.ts`, puro, compartido
+  por la ruta, el adaptador real y el simulado. Los números se recalculan de `inputs`, no del snapshot.
+- Identidad: `readUserId`, sin acuñar cookie anónima (la tool vive detrás del login).
+
 Las tres hojas de `ANALISIS FINANCIEROS- ACADEMY ECOM.xlsx` (el archivo maestro del dueño del repo) llenables desde el navegador. **No hay wizard**: cada hoja es UNA pantalla con todo a la vista, se edita cualquier casilla, todo se recalcula con cada tecla y al guardar se pasa a una vista de dashboard. La entrada bifurca en dos (`¿Qué deseas hacer hoy?`): **Establecer mi precio** (`/precio`, hoja COSTEO DE PRODUCTOS) y **Calcular mi rentabilidad** (`/rentabilidad`, hojas ANALISIS FINANCIERO). El wizard de 10 pasos que había antes se borró.
 
 **`model.ts` es una TRANSCRIPCIÓN, y cada campo lleva su celda como comentario.** `model.test.ts` fija los valores que el propio `.xlsx` trae **cacheados** — o sea el archivo es su propio oráculo: si una fórmula se desvía, falla ahí. Se verifican los tres sheets (307.430 / 129.034 / 27.091,6 / 22.091,6 / 36,684 / 5,9017 / 87,402 / 2,477 / 48.457,2 en leads; 62.045,3 / 26.748,7 / 16.748,7 / 89,85 / 1,688 / 8.312,9 en mensajes; 141,538 / 92,0057 / 49,5328 / 0,34996 en precios). Antes solo estaba transcrita una parte y **lo que faltaba no era decorativo**:

@@ -1,51 +1,63 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getCalcSession, updateCalcSession, deleteCalcSession } from '@/lib/calculadora-costos/db'
-import type { StoredInputs, StoredSnapshot } from '@/lib/calculadora-costos/stored'
+import { deleteAnalisis, getAnalisis, updateAnalisis } from '@/lib/calculadora-costos/db'
+import { tituloAlGuardar } from '@/lib/calculadora-costos/historial'
 import { readUserId } from '@/lib/product-hunter/session'
+import { actualizarMargen, fallo, hojaInvalida, leerInputs, noAuth } from '../_lib'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
 
-export async function GET(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+type Ctx = { params: Promise<{ id: string }> }
+
+const noEncontrado = () =>
+  NextResponse.json({ error: 'No encontramos ese análisis. Puede que lo hayas eliminado; revisa el historial.' }, { status: 404 })
+
+export async function GET(_req: NextRequest, { params }: Ctx) {
+  const uid = await readUserId()
+  if (!uid) return noAuth()
   const { id } = await params
-  const session = await getCalcSession(id, await readUserId())
-  if (!session) return NextResponse.json({ error: 'No se encontró la sesión' }, { status: 404 })
-  return NextResponse.json(session)
+  try {
+    const analisis = await getAnalisis(id, uid)
+    return analisis ? NextResponse.json({ analisis }) : noEncontrado()
+  } catch (err) {
+    return fallo('GET', err, 'No pudimos abrir el análisis. Vuelve a intentarlo.')
+  }
 }
 
-export async function PUT(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+/**
+ * PUT { inputs } → { analisis }. Sobrescribe el análisis abierto. El título
+ * sigue al tipo de hoja salvo que el usuario lo haya cambiado (`tituloAlGuardar`).
+ */
+export async function PUT(req: NextRequest, { params }: Ctx) {
+  const uid = await readUserId()
+  if (!uid) return noAuth()
   const { id } = await params
-  let body: { inputs?: StoredInputs; snapshot?: StoredSnapshot }
+  let body: { inputs?: unknown }
   try { body = await req.json() } catch {
     return NextResponse.json({ error: 'Petición inválida' }, { status: 400 })
   }
-  if (!body.inputs || !body.snapshot)
-    return NextResponse.json({ error: 'Faltan inputs/snapshot' }, { status: 400 })
-  // Único escritor que no carga la sesión antes, así que la pertenencia se comprueba
-  // en el propio UPDATE: sin esto, con el UUID ajeno se sobrescribía el P&G de otro.
-  const escrito = await updateCalcSession(id, await readUserId(), body.inputs, body.snapshot)
-  if (!escrito)
-    return NextResponse.json({ error: 'No se encontró la sesión' }, { status: 404 })
-  return NextResponse.json({ ok: true })
+  const inputs = leerInputs(body.inputs)
+  if (!inputs) return hojaInvalida()
+  try {
+    // Se lee antes para el título; la pertenencia la vuelve a exigir el UPDATE.
+    const actual = await getAnalisis(id, uid)
+    if (!actual) return noEncontrado()
+    const analisis = await updateAnalisis(id, uid, inputs, tituloAlGuardar(actual.titulo, inputs))
+    if (!analisis) return noEncontrado()
+    await actualizarMargen(analisis, uid)
+    return NextResponse.json({ analisis })
+  } catch (err) {
+    return fallo('PUT', err)
+  }
 }
 
-export async function DELETE(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function DELETE(_req: NextRequest, { params }: Ctx) {
+  const uid = await readUserId()
+  if (!uid) return noAuth()
   const { id } = await params
   try {
-    const borrado = await deleteCalcSession(id, await readUserId())
-    if (!borrado)
-      return NextResponse.json({ error: 'No se encontró la sesión' }, { status: 404 })
-    return NextResponse.json({ ok: true })
-  } catch {
-    return NextResponse.json({ error: 'No se pudo eliminar' }, { status: 500 })
+    return (await deleteAnalisis(id, uid)) ? NextResponse.json({ ok: true }) : noEncontrado()
+  } catch (err) {
+    return fallo('DELETE', err, 'No pudimos eliminar el análisis. Vuelve a intentarlo.')
   }
 }
