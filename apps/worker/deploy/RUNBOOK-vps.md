@@ -113,7 +113,7 @@ seguir usando la VPN en la laptop hace falta Proton Plus (10 dispositivos) u otr
 `deploy/require-egress.sh <IP_PUBLICA_DEL_VPS>` falla si la salida medida es esa IP o si
 no hay salida. Con túnel: `scan-nicho-loop.sh` lo corre **antes de cada nicho** si
 `PH_EGRESS_PROHIBIDA` está puesta (sale con 3 y `Restart=always` reintenta cada 30 s), y en
-las units de refresh y `url-research` va como `ExecStartPre`. Si el túnel se cae, nada le
+las units de refresh va como `ExecStartPre`. Si el túnel se cae, nada le
 pega a Meta con la IP del VPS. **Sin túnel (paso 0 dio 0 %), el guard no se usa**: la salida
 ES la IP del VPS.
 
@@ -128,7 +128,7 @@ cortado. "No es mi IP" es la única regla que no depende de a quién le alquile 
 # por `sudo -iu worker` NO funciona)
 bash ~/sistemas_hub/apps/worker/deploy/instalar-units.sh <IP_PUBLICA_DEL_VPS>   # sin argumento = sin túnel
 systemctl --user enable --now completar-fichas clean-niches.timer              # no tocan Meta
-systemctl --user enable --now scan-nicho url-research refresh-active.timer refresh-guardados.timer
+systemctl --user enable --now scan-nicho refresh-active.timer refresh-guardados.timer
 ```
 
 `instalar-units.sh` copia las units a `~/.config/systemd/user` apuntando al clon, y con la IP
@@ -142,14 +142,13 @@ demás que tocan Meta.
 | `refresh-guardados.timer` (24 h) | el "+6 desde que lo guardaste" | sí (solo `count`) |
 | `clean-niches.timer` (12 h) | bloquea nichos typo/sensibles | no |
 | `completar-fichas.service` | la ficha desde la tienda del anunciante | no (tiendas + OpenAI) |
-| `url-research.user.service` | "pega un anuncio" | sí (navega) |
+| ~~`url-research`~~ | "pega un anuncio": **retirado** el 2026-10-15 — la UI nueva no lo expone, analizaba con Anthropic (sin saldo), 2 usos en julio | — |
 
 ⚠️ **Un solo trabajo por lotes contra Meta a la vez.** Todo sale por la misma IP y el
 rate-controller es un singleton por proceso: `scan-nicho` (por nicho), `refresh-active` y
 `refresh-guardados` toman el mismo candado (`flock %t/meta.lock`) y se turnan; un refresh
 espera a que termine el nicho en curso y el loop espera a que termine el refresh. Así tampoco
-hay dos Chromium a la vez (~1,1 GB cada uno). `url-research` queda fuera a propósito: es
-interactivo, abre una página y tiene cuota de 3 al día.
+hay dos Chromium a la vez (~1,1 GB cada uno).
 
 `scan-nicho.service` reemplaza a los loops a mano de `~/chamba/*.sh` de WSL: lee la cola de
 la base (`scripts/nichos-por-escanear.ts`), no un `.txt`, y marca cada nicho al terminar
@@ -174,4 +173,4 @@ poner el túnel (paso 3).
 
 Con `meta-http.ts` en producción, `scan-nicho`, `refresh-*` y `remedir-rangos` dejan de
 abrir Chromium: `npx playwright install` sobra, la RAM baja a ~300 MB y el VPS puede ser el
-más chico que exista. `url-research` es lo único que sigue navegando.
+más chico que exista. Ya nada navega.
