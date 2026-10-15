@@ -128,7 +128,8 @@ cortado. "No es mi IP" es la única regla que no depende de a quién le alquile 
 # por `sudo -iu worker` NO funciona)
 bash ~/sistemas_hub/apps/worker/deploy/instalar-units.sh <IP_PUBLICA_DEL_VPS>   # sin argumento = sin túnel
 systemctl --user enable --now completar-fichas clean-niches.timer              # no tocan Meta
-systemctl --user enable --now scan-nicho refresh-active.timer refresh-guardados.timer
+systemctl --user enable --now scan-nicho.timer refresh-active.timer refresh-guardados.timer
+systemctl --user start scan-nicho                                               # el primer barrido, ya
 ```
 
 `instalar-units.sh` copia las units a `~/.config/systemd/user` apuntando al clon, y con la IP
@@ -137,7 +138,7 @@ demás que tocan Meta.
 
 | unit | qué hace | toca Meta |
 |---|---|---|
-| `scan-nicho.service` | descubrimiento: drena `ph_raw_niches` (pendientes + vencidos a 7 días) con `scan-nicho` por nicho, proceso fresco por nicho, 15 min de enfriamiento tras un corte | sí |
+| `scan-nicho.timer` → `scan-nicho.service` | descubrimiento por **barridos**: drena `ph_raw_niches` (pendientes + vencidos a **4 días**) con `scan-nicho` por nicho, proceso fresco por nicho, 15 min de enfriamiento tras un corte; al vaciar la cola termina y **el timer espera 3 días** antes del siguiente (OnUnitInactiveSec). ~2 días por barrido con 495 nichos a ~13/h | sí |
 | `refresh-active.timer` (48 h) | vigencia y rango de los anunciantes servidos | sí (solo `count`) |
 | `refresh-guardados.timer` (24 h) | el "+6 desde que lo guardaste" | sí (solo `count`) |
 | `clean-niches.timer` (12 h) | bloquea nichos typo/sensibles | no |
@@ -149,6 +150,18 @@ rate-controller es un singleton por proceso: `scan-nicho` (por nicho), `refresh-
 `refresh-guardados` toman el mismo candado (`flock %t/meta.lock`) y se turnan; un refresh
 espera a que termine el nicho en curso y el loop espera a que termine el refresh. Así tampoco
 hay dos Chromium a la vez (~1,1 GB cada uno).
+
+**El ciclo** (decisión del dueño, 2026-10-15): un barrido completo, 3 días de descanso, otro
+barrido. Los refresh y `clean-niches` siguen con su cadencia (24 h / 48 h / 12 h): durante el
+descanso corren solos, y si uno cae durante un barrido, el candado lo hace esperar al nicho
+en curso. El vencimiento de los nichos baja de 7 a **4 días** (`PH_RAW_REFRESH_DAYS` en la
+unit): con un ciclo de ~5 días, a 7 la mitad de los nichos saltaría un barrido entero.
+
+**Pre-flight de OpenAI** (`scripts/openai-salud.ts`): antes de cada nicho, una llamada de
+~$0,0001; si OpenAI responde `credit_balance_exhausted`, el barrido espera 1 h sin tocar Meta
+(`🛑 OpenAI sin saldo` en el journal) en vez de quemar 36 búsquedas por nicho para fallar
+en el veredicto. Lo que PREVIENE quedarse sin saldo es la auto-recarga en
+platform.openai.com → Billing; esto solo evita el desperdicio.
 
 `scan-nicho.service` reemplaza a los loops a mano de `~/chamba/*.sh` de WSL: lee la cola de
 la base (`scripts/nichos-por-escanear.ts`), no un `.txt`, y marca cada nicho al terminar
