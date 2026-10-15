@@ -228,6 +228,19 @@ npx tsx scripts/scan-nicho.ts --niche acne --paises MX,EC,CO,CL,AR --limit 60
 
 ⚠️ **SE LEE POR `fetch` SAME-ORIGIN, NO NAVEGANDO — y solo funciona DENTRO de una página abierta.** Meta imprime los resultados en el HTML del servidor, así que basta pedir la URL y leer `search_results_connection`: no hacen falta los 8s de espera ni los 3 scrolls de `navigateAndCapture`, que existen para juntar creativos. Medido acá: **2,3s una búsqueda y 1,9s la página de un anunciante**, contra ~15s por navegación. Un fetch plano desde Node recibe **403** (ya lo documenta `ad-count.ts`): lo que lo hace pasar son las cookies y headers que el browser ya tiene, por eso `openSsrSession` navega UNA vez por página y después todo son fetches internos. Dos trampas medidas: Meta reescribe la URL del lado del cliente y esa navegación destruye el contexto (hay que esperar a que asiente, si no el primer `evaluate` falla), y **`page.evaluate` hay que pasarlo como STRING** porque tsx/esbuild inyecta `__name` en las funciones que compila y el browser revienta con *"__name is not defined"*.
 
+⚠️ **LO DE ARRIBA QUEDÓ ACOTADO EL 2026-10-14: LA AD LIBRARY SE LEE SIN NAVEGADOR, Y TAMBIÉN DESDE
+DATACENTER.** Medido (detalle y plan en `apps/worker/deploy/PLAN-worker-sin-navegador.md`): el "403 al
+fetch plano" es un **challenge JS** (`POST /__rd_verify_<token>` → cookie `rd_challenge`, 24 h), no un
+bloqueo de IP; y la segunda condición es que la petición vaya por **HTTP/2** —con HTTP/1.1 (el `fetch` de
+Node, el curl de Windows) Meta devuelve 400 aunque la cookie sea válida—. Con `node:http2` + esa cookie,
+la búsqueda y la página de anunciante devuelven **exactamente lo mismo** que `readConnection` (paridad
+14/14, 100 % de los mismos ids, `scripts/probe-paridad-meta.ts`), a ~2 s y ~115 KB por lectura. Y desde
+AWS, sin proxy, **~710 lecturas en el día, todas limpias** (600 seguidas en 18 min). La regla
+"datacenter = hard-block" sigue valiendo para lo que se midió —Chromium, GraphQL, scrolls, volumen
+sostenido por UNA IP—; este es otro camino, y cuánto volumen aguanta por día lo mide la tirada de 24 h
+del plan. El cliente es `lib/product-hunter/meta-http.ts`; `ssr-fetch.ts` sigue siendo el camino en
+producción hasta la Fase 1 del plan.
+
 ⚠️ **EL LINK DE CHAT NO IDENTIFICA UN PRODUCTO.** `productKey` usa el path del link, pero si el destino es WhatsApp/Instagram/Messenger cae al título. Sin eso, cualquier anunciante que mande todos sus anuncios al mismo WhatsApp da monoproducto 1.00: medido, **Pistache pasó de 0.80 a 0.07** y SkinVital de 1.00 a 0.38 — los dos entraban a la vitrina como monoproducto perfecto. `share` se mide sobre la MUESTRA (la primera página de anuncios del anunciante, ~30), no sobre su total: para un anunciante grande es muestra, no censo.
 
 ⚠️ **MENCIONAR EL NICHO NO ES PERTENECER A ÉL, y por eso este paso no se puede escribir en código.** Medido sobre acné: buscar el término solo en la URL del producto recupera 3 de 15; incluyendo el cuerpo del anuncio recupera 12 pero devuelve 56 candidatos, entre ellos **un curso de idiomas y unas plantillas de pádel** (matchearon "espinillas" en sentido anatómico). Ningún umbral da recall y precisión a la vez. El prompt pregunta explícitamente si el producto está **formulado para** el problema o solo lo nombra entre sus beneficios. Casos de aceptación, todos verificados en la corrida real: un **cabezal de ducha con 263 anuncios y share 100%** que dice "evita caída de pelo, irritación de piel, acné" → descartado (*"está diseñado para filtrar agua"*); una crema **con 83% de share** para manchas solares y melasma → descartada; un **jabón despigmentante** → descartado. Si tocás ese prompt, esos tres tienen que seguir cayendo.
