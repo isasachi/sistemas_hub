@@ -138,10 +138,10 @@ demás que tocan Meta.
 
 | unit | qué hace | toca Meta |
 |---|---|---|
-| `scan-nicho.timer` → `scan-nicho.service` | descubrimiento por **barridos**: drena `ph_raw_niches` (pendientes + vencidos a **4 días**) con `scan-nicho` por nicho, proceso fresco por nicho, 15 min de enfriamiento tras un corte; al vaciar la cola termina y **el timer espera 3 días** antes del siguiente (OnUnitInactiveSec). ~2 días por barrido con 495 nichos a ~13/h | sí |
-| `refresh-active.timer` (48 h) | vigencia y rango de los anunciantes servidos | sí (solo `count`) |
-| `refresh-guardados.timer` (24 h) | el "+6 desde que lo guardaste" | sí (solo `count`) |
-| `clean-niches.timer` (12 h) | bloquea nichos typo/sensibles | no |
+| `scan-nicho.timer` (cada hora) → `scan-nicho.service` | el **barrido**: escanea todo nicho no escaneado desde que el barrido empezó, uno por proceso; termina al cubrir la base. En descanso sale sin tocar Meta | sí |
+| `clean-niches.timer` (07:00 UTC) | marca `blocked` en `ph_niches` (tabla del pipeline viejo) — solo en descanso | no |
+| `refresh-guardados.timer` (07:05 UTC) | el "+6 desde que lo guardaste" — solo en descanso | sí (solo `count`) |
+| `refresh-active.timer` (07:20 UTC) | vigencia y rango de los anunciantes servidos, los más viejos primero, cortado a las 9 h — solo en descanso | sí (solo `count`) |
 | `completar-fichas.service` | la ficha desde la tienda del anunciante | no (tiendas + OpenAI) |
 | ~~`url-research`~~ | "pega un anuncio": **retirado** el 2026-10-15 — la UI nueva no lo expone, analizaba con Anthropic (sin saldo), 2 usos en julio | — |
 
@@ -151,11 +151,41 @@ rate-controller es un singleton por proceso: `scan-nicho` (por nicho), `refresh-
 espera a que termine el nicho en curso y el loop espera a que termine el refresh. Así tampoco
 hay dos Chromium a la vez (~1,1 GB cada uno).
 
-**El ciclo** (decisión del dueño, 2026-10-15): un barrido completo, 3 días de descanso, otro
-barrido. Los refresh y `clean-niches` siguen con su cadencia (24 h / 48 h / 12 h): durante el
-descanso corren solos, y si uno cae durante un barrido, el candado lo hace esperar al nicho
-en curso. El vencimiento de los nichos baja de 7 a **4 días** (`PH_RAW_REFRESH_DAYS` en la
-unit): con un ciclo de ~5 días, a 7 la mitad de los nichos saltaría un barrido entero.
+## El calendario (decisión del dueño, 2026-10-15)
+
+**Barrido completo → 3 días de descanso → barrido…** Mientras dura el barrido es el único
+trabajo contra Meta; en el descanso, cada noche, la tanda de mantenimiento.
+
+```
+        BARRIDO (~37 h)                       DESCANSO (72 h desde que el barrido termina)
+ ├──────────────────────────────┤├──────────────────────────────────────────────────────────┤
+ 500 nichos × ~4,5 min,              cada noche (UTC; Lima = UTC−5):
+ ~1.000 lecturas/h por el túnel        07:00  clean-niches        segundos, sin Meta
+ refresh y clean: NO corren            07:05  refresh-guardados   minutos (pocas filas)
+                                       07:20  refresh-active      hasta 9 h, los más viejos primero
+                                     el resto del día: nada contra Meta
+```
+
+- **Quién decide la fase es `scripts/ciclo.sh`**, con el estado en disco
+  (`~/.local/state/worker-ciclo/{inicio,fin}`): un reinicio del VPS no la desordena. El timer
+  de `scan-nicho` mira cada hora; con un barrido a medias lo retoma, en descanso sale en un
+  segundo. Los tres de la noche pasan por `ciclo.sh solo-en-descanso`: en días de barrido no
+  hacen nada (`⏭ no es descanso` en el journal).
+- **Un barrido escanea todo nicho no escaneado desde que ESE barrido empezó**
+  (`nichos-por-escanear.ts --desde <inicio>`), no "los vencidos a N días". Así termina justo
+  al cubrir la base dure lo que dure, no persigue su propia cola si se alarga, y ningún nicho
+  salta un ciclo. Un nicho que falla 2 veces en un barrido se salta hasta el siguiente (sin
+  eso, uno roto lo frenaría para siempre: nunca se marca y queda al frente de la cola).
+- **refresh-active, el que más pesa**: 149.361 anunciantes por rotar (60.233 nunca chequeados,
+  el más viejo del 6 de agosto). Cada noche avanza lo que quepa en 9 h desde los más viejos y
+  guarda fila por fila: cortar por tiempo no pierde nada. Con 3 noches por descanso, la base
+  rota entera cada ~2–3 ciclos; **el número real sale de la primera noche** (el journal dice
+  cuántos hizo). La Fase 1 del plan (cliente HTTP sin navegación) lo acelera 3–5×.
+- **Lo que se cede**: el número de guardados puede quedar hasta ~1,5 días sin actualizar
+  mientras corre un barrido (decisión del dueño). Y si un descanso termina en plena tanda
+  nocturna, el barrido nuevo espera el candado hasta que refresh-active corte (≤ 9 h).
+- `bash scripts/ciclo.sh estado` dice dónde estamos: `barrido en curso desde hace 20 h`,
+  `descanso · faltan 41 h para el próximo barrido`.
 
 **Pre-flight de OpenAI** (`scripts/openai-salud.ts`): antes de cada nicho, una llamada de
 ~$0,0001; si OpenAI responde `credit_balance_exhausted`, el barrido espera 1 h sin tocar Meta

@@ -1,15 +1,13 @@
-# El ciclo del descubrimiento: un barrido, 3 días de descanso, otro barrido.
-# OnUnitInactiveSec cuenta desde que el barrido TERMINA (no desde que arranca),
-# así que el descanso son 3 días completos sea cual sea la duración del barrido
-# (~2 días con 495 nichos a ~13/h). Persistent=true: si la máquina estaba apagada
-# cuando tocaba, arranca al encender. OnBootSec: tras un reinicio no espera 3 días.
+# Revisa CADA HORA si toca barrer. Quien decide es scripts/ciclo.sh (estado en
+# disco): en descanso el servicio sale en un segundo; si hay un barrido a medias
+# (un reinicio, un corte), lo retoma; si pasaron los 3 días de descanso, empieza
+# otro. Mientras un barrido corre, el timer no lanza un segundo (oneshot activo).
 [Unit]
-Description=Barrido de descubrimiento cada 3 días de descanso
+Description=Barrido de descubrimiento — chequeo horario de la fase del ciclo
 
 [Timer]
-OnBootSec=10min
-OnUnitInactiveSec=3d
-RandomizedDelaySec=30min
+OnCalendar=hourly
+RandomizedDelaySec=5min
 Persistent=true
 
 [Install]

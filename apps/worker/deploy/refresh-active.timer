@@ -1,14 +1,12 @@
-# Cada 48h. Persistent=true → si la máquina estaba apagada a esa hora, corre al
-# encender. RandomizedDelaySec evita que caiga siempre en el mismo minuto (y que
-# choque con un populate manual arrancado en punto).
+# A diario a las 07:20 UTC (02:20 Lima), detrás de clean-niches y refresh-guardados.
+# El servicio solo trabaja en descanso: en días de barrido sale sin hacer nada.
+# Persistent=true: si el VPS estaba apagado a esa hora, corre al encender.
 [Unit]
-Description=Refresco de vigencia del buscador cada 48h
+Description=Refresco de vigencia — diario a las 07:20 UTC (solo en descanso)
 
 [Timer]
-OnBootSec=30min
-OnUnitActiveSec=48h
+OnCalendar=*-*-* 07:20:00 UTC
 Persistent=true
-RandomizedDelaySec=30min
 
 [Install]
 WantedBy=timers.target

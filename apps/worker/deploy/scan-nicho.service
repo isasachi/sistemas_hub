@@ -1,18 +1,14 @@
-# UN BARRIDO del descubrimiento (scripts/scan-nicho-loop.sh): drena la cola de
-# nichos y termina. Lo lanza scan-nicho.timer, que espera 3 días desde que el
-# barrido ACABA antes del siguiente (decisión del dueño, 2026-10-15): en ese
-# descanso corren los refresh y clean-niches. Ver deploy/RUNBOOK-vps.md.
+# EL BARRIDO de descubrimiento (scripts/scan-nicho-loop.sh). Lo lanza
+# scan-nicho.timer cada hora y el script decide según la fase del ciclo
+# (scripts/ciclo.sh): en descanso sale sin tocar Meta; con un barrido en curso lo
+# retoma; si toca uno nuevo, lo arranca. Ver el calendario en deploy/RUNBOOK-vps.md.
 #
-# Instalar como user unit del usuario del worker (lo hace deploy/instalar-units.sh):
-#   systemctl --user enable --now scan-nicho.timer   # el timer
-#   systemctl --user start scan-nicho                # un barrido ahora mismo
-# Ver:  journalctl --user -u scan-nicho -f
+# Lo instala deploy/instalar-units.sh.  Ver:  journalctl --user -u scan-nicho -f
 #
 # Secretos (SUPABASE_*, OPENAI_API_KEY) en apps/worker/.env.local (dotenv). SIN PH_PROXY.
-# Con túnel WireGuard: descomentar PH_EGRESS_PROHIBIDA con la IP pública del VPS;
-# el loop comprueba antes de cada nicho que la salida no sea esa y, si lo es, sale
-# con 3 y Restart=on-failure lo reintenta a los 15 min hasta que el túnel vuelva.
-# Ajustar WorkingDirectory al path real del clon.
+# Con túnel WireGuard: PH_EGRESS_PROHIBIDA con la IP pública del VPS (lo pone el
+# instalador); antes de cada nicho se comprueba que la salida no sea esa.
+# Type=oneshot no tiene timeout de arranque: un barrido dura ~37 h.
 
 [Unit]
 Description=Buscador de productos — barrido de descubrimiento (scan-nicho por nicho)
@@ -23,9 +19,6 @@ WorkingDirectory=/home/worker/sistemas_hub/apps/worker
 Environment=PH_CONCURRENCY=3
 Environment=PAISES=MX,CO,AR
 Environment=PH_LOTE=10
-Environment=PH_RAW_REFRESH_DAYS=4
 #Environment=PH_EGRESS_PROHIBIDA=<IP_PUBLICA_DEL_VPS>
 ExecStart=/usr/bin/env bash scripts/scan-nicho-loop.sh
-Restart=on-failure
-RestartSec=15min
 SyslogIdentifier=scan-nicho

@@ -1,13 +1,10 @@
-# Cada 24h. Persistent=true → si la máquina estaba apagada, corre al encender.
-# RandomizedDelaySec para no caer encima de refresh-active (48h).
+# A diario a las 07:05 UTC (02:05 Lima). El servicio solo trabaja en descanso.
 [Unit]
-Description=Re-medición de guardados del buscador cada 24h
+Description=Re-medición de guardados — diario a las 07:05 UTC (solo en descanso)
 
 [Timer]
-OnBootSec=45min
-OnUnitActiveSec=24h
+OnCalendar=*-*-* 07:05:00 UTC
 Persistent=true
-RandomizedDelaySec=45min
 
 [Install]
 WantedBy=timers.target

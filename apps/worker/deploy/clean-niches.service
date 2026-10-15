@@ -1,24 +1,18 @@
-# Oneshot: barre ph_niches y bloquea typos/sensibles (clean-niches.ts).
-# Lo dispara clean-niches.timer cada 12h. Variante USER unit (sin sudo), igual
-# que buscador-productos.user.service.
+# Limpieza de nichos typo/sensibles (scripts/clean-niches.ts): marca 'blocked'
+# en `ph_niches` lo que matchea la blocklist de @ph/shared. $0, sin Meta, segundos.
 #
-# Instalar (local / WSL):
-#   cp apps/worker/deploy/clean-niches.service ~/.config/systemd/user/
-#   cp apps/worker/deploy/clean-niches.timer   ~/.config/systemd/user/
-#   systemctl --user daemon-reload
-#   systemctl --user enable --now clean-niches.timer
-# Correr a mano una vez:  systemctl --user start clean-niches.service
-# Ver log:                journalctl --user -u clean-niches -f
-#
-# Bajo systemd el PATH es mínimo y no trae node/npx (vía nvm), así que el
-# ExecStart carga nvm antes de npx — mismo patrón que worker-loop.sh.
-# Secretos (SUPABASE_*) en apps/worker/.env.local — los carga bootstrap.ts.
+# ⚠️ TOCA `ph_niches`, LA TABLA DEL PIPELINE VIEJO. El barrido lee `ph_raw_niches` y
+# ya filtra los bloqueados en el momento (`isBlocked` en nichos-por-escanear.ts y
+# en scan-nicho), así que hoy esto no cambia lo que se escanea ni lo que se sirve.
+# Se deja una vez por día de descanso (07:00 UTC, 02:00 Lima) porque es gratis;
+# retirarlo es seguro mientras el pipeline viejo siga apagado.
+# Lo instala deploy/instalar-units.sh.
 
 [Unit]
-Description=Buscador de Productos — limpieza de nichos (typos/sensibles)
+Description=Buscador de Productos — limpieza de nichos (diario, solo en descanso)
 
 [Service]
 Type=oneshot
-WorkingDirectory=/home/isasachi/chamba/sistemas_hub/apps/worker
-ExecStart=/usr/bin/env bash -c 'export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" >/dev/null 2>&1; exec npx tsx scripts/clean-niches.ts'
+WorkingDirectory=/home/worker/sistemas_hub/apps/worker
+ExecStart=/usr/bin/env bash scripts/ciclo.sh solo-en-descanso npx tsx scripts/clean-niches.ts
 SyslogIdentifier=clean-niches

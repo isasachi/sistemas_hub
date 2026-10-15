@@ -1,28 +1,29 @@
 #!/usr/bin/env bash
 #
-# UN BARRIDO del descubrimiento: drena la cola de nichos (`ph_raw_niches`,
-# pendientes + vencidos a PH_RAW_REFRESH_DAYS) con scan-nicho, un proceso FRESCO
-# por nicho (el browser se degrada en corridas largas), y TERMINA cuando la cola
-# queda vacía. No corre 24/7: lo lanza `deploy/scan-nicho.timer` y, cuando acaba,
-# el timer espera 3 días antes del siguiente barrido (decisión del dueño,
-# 2026-10-15). En ese descanso corren los refresh y clean-niches.
+# EL BARRIDO de descubrimiento: escanea con scan-nicho todo nicho de
+# `ph_raw_niches` que no se escaneó desde que este barrido empezó, un proceso
+# FRESCO por nicho (el browser se degrada en corridas largas), y TERMINA cuando
+# la base quedó cubierta. Después viene el DESCANSO de 3 días (scripts/ciclo.sh).
 #
-#   scripts/scan-nicho-loop.sh                 (un barrido; exit 0 al vaciar la cola)
+# Lo lanza `deploy/scan-nicho.timer` CADA HORA, y este script decide:
+#   · descanso         → sale enseguida, sin tocar Meta
+#   · barrido en curso → lo RETOMA (un reinicio del VPS no pierde el barrido)
+#   · toca uno nuevo   → marca el inicio y arranca
+#
 #   journalctl --user -u scan-nicho -f
+#   bash scripts/ciclo.sh estado
 #
 # Variables (todas con default):
 #   PH_CONCURRENCY=3   PAISES=MX,CO,AR   LIMIT=40   EXTRA=""   (p.ej. --sin-llm)
 #   PH_LOTE=10         nichos que pide a la cola por vuelta
-#   PH_RAW_REFRESH_DAYS=4  cuándo vence un nicho. ⚠️ Menor que el ciclo (~2 días de
-#                      barrido + 3 de descanso): así cada barrido retoma TODO lo del
-#                      anterior. Con 7 (el default de la cola) la mitad saltaría un ciclo.
 #   PH_ENFRIAR=900     segundos tras un corte (rc≠0): re-sondear una IP caliente
 #                      escala soft-block a hard-block, así que se espera
+#   PH_MAX_FALLOS=2    un nicho que falla esto en un barrido se salta hasta el próximo
 #   PH_SIN_SALDO=3600  segundos de espera cuando OpenAI no tiene saldo (pre-flight)
 #   PH_EGRESS_PROHIBIDA=<ip>  si está puesta, antes de cada nicho se comprueba que
 #                      la salida NO sea esa IP (la pública del VPS cuando se sale
-#                      por un túnel). Si lo es, el barrido termina con 3 y systemd
-#                      lo reintenta: nunca se le pega a Meta con la IP prohibida.
+#                      por un túnel). Si lo es, termina con 3: nunca se le pega a
+#                      Meta con la IP prohibida; el timer lo reintenta en una hora.
 set -uo pipefail
 cd "$(dirname "$0")/.."   # cwd = apps/worker (rutas scripts/… y lib/prompts/… relativas)
 
@@ -36,16 +37,30 @@ fi
 export PH_PROXY=""                               # la salida es la IP directa o el túnel, nunca un proxy
 export PH_NICHO_MOTOR="${PH_NICHO_MOTOR:-openai}"
 export PH_CONCURRENCY="${PH_CONCURRENCY:-3}"
-export PH_RAW_REFRESH_DAYS="${PH_RAW_REFRESH_DAYS:-4}"
 PAISES="${PAISES:-MX,CO,AR}"
 LIMIT="${LIMIT:-40}"
 EXTRA="${EXTRA:-}"
 LOTE="${PH_LOTE:-10}"
 ENFRIAR="${PH_ENFRIAR:-900}"
+MAX_FALLOS="${PH_MAX_FALLOS:-2}"
 SIN_SALDO="${PH_SIN_SALDO:-3600}"
 LOCK="${XDG_RUNTIME_DIR:-/tmp}/meta.lock"   # = %t/meta.lock en las units
 
 log() { echo "[$(date '+%F %T')] $*"; }
+
+if [ "$(bash scripts/ciclo.sh fase)" = descanso ]; then
+  log "💤 $(bash scripts/ciclo.sh estado)"
+  exit 0
+fi
+ini=$(bash scripts/ciclo.sh inicio)
+fin=$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/worker-ciclo/fin" 2>/dev/null || echo 0)
+if [ "$ini" -le "$fin" ]; then
+  bash scripts/ciclo.sh marcar-inicio
+  ini=$(bash scripts/ciclo.sh inicio)
+  log "════ BARRIDO NUEVO · conc $PH_CONCURRENCY · países $PAISES · lote $LOTE ════"
+else
+  log "════ retomo el barrido en curso (empezó hace $(( ($(date +%s) - ini) / 3600 )) h) ════"
+fi
 
 egress_ok() {
   [ -z "${PH_EGRESS_PROHIBIDA:-}" ] && return 0
@@ -65,17 +80,24 @@ saldo_ok() {
   done
 }
 
+declare -A fallos=()
 n=0; t0=$(date +%s)
-log "════ barrido arrancado · conc $PH_CONCURRENCY · países $PAISES · lote $LOTE · vencen a ${PH_RAW_REFRESH_DAYS}d ════"
 while true; do
-  mapfile -t nichos < <(npx tsx scripts/nichos-por-escanear.ts "$LOTE" 2>/dev/null)
+  # Se piden de más por los que se saltan (fallaron MAX_FALLOS veces): siguen al
+  # frente de la cola porque nunca se marcan, y sin esto la taparían.
+  mapfile -t cola < <(npx tsx scripts/nichos-por-escanear.ts $((LOTE + ${#fallos[@]})) --desde "$ini" 2>/dev/null)
+  nichos=()
+  for c in "${cola[@]}"; do
+    [ -n "$c" ] && [ "${fallos[$c]:-0}" -lt "$MAX_FALLOS" ] && nichos+=("$c")
+  done
   if [ "${#nichos[@]}" -eq 0 ]; then
-    log "════ BARRIDO COMPLETO · $n nichos en $(( ($(date +%s) - t0) / 60 )) min · el timer espera 3 días ════"
+    bash scripts/ciclo.sh marcar-fin
+    saltados=""; for k in "${!fallos[@]}"; do [ "${fallos[$k]}" -ge "$MAX_FALLOS" ] && saltados+="$k, "; done
+    log "════ BARRIDO COMPLETO · $n nichos esta corrida, $(( ($(date +%s) - ini) / 3600 )) h desde el inicio${saltados:+ · saltados: ${saltados%, }} · empieza el descanso de 3 días ════"
     exit 0
   fi
-  for nicho in "${nichos[@]}"; do
-    [ -z "$nicho" ] && continue
-    egress_ok || { log "🛑 la salida es la IP prohibida — corto (systemd reintenta)"; exit 3; }
+  for nicho in "${nichos[@]:0:$LOTE}"; do
+    egress_ok || { log "🛑 la salida es la IP prohibida — corto (el timer reintenta en 1 h)"; exit 3; }
     saldo_ok
     n=$((n + 1))
     log "──── [$n] $nicho ────"
@@ -84,7 +106,8 @@ while true; do
     flock "$LOCK" timeout 1500 npx tsx scripts/scan-nicho.ts --niche "$nicho" --paises "$PAISES" --limit "$LIMIT" $EXTRA </dev/null
     rc=$?
     if [ "$rc" -ne 0 ]; then
-      log "⚠ rc=$rc en $nicho — enfriando ${ENFRIAR}s"
+      fallos[$nicho]=$(( ${fallos[$nicho]:-0} + 1 ))
+      log "⚠ rc=$rc en $nicho (fallo ${fallos[$nicho]}/$MAX_FALLOS) — enfriando ${ENFRIAR}s"
       sleep "$ENFRIAR"
     fi
   done

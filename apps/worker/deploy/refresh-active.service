@@ -1,35 +1,29 @@
-# Refresco de vigencia del buscador (scripts/refresh-active.ts).
-# Relee el conteo de anuncios de cada anunciante servido: da de baja a los que
-# dejaron de pautar, reactiva a los que volvieron y re-rangea a los que
-# crecieron. $0 de LLM — solo lee el conteo del SSR (~2s por anunciante).
+# Refresco de vigencia del buscador (scripts/refresh-active.ts). Relee el conteo
+# de anuncios de cada anunciante servido, los más viejos primero: da de baja a los
+# que dejaron de pautar, reactiva a los que volvieron y re-rangea a los que
+# crecieron. $0 de LLM — solo el conteo del SSR.
 #
-# Instalar como user unit (misma máquina donde corres el populate):
-#   mkdir -p ~/.config/systemd/user
-#   cp apps/worker/deploy/refresh-active.{service,timer} ~/.config/systemd/user/
-#   loginctl enable-linger "$USER"
-#   systemctl --user daemon-reload
-#   systemctl --user enable --now refresh-active.timer
-# Ver:      journalctl --user -u refresh-active -f
-# Probar:   systemctl --user start refresh-active
+# ⚠️ SOLO EN DESCANSO (scripts/ciclo.sh solo-en-descanso): durante el barrido el
+# único trabajo pesado contra Meta es el barrido. Corre a diario a las 07:20 UTC
+# (02:20 Lima) y lo corta `timeout 9h`: guarda fila por fila y va de la más vieja
+# a la más nueva, así que cortar por tiempo no pierde nada y la siguiente corrida
+# sigue donde quedó. El LIMIT es un techo alto; lo que manda es el tiempo.
 #
-# Ajustar WorkingDirectory si el clon está en otra ruta.
+# ⚠️ UN SOLO TRABAJO POR LOTES CONTRA META A LA VEZ: todo sale por la misma IP y el
+# rate-controller es por proceso. flock %t/meta.lock lo comparten scan-nicho,
+# refresh-active y refresh-guardados. El candado se toma ANTES del timeout: esperar
+# el turno no consume las 9 h.
+# Lo instala deploy/instalar-units.sh.  Ver:  journalctl --user -u refresh-active -f
 
 [Unit]
-Description=Buscador de productos — refresco de vigencia (48h)
+Description=Buscador de productos — refresco de vigencia (diario, solo en descanso)
 
 [Service]
 Type=oneshot
-WorkingDirectory=/home/isasachi/chamba/sistemas_hub/apps/worker
+WorkingDirectory=/home/worker/sistemas_hub/apps/worker
 Environment=PH_CONCURRENCY=3
-Environment=PH_REFRESH_LIMIT=2000
-# Bajo systemd el PATH es mínimo y no trae node/npx (vía nvm): `bash -lc` no
-# alcanza (no es shell interactivo, no lee .bashrc), hay que cargar nvm a mano
-# — mismo patrón que clean-niches.service y worker-loop.sh.
-# ⚠️ UN SOLO TRABAJO POR LOTES CONTRA META A LA VEZ. Todo sale por la misma IP y el
-# rate-controller es un singleton POR PROCESO (no ve a los demás): sin el candado,
-# scan-nicho y un refresh a conc 3 cada uno duplican el ritmo sobre esa IP, y dos
-# Chromium son ~2,2 GB de los 3,8. El flock los turna: este trabajo espera a que
-# termine el nicho en curso, y el loop espera a que termine este. url-research
-# queda fuera a propósito (interactivo, una página, cuota 3/día).
-ExecStart=/usr/bin/env flock %t/meta.lock bash -c 'export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" >/dev/null 2>&1; exec npx tsx scripts/refresh-active.ts'
+Environment=PH_REFRESH_LIMIT=40000
+ExecStart=/usr/bin/env bash scripts/ciclo.sh solo-en-descanso flock %t/meta.lock timeout 9h npx tsx scripts/refresh-active.ts
+# 124 = lo cortó el timeout de 9 h: es el final normal de una corrida larga.
+SuccessExitStatus=124
 SyslogIdentifier=refresh-active

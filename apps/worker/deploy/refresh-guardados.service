@@ -1,31 +1,22 @@
 # Re-medición de los productos GUARDADOS del buscador (scripts/refresh-guardados.ts).
-# Relee los anuncios activos de cada anunciante guardado, en el país del
-# producto, y los escribe en `ph_guardados` (el "+6 desde que lo guardaste" y
-# "Dejó de pautarse" del panel). No toca las tablas del serving. $0 de LLM.
+# Relee los anuncios activos de cada anunciante guardado, en el país del producto,
+# y los escribe en `ph_guardados` (el "+6 desde que lo guardaste" y "Dejó de
+# pautarse" del panel). No toca las tablas del serving. $0 de LLM.
 #
-# Instalar como user unit (misma máquina que refresh-active):
-#   cp apps/worker/deploy/refresh-guardados.{service,timer} ~/.config/systemd/user/
-#   systemctl --user daemon-reload
-#   systemctl --user enable --now refresh-guardados.timer
-# Ver:      journalctl --user -u refresh-guardados -f
-# Probar:   systemctl --user start refresh-guardados
-#
-# ⚠️ Comparte IP con el daemon y con refresh-active: concurrencia baja a
-# propósito. Ajustar WorkingDirectory si el clon está en otra ruta.
+# ⚠️ SOLO EN DESCANSO (scripts/ciclo.sh solo-en-descanso), por decisión del dueño:
+# durante un barrido (~37 h) el número del panel puede quedar hasta ~1,5 días sin
+# actualizarse. Corre a diario a las 07:05 UTC (02:05 Lima), antes que refresh-active
+# porque son pocas filas (minutos) y es lo que el usuario ve.
+# Comparte el candado de Meta (flock %t/meta.lock) con scan-nicho y refresh-active.
+# Lo instala deploy/instalar-units.sh.  Ver:  journalctl --user -u refresh-guardados -f
 
 [Unit]
-Description=Buscador de productos — re-medición de guardados (24h)
+Description=Buscador de productos — re-medición de guardados (diario, solo en descanso)
 
 [Service]
 Type=oneshot
-WorkingDirectory=/home/isasachi/chamba/sistemas_hub/apps/worker
+WorkingDirectory=/home/worker/sistemas_hub/apps/worker
 Environment=PH_CONCURRENCY=3
 Environment=PH_GUARDADOS_LIMIT=300
-# ⚠️ UN SOLO TRABAJO POR LOTES CONTRA META A LA VEZ. Todo sale por la misma IP y el
-# rate-controller es un singleton POR PROCESO (no ve a los demás): sin el candado,
-# scan-nicho y un refresh a conc 3 cada uno duplican el ritmo sobre esa IP, y dos
-# Chromium son ~2,2 GB de los 3,8. El flock los turna: este trabajo espera a que
-# termine el nicho en curso, y el loop espera a que termine este. url-research
-# queda fuera a propósito (interactivo, una página, cuota 3/día).
-ExecStart=/usr/bin/env flock %t/meta.lock bash -c 'export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" >/dev/null 2>&1; exec npx tsx scripts/refresh-guardados.ts'
+ExecStart=/usr/bin/env bash scripts/ciclo.sh solo-en-descanso flock %t/meta.lock npx tsx scripts/refresh-guardados.ts
 SyslogIdentifier=refresh-guardados
