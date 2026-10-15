@@ -7,8 +7,15 @@ vi.mock('@ph/shared', async (importOriginal) => ({
 vi.mock('@/lib/supabase/server', () => ({ getUser: vi.fn() }))
 vi.mock('@/lib/fichas/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/fichas/db')>()),
-  createFicha: vi.fn(async (_uid: string, input: { nombre: string; nicho: string | null }) => ({ id: 'f1', ...input })),
+  createFicha: vi.fn(async (_uid: string, input: { nombre: string; nicho: string | null }) => ({
+    id: 'f1', user_id: 'u1', precio: 0, costo: 0, margen: null, problema: '', beneficios: [], publico: '',
+    fotos: [], testimonios: [], confianza: null, created_at: '2026-10-14T00:00:00Z', ...input,
+  })),
+  getFicha: vi.fn(async () => ({ id: 'f1', tienda: 'leyendo' })),
   listFichas: vi.fn().mockResolvedValue([]),
+}))
+vi.mock('@/lib/fichas/tienda', () => ({
+  completarAlCrear: vi.fn(async (_uid: string, row: unknown) => row),
 }))
 
 import { NextRequest } from 'next/server'
@@ -16,6 +23,7 @@ import { GET, POST } from './route'
 import { categoryOf, linkGuardadoFicha } from '@ph/shared'
 import { getUser } from '@/lib/supabase/server'
 import { createFicha } from '@/lib/fichas/db'
+import { completarAlCrear } from '@/lib/fichas/tienda'
 
 const ficha = {
   nombre: 'Cepillo alisador de vapor', precio: 0, costo: 0, problema: '', beneficios: [],
@@ -51,10 +59,16 @@ describe('fichas', () => {
     expect(input.nicho).not.toBeNull()
     expect(origen).toEqual({ niche: 'masajeador cervical', pageId: '123', clusterKey: 'calma.mx/masajeador' })
     expect(linkGuardadoFicha).toHaveBeenCalledWith('u1', '123', 'calma.mx/masajeador', 'f1')
+    // Se completa desde la tienda y vuelve con su estado ("Completando…").
+    expect(vi.mocked(completarAlCrear).mock.calls[0][2]).toEqual(origen)
+    expect((await res.json()).ficha.tienda).toBe('leyendo')
   })
 
-  it('sin producto: no vincula nada', async () => {
-    await POST(req({ ficha }))
+  it('sin producto: no vincula nada ni lee tienda', async () => {
+    vi.mocked(completarAlCrear).mockClear()
+    const res = await POST(req({ ficha }))
     expect(linkGuardadoFicha).not.toHaveBeenCalled()
+    expect(completarAlCrear).not.toHaveBeenCalled()
+    expect((await res.json()).ficha.tienda).toBeNull()
   })
 })

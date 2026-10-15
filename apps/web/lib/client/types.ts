@@ -4,7 +4,9 @@
 // tipos y los puertos de `lib/client/ports`. Al recablear el backend (AI SDK),
 // se implementan los puertos contra las rutas nuevas y las vistas no cambian.
 
-import type { CategoryId } from "@ph/shared";
+import type { CampoSugerible, CategoryId, FotoFicha } from "@ph/shared";
+
+export type { CampoSugerible, FotoFicha, OrigenFoto } from "@ph/shared";
 
 export type ToolSlug =
   | "buscador-productos"
@@ -34,8 +36,22 @@ export interface Ficha {
   /** A quién se le vende: "Personas de 25 a 45 que trabajan sentadas". */
   publico: string;
   nicho: CategoryId | null;
-  /** URLs de fotos del producto. La primera es la foto sin fondo. */
-  fotos: string[];
+  /**
+   * Fotos del producto con su origen. La PRINCIPAL es el mockup de marca o, si
+   * no hay, una que subió el usuario (`fotoPropia`). Las de `tienda` son del
+   * competidor: referencia para generar, no se publican tal cual.
+   */
+  fotos: FotoFicha[];
+  /**
+   * Campos que escribió el buscador o la tienda y el usuario no cambió ni
+   * confirmó: la UI los marca para revisar y la tienda puede reescribirlos.
+   */
+  sugeridos: CampoSugerible[];
+  /**
+   * Lectura de la tienda del producto del que nació la ficha. null = la ficha
+   * no nació del buscador. "leyendo" mientras el worker la procesa.
+   */
+  tienda: "leyendo" | "lista" | "sin_datos" | null;
   /** Testimonios reales. Vacío = las plantillas que los piden quedan fuera. */
   testimonios: string[];
   /** Datos de confianza y pago (landing): son del usuario, la IA no los inventa. */
@@ -48,7 +64,7 @@ export interface Ficha {
   creadaEn: string;
 }
 
-export type FichaInput = Omit<Ficha, "id" | "creadaEn" | "margen">;
+export type FichaInput = Omit<Ficha, "id" | "creadaEn" | "margen" | "sugeridos" | "tienda">;
 
 /** Estado de un trabajo largo (una generación). */
 export type JobEstado = "en_cola" | "generando" | "listo" | "error" | "parcial";

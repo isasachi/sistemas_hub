@@ -5,6 +5,7 @@ import { CATEGORIES } from "@ph/shared";
 import { Button, ChipGroup, Input, RadioCard, Segmented, Select, Skeleton, StatusLine } from "@/components/ds";
 import { FichaCard, GenerateBar, PanelSection } from "@/components/tool/ToolLayout";
 import { plural } from "@/lib/client/format";
+import { motivoPorFicha } from "@/lib/client/requisitos";
 import type { PlantillaAnuncio } from "@/lib/client/ports";
 import type { Ficha } from "@/lib/client/types";
 import { cn } from "@/lib/utils";
@@ -85,15 +86,19 @@ export function PanelAnuncios({
   const bloqueadaElegida = elegida ? plantillaBloqueada(elegida, ficha) : false;
   const faltaAngulo = !esPlantilla && form.anguloModo === "definido" && !form.anguloTexto.trim();
 
+  // Sin la foto del producto del usuario el anuncio mostraría uno inventado.
+  const faltaEnFicha = motivoPorFicha("generador-anuncios", ficha);
   const motivoDeshabilitado = !ficha
     ? "Crea una ficha para generar anuncios."
-    : esPlantilla && !elegida
-      ? "Elige una plantilla."
-      : esPlantilla && bloqueadaElegida
-        ? "Esa plantilla pide testimonios reales. Agrégalos a la ficha o elige otra."
-        : faltaAngulo
-          ? "Escribe tu ángulo o elige «Estoy testeando»."
-          : null;
+    : faltaEnFicha
+      ? `${faltaEnFicha}: genérala en Branding o súbela en la ficha.`
+      : esPlantilla && !elegida
+        ? "Elige una plantilla."
+        : esPlantilla && bloqueadaElegida
+          ? "Esa plantilla pide testimonios reales. Agrégalos a la ficha o elige otra."
+          : faltaAngulo
+            ? "Escribe tu ángulo o elige «Estoy testeando»."
+            : null;
 
   const porAngulo = form.cantidadSinBase / 3;
   const notaCantidad =
@@ -139,7 +144,7 @@ export function PanelAnuncios({
           </PanelSection>
 
           <PanelSection label="Producto" id="anuncios-producto">
-            <FichaCard detalle="Foto sin fondo, problema y beneficios vienen de la ficha activa." />
+            <FichaCard tool="generador-anuncios" detalle="Foto, problema y beneficios vienen de la ficha activa." />
           </PanelSection>
 
           <PanelSection
@@ -176,7 +181,7 @@ export function PanelAnuncios({
       ) : (
         <>
           <PanelSection label="Producto" id="anuncios-producto">
-            <FichaCard detalle="Foto, problema y beneficios vienen de la ficha activa." />
+            <FichaCard tool="generador-anuncios" detalle="Foto, problema y beneficios vienen de la ficha activa." />
           </PanelSection>
 
           <section className="flex flex-col gap-3">

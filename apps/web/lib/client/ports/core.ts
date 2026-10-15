@@ -1,14 +1,21 @@
-import type { Creditos, Ficha, FichaInput, Job } from "../types";
+import type { CampoSugerible, Creditos, Ficha, FichaInput, Job } from "../types";
+
+/** Lo que guarda el editor: los campos que cambian y los sugeridos que el usuario confirma. */
+export type FichaPatch = Partial<FichaInput> & { confirmar?: CampoSugerible[] };
 
 /** Fichas de producto del usuario. */
 export interface FichasPort {
   list(): Promise<Ficha[]>;
   /**
    * `productoId` (un id del buscador): la ficha nace de ese producto — queda su
-   * origen, hereda la categoría del nicho y su guardado pasa a "Ya es tu ficha".
+   * origen, hereda la categoría del nicho, su guardado pasa a "Ya es tu ficha" y
+   * se completa desde la tienda del anunciante (`tienda: "leyendo"` hasta que
+   * el worker termina; la UI relee con `list`).
    */
   create(input: FichaInput, opts?: { productoId?: string }): Promise<Ficha>;
-  update(id: string, patch: Partial<FichaInput>): Promise<Ficha>;
+  update(id: string, patch: FichaPatch): Promise<Ficha>;
+  /** Sube una foto y devuelve su URL. No la agrega a la ficha: eso es `update`. */
+  subirFoto(file: File): Promise<string>;
 }
 
 /** Trabajos largos en curso de todas las herramientas (barra superior). */

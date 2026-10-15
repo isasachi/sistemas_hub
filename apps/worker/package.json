@@ -9,7 +9,8 @@
     "ph:scrape": "tsx scripts/scrape.ts",
     "ph:analyze": "tsx scripts/analyze.ts",
     "ph:pipeline": "tsx scripts/pipeline.ts",
-    "worker:loop": "bash scripts/worker-loop.sh"
+    "worker:loop": "bash scripts/worker-loop.sh",
+    "fichas:completar": "tsx scripts/completar-fichas.ts --loop"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.71.0",

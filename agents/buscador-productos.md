@@ -124,6 +124,79 @@ La pantalla se rehizo (`components/views/buscador/*`) y ya no llama a la ruta di
   `origen_cluster_key` y la categoría del nicho (`categoryOf`); si el producto está guardado, el guardado pasa
   a "Ya es tu ficha", y si se guarda después, nace vinculado.
 
+### La ficha se completa desde la TIENDA del anunciante (2026-10-14)
+
+Una ficha que nacía del buscador traía solo nombre y nicho, y el nombre era el del ANUNCIO, no el del
+producto. La URL de destino del anuncio (`ph_raw_clusters.url`) es la tienda: de ahí salen el nombre real, las
+fotos y el texto con el que `gpt-5.6-luna` redacta problema, beneficios y público. Decisiones del dueño: **a pedido** (no
+por adelantado), el usuario **vende con marca propia**, y las fotos de la tienda se usan **como referencia para
+generar** (no se publican tal cual).
+
+- **`ph_tiendas` (migración `20261014000003`): una lectura POR PRODUCTO, compartida entre usuarios** (clave
+  `page_id, cluster_key`, sin nicho, como `ph_guardados`). Vercel solo la PIDE —una fila, sin LLM ni browser—
+  al **guardar** un producto (`anticiparTienda`: quien guarda suele hacer la ficha después) y al **crear una
+  ficha** desde él (`completarAlCrear`: si ya estaba leída se aplica en el acto).
+- ⚠️ **TAMBIÉN DESDE UN ANUNCIANTE.** Con `PH_SERVE_CLUSTERS` apagado (el `.env.local` de dev no lo trae) el
+  buscador sirve filas de `ph_raw_products`, que no guardan el destino del anuncio: la primera versión no
+  pedía la tienda y las fichas salían solo con nombre y nicho (reportado por el dueño el 2026-10-14, 3 de 3).
+  Ahora la tienda sale del **producto principal** del anunciante en ese nicho (`productoPrincipal`: el cluster
+  con el mismo nombre, o el de más anuncios con destino, **aunque esté `descartado`** —el descarte es del
+  serving, la tienda es la misma—) y se guarda con la clave del anunciante (`cluster_key = ''`), que es la que
+  lleva la ficha. Sin ningún cluster con destino se pide igual sin URL y queda "sin datos".
+- **La drena `apps/worker/scripts/completar-fichas.ts --loop`** (`deploy/completar-fichas.service`, siempre
+  arriba: el usuario espera con la ficha abierta). Reclama con `ph_tiendas_reclamar()` (atómico, `skip locked`;
+  una fila `procesando` de >10 min vuelve a la cola, a los 3 intentos queda en `error`). Lee la tienda
+  (`lib/product-hunter/tienda.ts`), copia hasta 4 fotos a `ad-uploads/tiendas/…` (las de la tienda se borran y
+  las herramientas solo aceptan URLs del bucket), redacta (`redactar-ficha.ts`) y aplica a las fichas de TODOS
+  los usuarios con ese origen. **No navega Meta**: no necesita Tailscale ni `require-egress.sh`.
+- **La regla de no pisar vive en `@ph/shared` (`ficha-tienda.ts`, `completarDesdeTienda`)** y la usan la ruta y
+  el worker: un campo se llena solo si está vacío o sigue en `fichas.sugeridos` (lo escribió el buscador o la
+  tienda y el usuario no lo tocó). Lo que la tienda llena queda sugerido —la UI lo marca "revísalo"— hasta que
+  el usuario lo cambia o lo confirma ("Está bien así"). La ficha que nace del buscador arranca con
+  `sugeridos = {nombre}`: así el nombre del anuncio se reemplaza por el de la tienda.
+- ⚠️ **EL MODELO ES `gpt-5.6-luna` POR OPENAI, NO HAIKU** (decisión del dueño, 2026-10-14; `PH_FICHA_MODEL`,
+  `OPENAI_API_KEY` en el `.env.local` del worker). Es redacción corta sobre texto ya leído —donde el modelo
+  barato manda, igual que el pase de nombres de `nicho-verdict.ts`— y no usa Batches ni `cache_control`, que
+  es lo que justifica Anthropic en el resto del worker. Mismo patrón que `juzgarNichoOpenAI`: `fetch` con
+  timeout, schema estricto ESCRITO A MANO (todo en `required`, cada regla en la `description` de su campo) y
+  el status en el mensaje de error. Medido el 2026-10-14 sobre las 3 fichas reales del dueño: 8-13 s por
+  tienda, nombres genéricos correctos ("Almohada cervical ergonómica", "Suplemento de drenaje linfático").
+- **El modelo REDACTA, el código VERIFICA:** el nombre que propone el modelo tiene que salir de lo leído (≥60 % de
+  sus palabras en el nombre, el slug, el texto o el anuncio); si no, se usa el de la tienda limpio
+  (`limpiarNombre`: sin tienda, emojis, ™ ni promociones). Los largos se recortan al schema de la ficha. **Si la
+  redacción falla, igual se guardan nombre y fotos** (`motivo = 'sin_redaccion'`); para redactarlas después:
+  `update ph_tiendas set estado='pendiente', intentos=0, motivo=null where motivo='sin_redaccion'`.
+- **Fotos con origen** (`fichas.fotos` pasó de `text[]` a `jsonb [{url, origen}]`): `subida`, `tienda`
+  (referencia del competidor) o `branding` (el mockup de su marca, que pasa a ser la PRINCIPAL). Anuncios y
+  video exigen una foto propia (`fotoPropia`: marca o subida, **nunca** la de la tienda).
+
+⚠️ **NOS IDENTIFICAMOS Y NO IMITAMOS A UN NAVEGADOR.** Medido el 2026-10-14 contra tiendas Shopify: con
+`node:https` y un UA propio responden 200; con el `fetch` de Node, **429** —agrega cabeceras de navegador
+(`sec-fetch-mode: cors`, `accept-language: *`) que un cliente así no tiene—, y lo mismo con un UA que dice ser
+Chrome. **No se ajustan cabeceras para pasar el filtro anti-bots de nadie:** una tienda que rechaza queda
+`sin_datos` y el usuario sube la foto. (El primer probe, con UA de Chrome y 8 en paralelo, dio 53 % y después
+16 %: el filtro aprendió la IP. Con el cliente honesto y de a uno: **68 %**.)
+
+⚠️ **UN CASCARÓN NO ES UN PRODUCTO.** Una página sin JSON-LD de producto y con menos de 100 caracteres de
+texto (una SPA que se arma en el navegador, o un aviso de la plataforma) no se usa. Medido 2026-10-14: una
+tienda dada de baja en Lovable redirige a `/blocked` con el cuerpo vacío y el og:image de Lovable, y ese logo
+llegó a la ficha como "foto del producto".
+
+**Probar en local:** `npm run fichas:completar -w apps/worker` (con `--env-file` o un `.env.local` en
+`apps/worker`) drena la cola cada 4 s. Sin el worker corriendo, la ficha queda en "Completando…" hasta el
+tope de 3 minutos de la UI.
+
+⚠️ **LA URL LA ESCRIBE UN ANUNCIANTE DE META.** `tienda.ts` no se conecta a nada que resuelva a una IP privada
+(el server vive en IBM Cloud: metadata en 169.254.169.254) y lo comprueba **al conectar** (`lookup` propio del
+socket), no antes, para que un DNS que cambia entre la comprobación y la conexión no cuele una privada. Los
+redirects se siguen a mano y cada salto pasa por lo mismo. Las fotos de la ficha, a su vez, solo aceptan URLs
+del bucket (`esUrlDeStorage`): las herramientas las bajan del lado del servidor.
+
+**Cobertura medida** (`scripts/probe-tiendas.ts 80 --mono`, 2026-10-14, `monoproducto` al azar): **68 % se lee**
+(40 Shopify `/products/<h>.js`, 14 JSON-LD/Open Graph), **24 % va a WhatsApp**, 3 % a redes, **5 % rechaza**;
+48 de las 54 lecturas traen fotos. Re-medido con la regla del cascarón (otra muestra de 80): **69 % se lee**, 14 % WhatsApp, 11 % rechaza, 5 % cascarón o sin producto; 51 de 55 con fotos. Sobre todo lo servible (relleno incluido) el 21 % es WhatsApp y el 33 % tiene
+ruta `/products/`. Re-medir con el mismo probe (sin LLM ni escrituras).
+
 **⚠️ REGLAS DE ORO DE PRODUCTO — no romper (requisito explícito del usuario, 2026-06-11):**
 
 `ph_products` SOLO contiene productos que cumplen las TRES reglas, SIEMPRE: **≥40 anuncios activos · ≥10 días corriendo · NO pautado en Perú**. Tres capas lo garantizan:

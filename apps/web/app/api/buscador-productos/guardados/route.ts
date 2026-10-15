@@ -6,6 +6,7 @@ import { getUser } from '@/lib/supabase/server'
 import { toEntry } from '@/lib/product-hunter/entry'
 import { toGuardado } from '@/lib/product-hunter/guardados'
 import { fichaPorOrigen, nombresDeFichas } from '@/lib/fichas/db'
+import { anticiparTienda } from '@/lib/fichas/tienda'
 
 // Guardados del buscador. ⚠️ Es la ÚNICA escritura del buscador desde Vercel, y
 // es chica y por acción del usuario: una fila por click. Ni LLM ni Playwright
@@ -70,6 +71,8 @@ export async function POST(req: NextRequest) {
       proporcion: 'cluster_key' in fila && fila.muestra_tot > 0 ? fila.muestra_n / fila.muestra_tot : 1,
       ficha_id: ficha?.id ?? null,
     })
+    // Quien guarda un producto suele hacer su ficha después: se lee la tienda ya.
+    await anticiparTienda(ref, fila)
     return NextResponse.json({ ok: true })
   } catch (err) {
     return fallo('POST', err)

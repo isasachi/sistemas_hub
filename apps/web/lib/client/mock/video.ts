@@ -13,6 +13,7 @@ import type {
 import type { HistoryEntry } from "../types";
 import { plural } from "../format";
 import { MAX_VIDEO_MB } from "@/lib/video-ads/limits";
+import { fotoPropia } from "@ph/shared";
 import { fichaById } from "./core";
 import { daysAgoAt, delay, jobProgress, minutesAgo, pieceFraction, startJob, uid } from "./runtime";
 
@@ -285,6 +286,14 @@ function checks(s: Interna, personajeListo: boolean): CheckPlan[] {
       ok: faltan.length === 0,
       bloquea: false,
       ayuda: `A la ficha le falta ${faltan.join(", ")}. Complétala para un guion más preciso.`,
+    },
+    {
+      // El clip muestra el producto del usuario: sin su foto el render inventa uno.
+      id: "foto",
+      label: "Foto de tu producto",
+      ok: !!ficha && !!fotoPropia(ficha.fotos),
+      bloquea: true,
+      ayuda: "Genera tu marca en Branding (el mockup queda como tu foto) o sube una foto tuya en la ficha.",
     },
     {
       id: "personaje",

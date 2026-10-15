@@ -62,7 +62,8 @@ export interface ClipPlan {
 
 /** Verificaciones previas al render. Las calcula el backend, no el modelo. */
 export interface CheckPlan {
-  id: "referencia" | "producto" | "personaje" | "restricciones";
+  /** `foto`: la foto del producto del usuario (su mockup de marca o una que subió). */
+  id: "referencia" | "producto" | "foto" | "personaje" | "restricciones";
   label: string;
   ok: boolean;
   /** Si falla, ¿impide aprobar? */

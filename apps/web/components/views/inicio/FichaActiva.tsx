@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Check, Pencil, Plus } from "lucide-react";
-import { Button, EmptyState, Panel, SectionLabel, Skeleton, StatusLine } from "@/components/ds";
+import { ArrowRight, Check, Pencil, Plus, Sparkles } from "lucide-react";
+import { fotoPropia } from "@ph/shared";
+import { Button, EmptyState, Panel, SectionLabel, Skeleton, Spinner, StatusLine } from "@/components/ds";
 import { useHub } from "@/lib/client/HubProvider";
 import { pct, soles } from "@/lib/client/format";
 
@@ -55,16 +56,35 @@ export function FichaActiva() {
   }
 
   const bajoMeta = ficha.margen !== null && ficha.margen < MARGEN_META;
+  const foto = fotoPropia(ficha.fotos);
 
   return (
     <Panel aria-labelledby="ficha-activa-titulo" className="flex flex-col gap-7">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex min-w-0 flex-col gap-2">
-          <SectionLabel>Ficha activa</SectionLabel>
-          <h2 id="ficha-activa-titulo" className="m-0 text-h1 tracking-[-0.02em]">
-            {ficha.nombre}
-          </h2>
-          {ficha.publico && <p className="text-body text-ink-muted">{ficha.publico}</p>}
+        <div className="flex min-w-0 items-start gap-5">
+          {foto && (
+            // eslint-disable-next-line @next/next/no-img-element -- URL de Storage
+            <img src={foto.url} alt="" className="h-20 w-20 shrink-0 rounded-card border border-line object-cover" />
+          )}
+          <div className="flex min-w-0 flex-col gap-2">
+            <SectionLabel>Ficha activa</SectionLabel>
+            <h2 id="ficha-activa-titulo" className="m-0 text-h1 tracking-[-0.02em]">
+              {ficha.nombre}
+            </h2>
+            {ficha.publico && <p className="text-body text-ink-muted">{ficha.publico}</p>}
+            {ficha.tienda === "leyendo" ? (
+              <p className="flex items-center gap-2 text-small text-ink-subtle">
+                <Spinner label="Leyendo" /> Completando desde la tienda del producto…
+              </p>
+            ) : (
+              ficha.sugeridos.length > 0 && (
+                <p className="flex items-center gap-1.5 text-small text-action-text">
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden />
+                  Hay datos sugeridos desde la tienda: revísalos en «Editar ficha».
+                </p>
+              )
+            )}
+          </div>
         </div>
         <Button variant="secondary" icon={<Pencil className="h-4 w-4" aria-hidden />} onClick={() => abrirEditorFicha("edit")}>
           Editar ficha

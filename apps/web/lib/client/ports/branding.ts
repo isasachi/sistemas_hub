@@ -64,6 +64,11 @@ export interface PiezaMarca {
   imagenUrl: string | null;
   /** Con qué logo se generó (para avisar si después se eligió otro). */
   logoId: string | null;
+  /**
+   * Solo el mockup: la foto del producto con la que se dibujó la FORMA (una que
+   * subió el usuario o la de la tienda). null = se dibujó desde la descripción.
+   */
+  referenciaUrl?: string | null;
   /** Qué pasó y qué hacer, solo con estado `error`. */
   error?: string;
 }
@@ -157,8 +162,19 @@ export interface BrandingPort {
   generarLogos(marcaId: string): Promise<Marca>;
   /** Elige un logo. No cobra. */
   elegirLogo(marcaId: string, logoId: string): Promise<Marca>;
-  /** Etiqueta y mockup con el logo elegido. Cobra `costos.piezas`. Exige logo elegido. */
-  generarPiezas(marcaId: string): Promise<Marca>;
+  /**
+   * Etiqueta y mockup con el logo elegido. Cobra `costos.piezas`. Exige logo elegido.
+   *
+   * `fotoReferencia` (`fotoReferencia` de @ph/shared sobre la ficha): el mockup
+   * conserva la forma y el envase de esa foto y le pone la etiqueta de la marca
+   * —el usuario vende el mismo producto con marca propia—. null = se dibuja
+   * desde la descripción.
+   *
+   * ⚠️ Cuando el mockup queda listo, la VISTA lo fija como foto principal de la
+   * ficha (`conFotoDeMarca`). Al cablear el backend real, que lo haga la ruta al
+   * terminar (el usuario puede cerrar la pestaña antes) y la vista queda como red.
+   */
+  generarPiezas(marcaId: string, opts?: { fotoReferencia?: string | null }): Promise<Marca>;
   /** URL de descarga de una pieza o del kit entero (.zip). */
   descargar(marcaId: string, que: "logo" | "etiqueta" | "mockup" | "kit"): Promise<DescargaMarca>;
   /** Marcas de la ficha que ya tienen dirección, la más reciente primero. Para la landing y los anuncios. */

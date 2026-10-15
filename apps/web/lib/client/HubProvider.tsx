@@ -11,6 +11,7 @@ import {
 } from "react";
 import { createPorts } from "./adapters";
 import type { HubPorts } from "./ports";
+import type { FichaPatch } from "./ports/core";
 import type { Ficha, FichaInput, Plan, Usuario } from "./types";
 
 // Estado global del hub en el cliente: los puertos, la ficha activa y una
@@ -26,7 +27,9 @@ type HubContextValue = {
   fichasLoading: boolean;
   setFichaId: (id: string) => void;
   crearFicha: (input: FichaInput, opts?: { productoId?: string }) => Promise<Ficha>;
-  actualizarFicha: (patch: Partial<FichaInput>) => Promise<void>;
+  actualizarFicha: (patch: FichaPatch) => Promise<void>;
+  /** Sube una foto y devuelve su URL (la agrega a la ficha quien llama). */
+  subirFoto: (file: File) => Promise<string>;
   /** Relee las fichas (p. ej. tras guardar un análisis que cambia el margen). */
   recargarFichas: () => Promise<void>;
   /** Abre el editor de la ficha activa ("Editar ficha") o uno vacío. */
@@ -41,6 +44,12 @@ type HubContextValue = {
 const HubContext = createContext<HubContextValue | null>(null);
 
 const FICHA_KEY = "hub:ficha";
+
+// Mientras el worker lee la tienda de una ficha nueva, se relee cada tanto. El
+// worker revisa su cola cada 4 s y tarda ~1-3 s por tienda; pasado el tope se
+// deja de preguntar (la próxima carga lo mostrará).
+const RELEER_TIENDA_MS = 4_000;
+const RELEER_TIENDA_TOPE_MS = 3 * 60_000;
 
 function readStoredFicha(): string | null {
   try {
@@ -105,7 +114,7 @@ export function HubProvider({
   );
 
   const actualizarFicha = useCallback(
-    async (patch: Partial<FichaInput>) => {
+    async (patch: FichaPatch) => {
       if (!fichaId) return;
       const f = await ports.fichas.update(fichaId, patch);
       setFichas((prev) => prev.map((x) => (x.id === f.id ? f : x)));
@@ -117,6 +126,19 @@ export function HubProvider({
     setFichas(await ports.fichas.list());
   }, [ports]);
 
+  const leyendoTienda = fichas.some((f) => f.tienda === "leyendo");
+  useEffect(() => {
+    if (!leyendoTienda) return;
+    const desde = Date.now();
+    const t = setInterval(() => {
+      if (Date.now() - desde > RELEER_TIENDA_TOPE_MS) return clearInterval(t);
+      ports.fichas.list().then(setFichas).catch(() => {
+        /* se reintenta en el próximo tick */
+      });
+    }, RELEER_TIENDA_MS);
+    return () => clearInterval(t);
+  }, [leyendoTienda, ports]);
+
   const value: HubContextValue = {
     ports,
     usuario,
@@ -127,6 +149,7 @@ export function HubProvider({
     setFichaId,
     crearFicha,
     actualizarFicha,
+    subirFoto: (file) => ports.fichas.subirFoto(file),
     recargarFichas,
     editorFicha,
     abrirEditorFicha: (mode = "edit") => setEditorFicha({ open: true, mode }),

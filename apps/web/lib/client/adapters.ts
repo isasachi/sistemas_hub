@@ -69,5 +69,6 @@ function conEspejo(port: FichasPort): FichasPort {
       espejarFichas([f]);
       return f;
     },
+    subirFoto: (file) => port.subirFoto(file),
   };
 }

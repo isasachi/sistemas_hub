@@ -1,10 +1,20 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
-import { isCategoryId } from '@ph/shared'
+import {
+  CAMPOS_SUGERIBLES,
+  MAX_FOTOS_FICHA,
+  claveTienda,
+  estadosDeTiendas,
+  isCategoryId,
+  leerFotos,
+  sugeridosTrasEditar,
+  type CampoSugerible,
+  type EstadoTienda,
+} from '@ph/shared'
 import type { Ficha, FichaInput } from '@/lib/client/types'
 
-// Fichas de producto (tabla `fichas`, 20261014000001). Es el contrato que lee
-// toda la UI: el tipo `Ficha` de `lib/client/types.ts` es la forma de salida.
+// Fichas de producto (tabla `fichas`, 20261014000001 + 000003). Es el contrato
+// que lee toda la UI: el tipo `Ficha` de `lib/client/types.ts` es la forma de salida.
 //
 // ⚠️ Toda lectura y escritura va con `user_id`: es service role (bypassa RLS),
 // así que la pertenencia la comprueba ESTA capa, no la base. Un update que no
@@ -19,6 +29,28 @@ function getDb(): SupabaseClient {
 const texto = (max: number) => z.string().trim().max(max)
 const lista = (max: number, len: number) => z.array(texto(len)).max(max)
 
+/**
+ * ⚠️ Las fotos de la ficha son SOLO URLs de nuestro Storage. Las herramientas
+ * las bajan del lado del servidor para mandarlas a un modelo: una URL cualquiera
+ * acá es una puerta para que el server le pegue a donde diga el usuario.
+ */
+export function esUrlDeStorage(url: string): boolean {
+  const hosts = [process.env.SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_URL]
+    .filter((u): u is string => !!u)
+    .map((u) => new URL(u).host)
+  try {
+    const u = new URL(url)
+    return u.protocol === 'https:' && hosts.includes(u.host) && u.pathname.startsWith('/storage/v1/object/public/')
+  } catch {
+    return false
+  }
+}
+
+const fotoSchema = z.object({
+  url: z.string().max(1000).refine(esUrlDeStorage, 'Esa foto no se subió desde el hub. Vuelve a subirla.'),
+  origen: z.enum(['subida', 'tienda', 'branding']),
+})
+
 /** Lo que el editor puede escribir. `margen` NO: lo escribe la calculadora. */
 export const fichaInputSchema = z.object({
   nombre: texto(120).min(1, 'Ponle un nombre a la ficha.'),
@@ -28,7 +60,7 @@ export const fichaInputSchema = z.object({
   beneficios: lista(12, 200),
   publico: texto(300),
   nicho: z.string().nullable().refine((v) => v === null || isCategoryId(v), 'Nicho desconocido.'),
-  fotos: lista(12, 1000),
+  fotos: z.array(fotoSchema).max(MAX_FOTOS_FICHA, `Hasta ${MAX_FOTOS_FICHA} fotos por ficha.`),
   testimonios: lista(12, 600),
   confianza: z.object({
     pagos: lista(12, 40),
@@ -38,9 +70,13 @@ export const fichaInputSchema = z.object({
   }),
 })
 
-export const fichaPatchSchema = fichaInputSchema.partial()
+/** `confirmar`: campos sugeridos que el usuario revisó y deja como están. */
+export const fichaPatchSchema = fichaInputSchema.partial().extend({
+  confirmar: z.array(z.enum(CAMPOS_SUGERIBLES)).max(CAMPOS_SUGERIBLES.length).optional(),
+})
+export type FichaPatch = z.infer<typeof fichaPatchSchema>
 
-interface FichaRow {
+export interface FichaRow {
   id: string
   user_id: string
   nombre: string
@@ -51,9 +87,12 @@ interface FichaRow {
   beneficios: string[]
   publico: string
   nicho: string | null
-  fotos: string[]
+  fotos: unknown
   testimonios: string[]
   confianza: Ficha['confianza']
+  sugeridos?: string[] | null
+  origen_page_id?: string | null
+  origen_cluster_key?: string | null
   created_at: string
 }
 
@@ -61,7 +100,16 @@ interface FichaRow {
 const num = (v: number | string) => (typeof v === 'number' ? v : Number(v))
 const CONFIANZA_VACIA: Ficha['confianza'] = { pagos: [], entrega: '', envio: '', garantia: '' }
 
-export function toFicha(r: FichaRow): Ficha {
+const esCampo = (k: string): k is CampoSugerible => (CAMPOS_SUGERIBLES as readonly string[]).includes(k)
+
+/** El estado de la tienda, como lo ve la UI. */
+export function tiendaDeFicha(estado: EstadoTienda | undefined): Ficha['tienda'] {
+  if (!estado) return null
+  if (estado === 'pendiente' || estado === 'procesando') return 'leyendo'
+  return estado === 'listo' ? 'lista' : 'sin_datos'
+}
+
+export function toFicha(r: FichaRow, estadoTienda?: EstadoTienda): Ficha {
   return {
     id: r.id,
     nombre: r.nombre,
@@ -72,11 +120,28 @@ export function toFicha(r: FichaRow): Ficha {
     beneficios: r.beneficios ?? [],
     publico: r.publico,
     nicho: r.nicho && isCategoryId(r.nicho) ? r.nicho : null,
-    fotos: r.fotos ?? [],
+    fotos: leerFotos(r.fotos),
     testimonios: r.testimonios ?? [],
     confianza: { ...CONFIANZA_VACIA, ...(r.confianza as Partial<Ficha['confianza']> | null) },
+    sugeridos: (r.sugeridos ?? []).filter(esCampo),
+    tienda: tiendaDeFicha(estadoTienda),
     creadaEn: r.created_at,
   }
+}
+
+/** Las filas con el estado de la tienda de las que nacieron del buscador. */
+async function conTienda(rows: FichaRow[]): Promise<Ficha[]> {
+  const origenes = rows.flatMap((r) =>
+    r.origen_page_id && r.origen_cluster_key ? [{ pageId: r.origen_page_id, clusterKey: r.origen_cluster_key }] : [],
+  )
+  // Fail-open: sin el estado, la ficha se muestra igual (sin "Completando…").
+  const estados = await estadosDeTiendas(origenes).catch((err) => {
+    console.error('[fichas] estado de tiendas', err)
+    return new Map<string, EstadoTienda>()
+  })
+  return rows.map((r) =>
+    toFicha(r, r.origen_page_id && r.origen_cluster_key ? estados.get(claveTienda(r.origen_page_id, r.origen_cluster_key)) : undefined),
+  )
 }
 
 export async function listFichas(userId: string): Promise<Ficha[]> {
@@ -85,29 +150,48 @@ export async function listFichas(userId: string): Promise<Ficha[]> {
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
   if (error) throw new Error(error.message)
-  return ((data ?? []) as FichaRow[]).map(toFicha)
+  return conTienda((data ?? []) as FichaRow[])
 }
 
+export async function getFichaRow(id: string, userId: string): Promise<FichaRow | null> {
+  const { data, error } = await getDb()
+    .from('fichas').select('*').eq('id', id).eq('user_id', userId).maybeSingle()
+  if (error) throw new Error(error.message)
+  return (data as FichaRow | null) ?? null
+}
+
+export async function getFicha(id: string, userId: string): Promise<Ficha | null> {
+  const row = await getFichaRow(id, userId)
+  return row ? (await conTienda([row]))[0] : null
+}
+
+/**
+ * Crea una ficha. Con `origen` (nació de un producto del buscador) el nombre
+ * queda SUGERIDO: es el del anuncio, y la tienda lo reemplaza si el usuario no
+ * lo cambió.
+ */
 export async function createFicha(
   userId: string,
   input: FichaInput,
   origen?: { pageId: string; clusterKey: string } | null,
-): Promise<Ficha> {
+): Promise<FichaRow> {
   const { data, error } = await getDb()
     .from('fichas')
     .insert({
       ...input,
       user_id: userId,
+      sugeridos: origen ? ['nombre'] : [],
       origen_page_id: origen?.pageId ?? null,
       origen_cluster_key: origen ? origen.clusterKey : null,
     })
     .select('*')
     .single()
   if (error) throw new Error(error.message)
-  return toFicha(data as FichaRow)
+  return data as FichaRow
 }
 
-export async function updateFicha(id: string, userId: string, patch: Partial<FichaInput>): Promise<Ficha | null> {
+/** Escribe columnas sin pasar por el editor (la tienda, el mockup de marca). */
+export async function patchFichaRow(id: string, userId: string, patch: Record<string, unknown>): Promise<FichaRow | null> {
   const { data, error } = await getDb()
     .from('fichas')
     .update({ ...patch, updated_at: new Date().toISOString() })
@@ -116,7 +200,29 @@ export async function updateFicha(id: string, userId: string, patch: Partial<Fic
     .select('*')
     .maybeSingle()
   if (error) throw new Error(error.message)
-  return data ? toFicha(data as FichaRow) : null
+  return (data as FichaRow | null) ?? null
+}
+
+/**
+ * Lo que guarda el editor. Un campo sugerido deja de serlo si el usuario lo
+ * cambió o lo confirmó: desde ahí la tienda ya no lo toca.
+ */
+export async function updateFicha(id: string, userId: string, { confirmar, ...patch }: FichaPatch): Promise<Ficha | null> {
+  const antes = await getFichaRow(id, userId)
+  if (!antes) return null
+  const sugeridos = sugeridosTrasEditar(
+    {
+      nombre: antes.nombre,
+      problema: antes.problema,
+      beneficios: antes.beneficios ?? [],
+      publico: antes.publico,
+      sugeridos: (antes.sugeridos ?? []).filter(esCampo),
+    },
+    patch,
+    confirmar,
+  )
+  const row = await patchFichaRow(id, userId, { ...patch, sugeridos })
+  return row ? (await conTienda([row]))[0] : null
 }
 
 /** La ficha que nació de este producto del buscador, si hay. */

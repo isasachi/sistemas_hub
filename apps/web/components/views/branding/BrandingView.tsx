@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { conFotoDeMarca, fotoPropia, fotoReferencia } from "@ph/shared";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Check, Circle, Download, Sparkles } from "lucide-react";
 import {
@@ -107,7 +108,7 @@ function AvanceKit({ marca }: { marca: Marca | null }) {
 
 export function BrandingView() {
   const ports = usePorts();
-  const { bump, pulse, abrirEditorFicha } = useHub();
+  const { bump, pulse, abrirEditorFicha, actualizarFicha } = useHub();
   const { ficha, loading: fichaLoading, setFichaId } = useFicha();
   const fichaId = ficha?.id ?? null;
   const router = useRouter();
@@ -204,12 +205,38 @@ export function BrandingView() {
     marcaQ.setData(await ports.branding.elegirLogo(marca.id, logoId));
   });
 
+  // La forma del producto: la foto que subió el usuario o, si no, la de la tienda.
+  const referencia = ficha ? fotoReferencia(ficha.fotos) : null;
+
   const piezas = useAction(async () => {
     if (!marca) return;
-    const m = await ports.branding.generarPiezas(marca.id);
+    const m = await ports.branding.generarPiezas(marca.id, { fotoReferencia: referencia?.url ?? null });
     bump();
     marcaQ.setData(m);
   });
+
+  // El usuario vende con marca propia: el mockup listo pasa a ser la foto
+  // principal de la ficha, que es la que usan anuncios y video. Se fija cuando
+  // el mockup TERMINA con la vista abierta, o al volver si la ficha todavía no
+  // tiene foto propia (se cerró la pestaña a mitad). No en cualquier visita:
+  // volvería a poner una foto que el usuario quitó a propósito.
+  const mockupUrl = marca?.mockup.estado === "listo" ? marca.mockup.imagenUrl : null;
+  const mockupGenerando = marca?.mockup.estado === "generando";
+  const vioGenerar = useRef(false);
+  useEffect(() => {
+    if (mockupGenerando) vioGenerar.current = true;
+  }, [mockupGenerando]);
+  const fijado = useRef<string | null>(null);
+  const mockupEsFoto = !!mockupUrl && ficha?.fotos[0]?.url === mockupUrl;
+  useEffect(() => {
+    if (!mockupUrl || !ficha || marca?.fichaId !== ficha.id || fijado.current === mockupUrl) return;
+    if (ficha.fotos[0]?.url === mockupUrl) return;
+    if (!vioGenerar.current && fotoPropia(ficha.fotos)) return;
+    fijado.current = mockupUrl;
+    actualizarFicha({ fotos: conFotoDeMarca(ficha.fotos, mockupUrl) }).catch(() => {
+      fijado.current = null; // se reintenta en la próxima lectura
+    });
+  }, [mockupUrl, ficha, marca?.fichaId, actualizarFicha]);
 
   const [bajando, setBajando] = useState<"logo" | "etiqueta" | "mockup" | "kit" | null>(null);
   const descargar = useAction(async (que: "logo" | "etiqueta" | "mockup" | "kit") => {
@@ -273,7 +300,13 @@ export function BrandingView() {
     );
   } else if (completo(marca) && nPiezas === nElegido) {
     accion = (
-      <GenerateBar note="Tu kit está completo: logo, etiqueta y mockup.">
+      <GenerateBar
+        note={
+          mockupEsFoto
+            ? "Tu kit está completo. El mockup ya es la foto de tu producto: anuncios y video la usan."
+            : "Tu kit está completo: logo, etiqueta y mockup."
+        }
+      >
         <Button
           variant="prestige"
           size="lg"
@@ -295,7 +328,9 @@ export function BrandingView() {
             ? "Elige un logo para seguir."
             : otraVez
               ? `Las actuales usan el logo ${nPiezas}. Se rehacen con el logo ${nElegido}.`
-              : "Usa el logo elegido y la paleta de la dirección."
+              : referencia
+                ? `Usa el logo elegido, la paleta y la forma de ${referencia.origen === "subida" ? "tu foto" : "la foto de la tienda"}. El mockup queda como la foto de tu producto.`
+                : "Usa el logo elegido y la paleta. Sube una foto del producto en la ficha para que el mockup tenga su forma real."
         }
       >
         <Button

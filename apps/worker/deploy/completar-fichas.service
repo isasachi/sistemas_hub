@@ -1,0 +1,30 @@
+# Completa fichas desde la tienda del anunciante (scripts/completar-fichas.ts --loop).
+# Drena `ph_tiendas`: Vercel encola una fila al guardar un producto o crear una
+# ficha desde él, y acá se abre la tienda, se copian las fotos y gpt-5.6-luna redacta.
+# El usuario espera esto con la ficha abierta: tiene que estar siempre arriba.
+#
+# Instalar como user unit (misma máquina que refresh-guardados):
+#   cp apps/worker/deploy/completar-fichas.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now completar-fichas
+# Ver:      journalctl --user -u completar-fichas -f
+#
+# ⚠️ COSTO: una llamada a gpt-5.6-luna por producto pedido (OPENAI_API_KEY en .env.local).
+# No navega Meta: no necesita la salida por Tailscale ni require-egress.sh.
+# Ajustar WorkingDirectory si el clon está en otra ruta.
+
+[Unit]
+Description=Fichas — completar desde la tienda del anunciante
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/isasachi/chamba/sistemas_hub/apps/worker
+ExecStart=/usr/bin/env bash -c 'export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" >/dev/null 2>&1; exec npx tsx scripts/completar-fichas.ts --loop'
+Restart=always
+RestartSec=30
+SyslogIdentifier=completar-fichas
+
+[Install]
+WantedBy=default.target

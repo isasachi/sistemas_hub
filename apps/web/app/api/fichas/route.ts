@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { categoryOf, linkGuardadoFicha, parseProductoId } from '@ph/shared'
 import { getUser } from '@/lib/supabase/server'
-import { createFicha, fichaInputSchema, listFichas } from '@/lib/fichas/db'
+import { createFicha, fichaInputSchema, getFicha, listFichas, toFicha } from '@/lib/fichas/db'
+import { completarAlCrear } from '@/lib/fichas/tienda'
 
 // Fichas de producto del usuario: la barra superior las lista y todas las
 // herramientas leen la activa. Sesión obligatoria (`getUser`, sin la cookie
@@ -25,7 +26,9 @@ export async function GET() {
 /**
  * Crea una ficha. Con `productoId` (un id del buscador) la ficha nace de ese
  * producto: queda registrado su origen, hereda la categoría del nicho si no
- * trae una, y si el producto está guardado, el guardado pasa a "Ya es tu ficha".
+ * trae una, si el producto está guardado el guardado pasa a "Ya es tu ficha", y
+ * se completa desde la tienda del anunciante (en el acto si ya estaba leída;
+ * si no, la encola para el worker).
  */
 export async function POST(req: NextRequest) {
   const user = await getUser().catch(() => null)
@@ -41,9 +44,14 @@ export async function POST(req: NextRequest) {
   const ref = typeof body.productoId === 'string' ? parseProductoId(body.productoId) : null
   const input = { ...parsed.data, nicho: parsed.data.nicho ?? (ref ? categoryOf(ref.niche) : null) }
   try {
-    const ficha = await createFicha(user.id, input, ref)
-    if (ref) await linkGuardadoFicha(user.id, ref.pageId, ref.clusterKey, ficha.id)
-    return NextResponse.json({ ficha })
+    let row = await createFicha(user.id, input, ref)
+    if (ref) {
+      await linkGuardadoFicha(user.id, ref.pageId, ref.clusterKey, row.id)
+      row = await completarAlCrear(user.id, row, ref)
+      // Se relee con el estado de la tienda ("Completando desde la tienda…").
+      return NextResponse.json({ ficha: (await getFicha(row.id, user.id)) ?? toFicha(row) })
+    }
+    return NextResponse.json({ ficha: toFicha(row) })
   } catch (err) {
     console.error('[fichas POST]', err)
     return NextResponse.json({ error: 'No pudimos crear la ficha. Vuelve a intentarlo.' }, { status: 500 })

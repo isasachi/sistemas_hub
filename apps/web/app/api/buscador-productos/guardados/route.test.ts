@@ -6,6 +6,7 @@ vi.mock('@ph/shared', async (importOriginal) => ({
   listGuardados: vi.fn().mockResolvedValue([]),
   insertGuardado: vi.fn().mockResolvedValue(undefined),
   deleteGuardado: vi.fn().mockResolvedValue(undefined),
+  pedirTienda: vi.fn().mockResolvedValue(undefined),
 }))
 vi.mock('@/lib/supabase/server', () => ({ getUser: vi.fn() }))
 vi.mock('@/lib/fichas/db', () => ({
@@ -15,7 +16,7 @@ vi.mock('@/lib/fichas/db', () => ({
 
 import { NextRequest } from 'next/server'
 import { DELETE, POST } from './route'
-import { deleteGuardado, getFilaServida, insertGuardado } from '@ph/shared'
+import { deleteGuardado, getFilaServida, insertGuardado, pedirTienda } from '@ph/shared'
 import { getUser } from '@/lib/supabase/server'
 import { fichaPorOrigen } from '@/lib/fichas/db'
 
@@ -51,6 +52,21 @@ describe('guardados', () => {
     }))
     const fila = vi.mocked(insertGuardado).mock.calls[0][0]
     expect(fila.proporcion).toBeCloseTo(26 / 30)
+  })
+
+  it('guardar encola la lectura de la tienda con la fila del serving', async () => {
+    vi.mocked(getFilaServida).mockResolvedValueOnce(cluster as never)
+    vi.mocked(pedirTienda).mockClear()
+    await POST(req('POST', { id: 'cabello:123:luma.co/cepillo' }))
+    expect(pedirTienda).toHaveBeenCalledWith({ niche: 'cabello', pageId: '123', clusterKey: 'luma.co/cepillo' }, cluster)
+  })
+
+  it('si encolar la tienda falla, el guardado sale igual', async () => {
+    vi.mocked(getFilaServida).mockResolvedValueOnce(cluster as never)
+    vi.mocked(pedirTienda).mockRejectedValueOnce(new Error('caída'))
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect((await POST(req('POST', { id: 'cabello:123:luma.co/cepillo' }))).status).toBe(200)
+    err.mockRestore()
   })
 
   it('si el producto ya es ficha, nace vinculado ("Ya es tu ficha")', async () => {

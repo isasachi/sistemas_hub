@@ -1,4 +1,5 @@
 import type { CreditsPort, FichasPort, JobsPort } from "../ports/core";
+import { CAMPOS_SUGERIBLES, sugeridosTrasEditar } from "@ph/shared";
 import type { Ficha, FichaInput } from "../types";
 import { activeJobs, daysAgoAt, delay, getCredits, startJob, uid } from "./runtime";
 
@@ -16,6 +17,8 @@ const fichas: Ficha[] = [
     nicho: "ortopedia",
     fotos: [],
     testimonios: [],
+    sugeridos: [],
+    tienda: null,
     confianza: {
       pagos: ["Contraentrega", "Yape", "Visa", "Mastercard"],
       entrega: "24/48 horas",
@@ -36,6 +39,8 @@ const fichas: Ficha[] = [
     nicho: "salud",
     fotos: [],
     testimonios: ["“Lo uso todas las noches, me cambió el sueño.” — Rosa, Lima"],
+    sugeridos: [],
+    tienda: null,
     confianza: {
       pagos: ["Contraentrega", "Yape", "Plin"],
       entrega: "24/48 horas",
@@ -51,20 +56,54 @@ export const mockFichas: FichasPort = {
     await delay(120);
     return fichas.map((f) => ({ ...f }));
   },
-  async create(input: FichaInput) {
+  async create(input: FichaInput, opts) {
     await delay();
-    const f: Ficha = { ...input, id: uid("ficha"), margen: null, creadaEn: new Date().toISOString() };
+    const desdeProducto = !!opts?.productoId;
+    const f: Ficha = {
+      ...input,
+      id: uid("ficha"),
+      margen: null,
+      sugeridos: desdeProducto ? ["nombre"] : [],
+      tienda: desdeProducto ? "leyendo" : null,
+      creadaEn: new Date().toISOString(),
+    };
     fichas.unshift(f);
+    if (desdeProducto) simularTienda(f.id);
     return { ...f };
   },
-  async update(id, patch) {
+  async update(id, { confirmar, ...patch }) {
     await delay();
     const f = fichas.find((x) => x.id === id);
     if (!f) throw new Error("No encontramos esa ficha. Recarga la página.");
-    Object.assign(f, patch);
+    const sugeridos = sugeridosTrasEditar(f, patch, confirmar);
+    Object.assign(f, patch, { sugeridos });
     return { ...f };
   },
+  async subirFoto(file) {
+    await delay(600);
+    // Demo: la foto vive en memoria del navegador hasta que se recarga.
+    return URL.createObjectURL(file);
+  },
 };
+
+/**
+ * Lo que haría el worker con la tienda del producto: llena los campos vacíos o
+ * sugeridos a los pocos segundos y los deja marcados para revisar. Sin fotos:
+ * el simulado no tiene tienda que copiar.
+ */
+function simularTienda(id: string) {
+  setTimeout(() => {
+    const f = fichas.find((x) => x.id === id);
+    if (!f) return;
+    const libre = (k: (typeof CAMPOS_SUGERIBLES)[number]) => f.sugeridos.includes(k) || !String(f[k]).trim();
+    const sugeridos = new Set(f.sugeridos);
+    if (libre("problema")) (f.problema = "El dolor que aparece después de horas en la misma postura"), sugeridos.add("problema");
+    if (libre("beneficios")) (f.beneficios = ["Alivio desde el primer uso", "Se usa en casa o en la oficina", "Liviano y fácil de guardar"]), sugeridos.add("beneficios");
+    if (libre("publico")) (f.publico = "Adultos de 25 a 50 que trabajan sentados y sienten tensión al final del día"), sugeridos.add("publico");
+    f.sugeridos = CAMPOS_SUGERIBLES.filter((k) => sugeridos.has(k));
+    f.tienda = "lista";
+  }, 4_000);
+}
 
 /**
  * Copia fichas REALES al almacén simulado, para que las herramientas que siguen

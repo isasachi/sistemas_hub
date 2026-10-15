@@ -417,7 +417,7 @@ export const mockBranding: BrandingPort = {
     return copia(r.marca);
   },
 
-  async generarPiezas(marcaId) {
+  async generarPiezas(marcaId, opts) {
     await delay();
     const r = registro(marcaId);
     sync(r);
@@ -425,7 +425,7 @@ export const mockBranding: BrandingPort = {
     if (!m.logoElegido) throw new Error("Falta elegir un logo. Elige una de las opciones y vuelve a intentarlo.");
     arrancar(r, "piezas", 2, 4500, `${m.brief.nombre} · etiqueta y mockup`);
     m.etiqueta = { estado: "generando", imagenUrl: null, logoId: m.logoElegido };
-    m.mockup = { estado: "generando", imagenUrl: null, logoId: m.logoElegido };
+    m.mockup = { estado: "generando", imagenUrl: null, logoId: m.logoElegido, referenciaUrl: opts?.fotoReferencia ?? null };
     return copia(m);
   },
 

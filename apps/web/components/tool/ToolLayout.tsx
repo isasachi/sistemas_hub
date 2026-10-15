@@ -2,8 +2,11 @@
 
 import type { ReactNode } from "react";
 import { History } from "lucide-react";
-import { Button, Card, SectionLabel } from "@/components/ds";
+import { fotoPropia } from "@ph/shared";
+import { Button, Card, SectionLabel, Spinner, StatusLine } from "@/components/ds";
 import { useHub } from "@/lib/client/HubProvider";
+import { requisitosDe } from "@/lib/client/requisitos";
+import type { ToolSlug } from "@/lib/client/types";
 import { cn } from "@/lib/utils";
 
 /**
@@ -120,9 +123,10 @@ export function PanelSection({
 
 /**
  * El producto en el panel de una herramienta. No se pide: viene de la ficha
- * activa, y se edita ahí.
+ * activa, y se edita ahí. Con `tool`, dice qué le falta a la ficha para esa
+ * herramienta y cómo resolverlo (`requisitosDe`).
  */
-export function FichaCard({ detalle, children }: { detalle: string; children?: ReactNode }) {
+export function FichaCard({ detalle, children, tool }: { detalle: string; children?: ReactNode; tool?: ToolSlug }) {
   const { ficha, abrirEditorFicha } = useHub();
   if (!ficha) {
     return (
@@ -135,10 +139,41 @@ export function FichaCard({ detalle, children }: { detalle: string; children?: R
       </Card>
     );
   }
+  const foto = fotoPropia(ficha.fotos);
+  const faltan = tool ? requisitosDe(tool, ficha) : [];
   return (
     <Card pad="sm" className="flex flex-col gap-1.5">
-      <p className="text-ui font-bold text-ink">{ficha.nombre}</p>
+      <div className="flex items-center gap-3">
+        {foto && (
+          // eslint-disable-next-line @next/next/no-img-element -- URL de Storage
+          <img src={foto.url} alt="" className="h-11 w-11 shrink-0 rounded-control border border-line object-cover" />
+        )}
+        <p className="min-w-0 text-ui font-bold text-ink">{ficha.nombre}</p>
+      </div>
       <p className="text-small text-ink-muted">{detalle}</p>
+      {ficha.tienda === "leyendo" && (
+        <p className="flex items-center gap-2 text-small text-ink-subtle">
+          <Spinner label="Leyendo" /> Completando desde la tienda del producto…
+        </p>
+      )}
+      {faltan.map((r) => (
+        <div key={r.id} className="mt-1 flex flex-col gap-2 rounded-control border border-line bg-raised p-3">
+          <StatusLine tone="warning">{r.titulo}</StatusLine>
+          <p className="text-small text-ink-muted">{r.detalle}</p>
+          <div className="flex flex-wrap gap-2">
+            {r.acciones.includes("branding") && (
+              <Button size="sm" variant="secondary" href="/tools/generador-branding">
+                Ir a Branding
+              </Button>
+            )}
+            {r.acciones.includes("subir-foto") && (
+              <Button size="sm" variant="ghost" onClick={() => abrirEditorFicha("edit")}>
+                Subir una foto
+              </Button>
+            )}
+          </div>
+        </div>
+      ))}
       {children}
       <Button variant="link" className="mt-1 self-start" onClick={() => abrirEditorFicha("edit")}>
         Editar ficha

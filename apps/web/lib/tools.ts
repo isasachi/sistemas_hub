@@ -105,7 +105,7 @@ export const tools: Tool[] = [
     name: "Generador de Branding",
     slug: "generador-branding",
     description:
-      "Crea la identidad de tu marca: dirección, logo, etiqueta y mockup del producto final.",
+      "Crea tu marca: dirección, logo, etiqueta y el mockup que queda como foto de tu producto.",
     longDescription:
       "Cuéntanos tu negocio y la IA define una dirección de marca (paleta + tipografía + concepto), genera opciones de logo para elegir, diseña tu etiqueta y la monta en el envase para mostrarte el producto terminado.",
     icon: "Sparkles",
@@ -180,12 +180,18 @@ export function getToolBySlug(slug: string): Tool | undefined {
   return tools.find((t) => t.slug === slug);
 }
 
-/** Menú lateral: las herramientas por etapa, en el orden del flujo. */
+/**
+ * Menú lateral y grilla del inicio: las herramientas por etapa, en el orden del
+ * flujo. ⚠️ BRANDING VA PRIMERO entre las creativas (decisión del dueño,
+ * 2026-10-14): el usuario vende con marca propia y su mockup es la foto del
+ * producto que anuncios y video necesitan. Sin este orden nadie sabe que la
+ * foto sale de ahí.
+ */
 export const NAV_STAGES: { stage: Tool["stage"]; label: string; slugs: string[] }[] = [
   { stage: "investigar", label: "Investigar", slugs: ["buscador-productos", "calculadora-costos"] },
   {
     stage: "crear",
     label: "Crear",
-    slugs: ["generador-anuncios", "generador-video-ads", "generador-branding", "generador-landing"],
+    slugs: ["generador-branding", "generador-anuncios", "generador-video-ads", "generador-landing"],
   },
 ];

@@ -45,7 +45,7 @@ components/views/<tool>  ──usePorts()──▶  lib/client/ports/<tool>.ts  
 
 | puerto | adaptador | backend |
 |---|---|---|
-| `fichas` | `http/fichas.ts` | `/api/fichas`, tabla `fichas` |
+| `fichas` | `http/fichas.ts` | `/api/fichas` (+ `/fotos`, subida firmada), tabla `fichas`; la que nace del buscador se completa desde la tienda (`ph_tiendas` + `apps/worker/scripts/completar-fichas.ts`) |
 | `buscador` | `http/buscador.ts` | `/api/buscador-productos/{search,guardados}`, tabla `ph_guardados` + `apps/worker/scripts/refresh-guardados.ts` |
 | `calculadora` | `http/calculadora.ts` | `/api/calculadora-costos/sessions` (tabla `calc_sessions` con `ficha_id`); el cálculo sigue en el navegador (`model.ts`) |
 | `credits` | `http/credits.ts` | `GET /api/credits` (`currentCreditStatus`: tope del plan + bono, usado del período) |
@@ -58,6 +58,24 @@ components/views/<tool>  ──usePorts()──▶  lib/client/ports/<tool>.ts  
   la última herramienta simulada. Sus historiales simulados están sembrados con fichas de ejemplo, así
   que con fichas reales "Esta ficha" sale vacío hasta recablearlas.
 - `http/fetch.ts` aplica las dos leyes de red del repo: timeout explícito y error leído del CUERPO.
+
+## La ficha: fotos, sugeridos y lo que pide cada herramienta (2026-10-14)
+
+- **`Ficha.fotos` lleva su origen** (`subida` · `tienda` · `branding`). La foto que representa el producto
+  del usuario es `fotoPropia` (@ph/shared): su mockup de marca o una que subió, **nunca** la de la tienda del
+  competidor, que solo es referencia para generar (`fotoReferencia`, la usa Branding para la forma del envase).
+  El backend solo acepta URLs de nuestro Storage (`esUrlDeStorage`); `fichas.subirFoto` firma la subida y el
+  navegador hace `PUT` directo al bucket.
+- **`Ficha.sugeridos`**: campos que escribió el buscador o la tienda y el usuario no tocó. El editor los marca
+  y deja confirmarlos (`update(id, { confirmar })`); la tienda solo puede reescribir esos. `Ficha.tienda` es
+  `"leyendo"` mientras el worker la lee, y `HubProvider` relee las fichas cada 4 s hasta que termina.
+- **`requisitos.ts`**: qué le falta a la ficha para cada herramienta, con su arreglo. Lo pinta `FichaCard`
+  (`tool=…`) y apaga el botón que genera si `bloquea`. Hoy: anuncios y video piden la foto propia; en video
+  es además el check `foto` del plan de render, que al cablearlo tiene que calcular el backend.
+- ⚠️ **Branding fija su mockup como foto PRINCIPAL de la ficha** (`conFotoDeMarca`): el usuario vende con marca
+  propia. Hoy lo hace la vista al ver el mockup listo; al cablear branding, que lo haga la ruta al terminar (la
+  pestaña puede cerrarse antes) y la vista queda de red. Por eso Branding va primero entre las creativas
+  (`NAV_STAGES`).
 
 ## Lo que NO existe todavía en el backend
 

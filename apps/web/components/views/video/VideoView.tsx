@@ -256,7 +256,7 @@ export function VideoView() {
       </PanelSection>
 
       <PanelSection label="Producto" id="video-producto">
-        <FichaCard detalle="Foto, descripción y público vienen de la ficha activa." />
+        <FichaCard tool="generador-video-ads" detalle="Foto, descripción y público vienen de la ficha activa." />
       </PanelSection>
 
       <Field label="Ángulo del video" htmlFor="video-angulo" hint="Reemplaza al ángulo del original y conserva su estructura.">

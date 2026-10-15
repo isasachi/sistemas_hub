@@ -1465,3 +1465,160 @@ export async function saveRevisionGuardado(
   const { error } = await q
   if (error) throw new Error(error.message)
 }
+
+// ─── TIENDAS (lo leído del destino del anuncio, para completar fichas) ────────
+// Migración `20261014000003`. Una fila por producto, compartida entre usuarios.
+// Vercel solo la PIDE (una fila, sin LLM ni browser); la lee y la redacta
+// `apps/worker/scripts/completar-fichas.ts`.
+
+export type EstadoTienda = 'pendiente' | 'procesando' | 'listo' | 'sin_datos' | 'error'
+
+export interface TiendaRow {
+  page_id: string
+  cluster_key: string
+  niche: string
+  url: string | null
+  anuncio_nombre: string | null
+  anuncio_titulo: string | null
+  anuncio_cuerpo: string | null
+  estado: EstadoTienda
+  motivo: string | null
+  nombre: string | null
+  problema: string | null
+  beneficios: string[]
+  publico: string | null
+  fotos: string[]
+  fuente: string | null
+  intentos: number
+  pedido_en: string
+  reclamado_en: string | null
+  procesado_en: string | null
+}
+
+/** Lo que la lectura de la tienda necesita del producto: su destino y su anuncio. */
+export type FilaTienda = Pick<RawClusterRow, 'url' | 'product_name' | 'titulo' | 'cuerpo'>
+
+/**
+ * Encola la lectura de la tienda de un producto. Idempotente: si ya se pidió
+ * (o ya se leyó), no hace nada — cada tienda se lee una sola vez.
+ * La clave es la del ref (también `cluster_key = ''`, una fila de anunciante):
+ * así el worker encuentra las fichas que nacieron de ese id.
+ */
+export async function pedirTienda(ref: ProductoRef, fila: FilaTienda): Promise<void> {
+  const { error } = await getDb().from('ph_tiendas').upsert(
+    {
+      page_id: ref.pageId,
+      cluster_key: ref.clusterKey,
+      niche: ref.niche,
+      url: fila.url ?? null,
+      anuncio_nombre: fila.product_name ?? null,
+      anuncio_titulo: fila.titulo ?? null,
+      anuncio_cuerpo: fila.cuerpo ?? null,
+    },
+    { onConflict: 'page_id,cluster_key', ignoreDuplicates: true },
+  )
+  if (error) throw new Error(error.message)
+}
+
+/**
+ * El producto PRINCIPAL de un anunciante en un nicho, para leer su tienda: el
+ * cluster con el mismo nombre que la fila de anunciante o, si no, el de más
+ * anuncios con destino. Hace falta cuando se sirven anunciantes
+ * (`PH_SERVE_CLUSTERS` apagado): la fila de `ph_raw_products` no guarda el
+ * destino del anuncio y el cluster sí. Un cluster `descartado` también vale
+ * (medido 2026-10-14: un anunciante servido sin ningún cluster vivo): el
+ * descarte es del serving, la tienda sigue siendo la misma.
+ */
+export async function productoPrincipal(niche: string, pageId: string, nombre: string | null): Promise<RawClusterRow | null> {
+  const { data, error } = await getDb()
+    .from('ph_raw_clusters').select('*')
+    .eq('niche', niche).eq('page_id', pageId)
+    .order('ad_count', { ascending: false })
+    .limit(30)
+  if (error) throw new Error(error.message)
+  const filas = (data ?? []) as RawClusterRow[]
+  const vivo = (f: RawClusterRow) => f.status !== 'descartado' && f.status !== 'inactivo'
+  const n = nombre?.trim().toLowerCase()
+  return (
+    (n && filas.find((f) => f.url && f.product_name?.trim().toLowerCase() === n)) ||
+    filas.find((f) => f.url && vivo(f)) ||
+    filas.find((f) => f.url) ||
+    null
+  )
+}
+
+export async function getTienda(pageId: string, clusterKey: string): Promise<TiendaRow | null> {
+  const { data, error } = await getDb()
+    .from('ph_tiendas').select('*')
+    .eq('page_id', pageId).eq('cluster_key', clusterKey)
+    .maybeSingle()
+  if (error) throw new Error(error.message)
+  return (data as TiendaRow | null) ?? null
+}
+
+
+// page_id es numérico: "|" no colisiona.
+export const claveTienda = (pageId: string, clusterKey: string) => `${pageId}|${clusterKey}`
+
+/** Estado de varias tiendas (para pintar "Completando desde la tienda…" en las fichas). */
+export async function estadosDeTiendas(
+  keys: { pageId: string; clusterKey: string }[],
+): Promise<Map<string, EstadoTienda>> {
+  if (!keys.length) return new Map()
+  const { data, error } = await getDb()
+    .from('ph_tiendas').select('page_id,cluster_key,estado')
+    .in('page_id', [...new Set(keys.map((k) => k.pageId))])
+  if (error) throw new Error(error.message)
+  return new Map(
+    ((data ?? []) as Pick<TiendaRow, 'page_id' | 'cluster_key' | 'estado'>[]).map((r) => [claveTienda(r.page_id, r.cluster_key), r.estado]),
+  )
+}
+
+
+/** Worker: reclama la próxima tienda pendiente (atómico, ver la migración). */
+export async function reclamarTienda(): Promise<TiendaRow | null> {
+  const { data, error } = await getDb().rpc('ph_tiendas_reclamar')
+  if (error) throw new Error(error.message)
+  return ((data as TiendaRow[] | null) ?? [])[0] ?? null
+}
+
+/** Worker: cierra una tienda con lo que se leyó (o con el motivo de no poder). */
+export async function guardarTienda(
+  pageId: string,
+  clusterKey: string,
+  patch: Partial<Pick<TiendaRow, 'estado' | 'motivo' | 'nombre' | 'problema' | 'beneficios' | 'publico' | 'fotos' | 'fuente' | 'url'>>,
+): Promise<void> {
+  const { error } = await getDb()
+    .from('ph_tiendas')
+    .update({ ...patch, procesado_en: new Date().toISOString() })
+    .eq('page_id', pageId).eq('cluster_key', clusterKey)
+  if (error) throw new Error(error.message)
+}
+
+/** Worker: las fichas de TODOS los usuarios que nacieron de este producto. */
+export interface FichaOrigenRow {
+  id: string
+  user_id: string
+  nombre: string
+  problema: string
+  beneficios: string[]
+  publico: string
+  fotos: unknown
+  sugeridos: string[]
+}
+
+export async function fichasDeProducto(pageId: string, clusterKey: string): Promise<FichaOrigenRow[]> {
+  const { data, error } = await getDb()
+    .from('fichas').select('id,user_id,nombre,problema,beneficios,publico,fotos,sugeridos')
+    .eq('origen_page_id', pageId).eq('origen_cluster_key', clusterKey)
+  if (error) throw new Error(error.message)
+  return (data ?? []) as FichaOrigenRow[]
+}
+
+/** Worker: aplica a una ficha lo que dejó la tienda (`completarDesdeTienda`). */
+export async function completarFicha(id: string, userId: string, patch: Record<string, unknown>): Promise<void> {
+  const { error } = await getDb()
+    .from('fichas').update({ ...patch, updated_at: new Date().toISOString() })
+    .eq('id', id).eq('user_id', userId)
+  if (error) throw new Error(error.message)
+}
