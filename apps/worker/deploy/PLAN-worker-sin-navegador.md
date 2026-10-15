@@ -128,6 +128,40 @@ casa.
 
    Al terminar: `select cron.unschedule('probe-adlib-24h')`, borrar la función desde el
    dashboard y `drop table meta_probe_lecturas`.
+
+   **Lectura a las 3 h (4.300 lecturas, 95 tandas, 95 IPs distintas):** ni un 403 sin
+   resolver, ni un 429, ni un corte por tiempo, 0 re-challenges, mediana 0,6–1,1 s. **Pero
+   el 40 % de las lecturas vino con `count > 0` y 0 anuncios** —la señal de bloqueo que ya
+   documenta la doctrina— y con una forma muy clara:
+   - **Es por IP de salida, no por volumen de la tanda.** Cada tanda sale casi toda limpia
+     (0 %) o casi toda vacía (80–98 %); dentro de una tanda la proporción es plana de la
+     lectura 1 a la 45. La misma búsqueda ("faja reductora · MX") trae 30 anuncios en una
+     tanda y 0 en la siguiente. Por hora: 3 % → 48 % → 56 % → 32 %; las 3 últimas tandas, 0 %.
+   - **El `count` de las respuestas vacías es correcto.** En 30 de 30 anunciantes es idéntico al
+     de las respuestas con anuncios; en las búsquedas, la diferencia es la deriva normal de un
+     contador vivo (380–383 contra 380–396 en 3 h). Meta retiene la LISTA, no el conteo.
+   - Desde la IP residencial, a la misma hora, las mismas URLs salen completas.
+
+   **Qué significa para A:**
+   - El **refresh de vigencia** (`refresh-active`, `refresh-guardados`, `remedir-rangos`) solo
+     necesita el `count`: **funciona desde datacenter aunque la IP esté "retenida"**. Es el 80 %
+     del volumen completo (§3) y queda resuelto.
+   - El **descubrimiento** necesita la lista: una tanda en IP retenida es trabajo perdido, pero
+     **detectable en la primera lectura** (`count > 0` con 0 anuncios) y la siguiente
+     invocación sale por otra IP. Política: si las 2 primeras lecturas de una tanda vienen
+     vacías, abortar y re-encolar; costo ≈ 2 lecturas por tanda perdida, rendimiento ≈ 60 %
+     de las tandas. Nunca se escribe un cero por una lectura vacía (ya era ley).
+   - Lo que falta saber lo dicen las 21 h restantes: si la proporción de IPs retenidas crece con
+     el volumen acumulado (sería Meta marcando el rango de AWS) o se queda en ~40 %.
+     Si crece hacia 100 %, A no sirve para descubrimiento y queda B/D para esa parte.
+   - **Qué devuelve Meta en una respuesta retenida** (recorte capturado por la v4 del probe,
+     IP `54.184.186.252`, 04:36 UTC): la conexión entera con el `count` correcto, **`"edges":[]`**,
+     un `end_cursor` válido y **`has_next_page: true`**, y los metadatos de la página intactos
+     (`"page":{"name":"Cabuco Store",…}`, `hidden_ads`, `page_is_deleted`). No es un error ni
+     una página de bloqueo: Meta retiene la primera página de anuncios para esa IP y deja todo
+     lo demás. Por eso el `count` sirve y por eso la señal es inequívoca (`count > 0` con
+     `edges` vacío). Queda por medir en la Fase 1 si la paginación GraphQL con ese cursor
+     entrega los anuncios desde la misma IP; no se asume.
 3. ✅ **Paridad** (`scripts/probe-paridad-meta.ts`, corrido desde WSL con `PH_PROXY=""`, misma IP
    para los dos brazos): **14/14 casos** (6 búsquedas, 8 anunciantes) con el mismo `count` y
    **100 % de los mismos ids**; browser 1,7 s vs HTTP 2,0 s por lectura; 0 inconclusos en
@@ -179,9 +213,68 @@ que es el endpoint que los vendedores reportan como el más estricto con datacen
 se porta su búsqueda a la página SSR (30 anuncios por lectura, sin paginar) y se mide la
 paginación aparte. No se mezcla con las fases 1–2.
 
+## 5b. Lo que cambió con la tirada de 24 h y la VPN (2026-10-15)
+
+**La retención es por reputación del rango de IP, no "datacenter vs residencial".** Tres
+mediciones con el MISMO probe (`scripts/probe-meta-sostenido.mjs` = la Edge Function):
+
+| salida | ASN | lecturas | retenidas |
+|---|---|---|---|
+| AWS `us-west-2` (Supabase Edge, 5 h, ~120 IPs) | Amazon | 5.800 | **~40 %** (por hora: 3 → 48 → 56 → 30 → 23 %; oscila, no crece) |
+| Casa, sin VPN | AS272836 (ISP, Lima) | 30 | 0 % |
+| **Proton VPN** (cuenta gratis), servidor en Houston | **AS212238 Datacamp Limited — un datacenter** | 150 | **0 %** |
+| **Proton VPN** (gratis), servidor en Roosendaal NL, **sostenido 28 min** | **AS43350 NForce — otro datacenter** | 900 | **0,3 %** (3), 0 errores, 0 reconexiones, mediana 1,9 s |
+| **VPS Hetzner Helsinki, IP propia** (`46.62.144.29`) | AS24940 Hetzner | 150 | **31 %**: limpia ~100 lecturas, después 92–100 % — límite por IP que se dispara con el ritmo |
+| **El mismo VPS por túnel WireGuard a Proton** (NL) | AS49981 WorldStream | 150 | **0 %**, mediana 4,0 s |
+
+**Cierre de la tirada de AWS (19 h, 01:24–20:32 UTC): 25.887 lecturas, 576 tandas, 530 IPs,
+11 % retenidas en total** — y por hora: `01:3 02:48 03:56 04:30 05:28 06:38` y después
+**0 % desde las 07:00 hasta el final, 14 h seguidas (~18k lecturas)**; 0 no-200, 0
+re-challenges, 0 cortes, mediana **391 ms** (10× más rápido que el túnel de Proton gratis). La
+retención fue un episodio de madrugada —coincide con las horas en que además corrían las
+tiradas a mano desde São Paulo—, no el estado permanente del rango. Conclusión honesta: **A es
+viable también para el descubrimiento**, con la política de reintento como red. No cambia la
+decisión de hoy (B′ ya está en producción y no tocó código), pero sí el orden de lo que
+sigue: la Fase 1 deja listo el cliente HTTP y con él A pasa a ser la opción más barata y
+rápida para el refresh —y candidata para todo—. La tabla `meta_probe_lecturas` y el cron se
+retiraron; la función `probe-adlib` se borra desde el dashboard.
+
+**Decisión tomada el 2026-10-15: B′ en producción** — CX23 en Helsinki (€5,99), túnel a Proton
+gratis, el worker tal cual con sus units (`deploy/RUNBOOK-vps.md`). `completar-fichas` fue el
+primer servicio en correr fuera de la laptop.
+
+El dueño ya lo había observado: el daemon de descubrimiento corrió semanas detrás de Proton
+y nunca vio respuestas retenidas. Encaja: la salida de una VPN comercial es un datacenter,
+pero por ella navegan miles de personas reales; los rangos de AWS están llenos de scrapers.
+
+**Consecuencias:**
+
+- **A sirve entera para lo que solo necesita `count` o no toca Meta**: refresh de vigencia,
+  refresh de guardados, remedir rangos, completar fichas. $0, sin laptop, IP rotativa.
+- **Para el descubrimiento hay dos caminos viables**, y la diferencia es cuánto código se
+  reescribe, no si funciona:
+  - **A con reintento**: ~60 % de las tandas rinden; las retenidas se detectan en la primera
+    lectura y se re-encolan. Pero `scan-nicho` entero (clusters por embeddings, veredicto
+    LLM, cola) hay que partirlo en tandas de ≤ 150–400 s y empaquetarlo para Deno: días de
+    trabajo y un camino nuevo que mantener.
+  - **B′ = VPS chico + Proton por WireGuard**: el worker **tal cual** (las units de `deploy/`,
+    `PH_PROXY=""`, egress por el túnel), con un guard igual a `require-egress.sh` que no
+    arranque si la salida no es la de Proton. Proton genera un `.conf` de WireGuard por
+    servidor (el endpoint es la IP del servidor: salida fija y compartida) y permite varios
+    túneles a la vez. Es un día de trabajo y 0 % de retención medido. Proton ya está pagado.
+- **Recomendación revisada: B′ para el worker completo, ya; A para el refresh cuando
+  convenga, no antes.** B′ saca TODO de la laptop en un día sin tocar la arquitectura. La
+  Fase 1 (cliente HTTP) sigue valiendo igual: quita Chromium del VPS (cabe en el más chico)
+  y multiplica por 7 el ritmo por conexión. A queda como mejora para el 80 % del volumen que
+  es solo `count`, con el código que la Fase 1 deja listo.
+- Lo que falta medir para B′: una tirada **sostenida** por la IP de Proton (900 lecturas,
+  ~30 min, en curso) y después 24 h desde el VPS con el túnel.
+
 ## 6. Lo que hay que decidir
 
-1. **¿Supabase Edge (A) o VPS (B)?** Lo decide la Fase 0.2. Si las dos aguantan, A.
+1. **¿B′ (VPS + Proton) para todo el worker ya, con A después para el refresh?** Es la
+   recomendación del §5b. La alternativa es A para todo, aceptando ~40 % de tandas
+   retenidas en el descubrimiento y el porteo de `scan-nicho` a tandas de Deno.
 2. **¿Volver a tener datos ya?** Si sí: un mini PC (D) con las units actuales es un fin de
    semana y no toca código. Si se puede esperar 1–2 semanas, ir directo a A/B.
 3. **Cadencia del refresh.** Hoy está en 2.000 anunciantes por 48 h (134 días para dar la
