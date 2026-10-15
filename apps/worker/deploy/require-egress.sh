@@ -28,11 +28,11 @@ if [ "${1:-}" = "--self-test" ]; then
   echo "self-test ok"; exit 0
 fi
 
-FORBIDDEN="${1:?falta la IP pública de la VM IBM como argumento}"
+FORBIDDEN="${1:?falta la IP prohibida (la pública del servidor) como argumento}"
 ACTUAL="$(curl -s --max-time 10 https://api.ipify.org || true)"
 
 if egress_ok "$FORBIDDEN" "$ACTUAL"; then
-  echo "egress OK: $ACTUAL (túnel activo, no es la IP de IBM $FORBIDDEN)"
+  echo "egress OK: $ACTUAL (no es la IP prohibida $FORBIDDEN)"
   exit 0
 fi
 echo "🛑 egress = '${ACTUAL:-<sin respuesta>}' — túnel Tailscale caído o curl falló; NO arranco el scraper" >&2
