@@ -144,6 +144,13 @@ demás que tocan Meta.
 | `completar-fichas.service` | la ficha desde la tienda del anunciante | no (tiendas + OpenAI) |
 | `url-research.user.service` | "pega un anuncio" | sí (navega) |
 
+⚠️ **Un solo trabajo por lotes contra Meta a la vez.** Todo sale por la misma IP y el
+rate-controller es un singleton por proceso: `scan-nicho` (por nicho), `refresh-active` y
+`refresh-guardados` toman el mismo candado (`flock %t/meta.lock`) y se turnan; un refresh
+espera a que termine el nicho en curso y el loop espera a que termine el refresh. Así tampoco
+hay dos Chromium a la vez (~1,1 GB cada uno). `url-research` queda fuera a propósito: es
+interactivo, abre una página y tiene cuota de 3 al día.
+
 `scan-nicho.service` reemplaza a los loops a mano de `~/chamba/*.sh` de WSL: lee la cola de
 la base (`scripts/nichos-por-escanear.ts`), no un `.txt`, y marca cada nicho al terminar
 para que vuelva a entrar a los 7 días. `scan-base`/`scan-clusters` (los barridos de

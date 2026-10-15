@@ -38,6 +38,7 @@ EXTRA="${EXTRA:-}"
 LOTE="${PH_LOTE:-10}"
 IDLE="${PH_LOOP_IDLE:-3600}"
 ENFRIAR="${PH_ENFRIAR:-900}"
+LOCK="${XDG_RUNTIME_DIR:-/tmp}/meta.lock"   # = %t/meta.lock en las units
 
 log() { echo "[$(date '+%F %T')] $*"; }
 
@@ -58,7 +59,9 @@ while true; do
     [ -z "$nicho" ] && continue
     egress_ok || { log "🛑 la salida es la IP prohibida — corto (systemd reintenta)"; exit 3; }
     log "──── $nicho ────"
-    timeout 1500 npx tsx scripts/scan-nicho.ts --niche "$nicho" --paises "$PAISES" --limit "$LIMIT" $EXTRA </dev/null
+    # El candado lo comparten refresh-active y refresh-guardados (ver sus units):
+    # un solo trabajo por lotes contra Meta a la vez, que todos salen por la misma IP.
+    flock "$LOCK" timeout 1500 npx tsx scripts/scan-nicho.ts --niche "$nicho" --paises "$PAISES" --limit "$LIMIT" $EXTRA </dev/null
     rc=$?
     if [ "$rc" -ne 0 ]; then
       log "⚠ rc=$rc en $nicho — enfriando ${ENFRIAR}s"

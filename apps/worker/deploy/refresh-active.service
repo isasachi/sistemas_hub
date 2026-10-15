@@ -25,5 +25,11 @@ Environment=PH_REFRESH_LIMIT=2000
 # Bajo systemd el PATH es mínimo y no trae node/npx (vía nvm): `bash -lc` no
 # alcanza (no es shell interactivo, no lee .bashrc), hay que cargar nvm a mano
 # — mismo patrón que clean-niches.service y worker-loop.sh.
-ExecStart=/usr/bin/env bash -c 'export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" >/dev/null 2>&1; exec npx tsx scripts/refresh-active.ts'
+# ⚠️ UN SOLO TRABAJO POR LOTES CONTRA META A LA VEZ. Todo sale por la misma IP y el
+# rate-controller es un singleton POR PROCESO (no ve a los demás): sin el candado,
+# scan-nicho y un refresh a conc 3 cada uno duplican el ritmo sobre esa IP, y dos
+# Chromium son ~2,2 GB de los 3,8. El flock los turna: este trabajo espera a que
+# termine el nicho en curso, y el loop espera a que termine este. url-research
+# queda fuera a propósito (interactivo, una página, cuota 3/día).
+ExecStart=/usr/bin/env flock %t/meta.lock bash -c 'export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" >/dev/null 2>&1; exec npx tsx scripts/refresh-active.ts'
 SyslogIdentifier=refresh-active

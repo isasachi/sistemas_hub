@@ -21,5 +21,11 @@ Type=oneshot
 WorkingDirectory=/home/isasachi/chamba/sistemas_hub/apps/worker
 Environment=PH_CONCURRENCY=3
 Environment=PH_GUARDADOS_LIMIT=300
-ExecStart=/usr/bin/env bash -c 'export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" >/dev/null 2>&1; exec npx tsx scripts/refresh-guardados.ts'
+# ⚠️ UN SOLO TRABAJO POR LOTES CONTRA META A LA VEZ. Todo sale por la misma IP y el
+# rate-controller es un singleton POR PROCESO (no ve a los demás): sin el candado,
+# scan-nicho y un refresh a conc 3 cada uno duplican el ritmo sobre esa IP, y dos
+# Chromium son ~2,2 GB de los 3,8. El flock los turna: este trabajo espera a que
+# termine el nicho en curso, y el loop espera a que termine este. url-research
+# queda fuera a propósito (interactivo, una página, cuota 3/día).
+ExecStart=/usr/bin/env flock %t/meta.lock bash -c 'export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" >/dev/null 2>&1; exec npx tsx scripts/refresh-guardados.ts'
 SyslogIdentifier=refresh-guardados
