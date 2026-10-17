@@ -224,13 +224,15 @@ async function main() {
         // y no puede quedar junto al país de una corrida vieja. Un 0 no se escribe
         // (mismo criterio que saveRawVerdict).
         if (m.adCount > 0) await upsertRawProducts([filaDe(cand, m.adCount, m.masViejo)])
+        // Sin LLM, un `sin_verificar` no pisa lo que el modelo ya juzgó (`juicio.ts` de @ph/shared):
+        // si no, cada re-escaneo quitaría sellos y devolvería a la vitrina lo descartado por nicho.
         await saveRawVerdict({
           niche, page_id: cand.pageId, ad_count: m.adCount, status: v.status,
           kind: v.kind, share: m.share, product_name: v.productName,
           verdict_note: v.nota, senal_nicho: m.senal, product_path: m.dominante,
           ad_start_date: m.masViejo,
-        })
-        await upsertRawClusters(clusters)
+        }, { conservarJuicio: sinLlm })
+        await upsertRawClusters(clusters, { conservarJuicio: sinLlm })
       }
       return { cand, m, estado: v.status, motivo: v.nota, clusters }
     })

@@ -20,6 +20,9 @@
 #                      escala soft-block a hard-block, así que se espera
 #   PH_MAX_FALLOS=2    un nicho que falla esto en un barrido se salta hasta el próximo
 #   PH_SIN_SALDO=3600  segundos de espera cuando OpenAI no tiene saldo (pre-flight)
+#   PH_SIN_LLM=1       barrido SIN veredicto de nicho (scan-nicho --sin-llm): mide y marca
+#                      sin_verificar, sin pisar lo que el modelo ya juzgó. Sin LLM no hay
+#                      pre-flight de saldo (decisión del dueño, 2026-10-16).
 #   PH_EGRESS_PROHIBIDA=<ip>  si está puesta, antes de cada nicho se comprueba que
 #                      la salida NO sea esa IP (la pública del VPS cuando se sale
 #                      por un túnel). Si lo es, termina con 3: nunca se le pega a
@@ -40,6 +43,8 @@ export PH_CONCURRENCY="${PH_CONCURRENCY:-3}"
 PAISES="${PAISES:-MX,CO,AR}"
 LIMIT="${LIMIT:-40}"
 EXTRA="${EXTRA:-}"
+SIN_LLM="${PH_SIN_LLM:-0}"
+[ "$SIN_LLM" = 1 ] && EXTRA="$EXTRA --sin-llm"
 LOTE="${PH_LOTE:-10}"
 ENFRIAR="${PH_ENFRIAR:-900}"
 MAX_FALLOS="${PH_MAX_FALLOS:-2}"
@@ -57,9 +62,9 @@ fin=$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/worker-ciclo/fin" 2>/dev/null |
 if [ "$ini" -le "$fin" ]; then
   bash scripts/ciclo.sh marcar-inicio
   ini=$(bash scripts/ciclo.sh inicio)
-  log "════ BARRIDO NUEVO · conc $PH_CONCURRENCY · países $PAISES · lote $LOTE ════"
+  log "════ BARRIDO NUEVO · conc $PH_CONCURRENCY · países $PAISES · lote $LOTE$([ "$SIN_LLM" = 1 ] && echo ' · SIN LLM') ════"
 else
-  log "════ retomo el barrido en curso (empezó hace $(( ($(date +%s) - ini) / 3600 )) h) ════"
+  log "════ retomo el barrido en curso (empezó hace $(( ($(date +%s) - ini) / 3600 )) h)$([ "$SIN_LLM" = 1 ] && echo ' · SIN LLM') ════"
 fi
 
 egress_ok() {
@@ -70,6 +75,7 @@ egress_ok() {
 # Pre-flight de OpenAI: con el saldo en cero, scan-nicho quemaría sus navegaciones
 # en Meta para fallar recién en el veredicto. Se espera sin tocar Meta.
 saldo_ok() {
+  [ "$SIN_LLM" = 1 ] && return 0
   while true; do
     npx tsx scripts/openai-salud.ts
     case $? in

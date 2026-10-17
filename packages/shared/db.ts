@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { ProductRow, NicheRow, PePoolRow, WatchlistRow, StoredAnalysis, UrlResearchRow, UrlResearchResult, RawProductRow, RawClusterRow } from './types'
 import { bucketRange, type RawBucket } from './raw-buckets'
+import { conservaJuicio, type EstadoPrevio } from './juicio'
 import { type Pais } from './filtros'
 import { prescore } from './prescore'
 import { sanitizeJsonDeep, cleanJsonText } from './json-clean'
@@ -640,9 +641,12 @@ export async function upsertRawProducts(
  * fila por nicho) y es correcto, porque el veredicto de pertenencia ES por
  * nicho — pero la tabla crece por ese factor.
  */
-export async function upsertRawClusters(rows: RawClusterRow[]): Promise<void> {
+export async function upsertRawClusters(rows: RawClusterRow[], opts: { conservarJuicio?: boolean } = {}): Promise<void> {
   if (!rows.length) return
   const now = new Date().toISOString()
+  // Sin LLM, un `sin_verificar` no pisa el juicio que ya tiene el producto (`juicio.ts`): se
+  // actualizan las mediciones y el veredicto anterior queda tal cual.
+  if (opts.conservarJuicio) rows = await conJuicioPrevio(rows)
   // Un producto que lleva a Google Play o a una granja de dramas no entra a la
   // base (2026-09-30). Acá y no solo en el descubrimiento: cubre `scan-base` y
   // al anunciante cuyo primer anuncio parecía normal.
@@ -792,14 +796,48 @@ export async function countRawPending(): Promise<number> {
   return count ?? 0
 }
 
-export async function saveRawVerdict(v: RawVerdictInput): Promise<void> {
+/** Los clusters con el veredicto previo copiado donde un `sin_verificar` nuevo lo pisaría. */
+async function conJuicioPrevio(rows: RawClusterRow[]): Promise<RawClusterRow[]> {
+  const clave = (r: { niche: string; page_id: string; cluster_key: string }) => `${r.niche}|${r.page_id}|${r.cluster_key}`
+  const previos = new Map<string, Pick<RawClusterRow, 'status' | 'kind' | 'product_name' | 'descripcion' | 'verdict_note'>>()
+  const pares = [...new Map(rows.map((r) => [`${r.niche}|${r.page_id}`, r])).values()]
+  for (const p of pares) {
+    const { data, error } = await getDb()
+      .from('ph_raw_clusters')
+      .select('niche,page_id,cluster_key,status,kind,product_name,descripcion,verdict_note')
+      .eq('niche', p.niche).eq('page_id', p.page_id)
+    if (error) throw new Error(error.message)
+    for (const r of (data ?? []) as RawClusterRow[]) previos.set(clave(r), r)
+  }
+  return rows.map((r) => {
+    const prev = previos.get(clave(r))
+    if (!prev || !conservaJuicio(r.status ?? '', { status: prev.status ?? null, verdict_note: prev.verdict_note ?? null })) return r
+    return { ...r, status: prev.status, kind: prev.kind ?? null, product_name: prev.product_name ?? null, descripcion: prev.descripcion ?? null, verdict_note: prev.verdict_note ?? null }
+  })
+}
+
+/**
+ * `conservarJuicio` (modo sin LLM): si lo nuevo es `sin_verificar` y la fila ya tenía un juicio
+ * (`juicio.ts`), se escriben las mediciones y NO el veredicto.
+ */
+export async function saveRawVerdict(v: RawVerdictInput, opts: { conservarJuicio?: boolean } = {}): Promise<void> {
+  let conserva = false
+  if (opts.conservarJuicio && v.status === 'sin_verificar') {
+    const { data, error } = await getDb()
+      .from('ph_raw_products').select('status,verdict_note').eq('niche', v.niche).eq('page_id', v.page_id).maybeSingle()
+    if (error) throw new Error(error.message)
+    conserva = conservaJuicio(v.status, data as EstadoPrevio | null)
+  }
   const { error } = await getDb()
     .from('ph_raw_products')
     .update({
       ...(typeof v.ad_count === 'number' && v.ad_count > 0 ? { ad_count: v.ad_count } : {}),
-      status: v.status, kind: v.kind, share: v.share,
-      product_name: v.product_name ? cleanJsonText(v.product_name) : null,
-      verdict_note: v.verdict_note ? cleanJsonText(v.verdict_note).slice(0, 400) : null,
+      share: v.share,
+      ...(conserva ? {} : {
+        status: v.status, kind: v.kind,
+        product_name: v.product_name ? cleanJsonText(v.product_name) : null,
+        verdict_note: v.verdict_note ? cleanJsonText(v.verdict_note).slice(0, 400) : null,
+      }),
       // Se omiten si vienen undefined para no pisar con null lo que ya haya
       // escrito el otro verificador sobre la misma fila.
       ...(v.senal_nicho !== undefined ? { senal_nicho: v.senal_nicho } : {}),

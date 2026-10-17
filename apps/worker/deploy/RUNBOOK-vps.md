@@ -108,6 +108,28 @@ seguir usando la VPN en la laptop hace falta Proton Plus (10 dispositivos) u otr
 ⚠️ El `.conf` fija UN servidor (endpoint = su IP). Medido: dos servidores gratis distintos
 (Houston, Roosendaal) dieron 0 %. Si uno se degrada, se genera otro `.conf`.
 
+⚠️ **`systemd-networkd` BORRA las reglas del túnel al reiniciarse** (pasó el 2026-10-16 06:15 UTC,
+tras una actualización automática): por defecto elimina las reglas y rutas que no creó él, el túnel
+seguía con handshake pero la salida volvió a ser la IP del VPS. El guard del paso 4 lo frenó. Lo que
+quedó puesto, y hay que repetir en un VPS nuevo:
+
+```bash
+# networkd no toca reglas ni rutas ajenas
+sudo tee /etc/systemd/networkd.conf.d/10-no-tocar-wireguard.conf >/dev/null <<'EOF'
+[Network]
+ManageForeignRoutingPolicyRules=no
+ManageForeignRoutes=no
+EOF
+# y si se reinicia igual, el túnel se reinicia detrás
+sudo mkdir -p /etc/systemd/system/wg-quick@proton.service.d
+printf '[Unit]\nAfter=systemd-networkd.service\nPartOf=systemd-networkd.service\n' | sudo tee /etc/systemd/system/wg-quick@proton.service.d/10-con-networkd.conf
+sudo systemctl daemon-reload
+```
+
+Y en el `.conf`, los hooks de la regla de SSH llevan `|| true`: si la regla ya no existe, el
+`PreDown` fallaba, `wg-quick down` abortaba con la interfaz colgada y el `up` siguiente moría con
+*"`proton' already exists"*. Salida de ese estado: `sudo ip link del proton && sudo systemctl start wg-quick@proton`.
+
 ## 4. El guard de egress
 
 `deploy/require-egress.sh <IP_PUBLICA_DEL_VPS>` falla si la salida medida es esa IP o si
