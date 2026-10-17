@@ -16,10 +16,18 @@ describe('qué le falta a la ficha', () => {
     expect(motivoPorFicha('generador-anuncios', ficha([]))).toBe('Falta la foto de tu producto')
   })
 
-  it('las fotos de la tienda del competidor no alcanzan, y se dice por qué', () => {
-    const r = requisitosDe('generador-anuncios', ficha([{ url: 't', origen: 'tienda' }]))
+  it('video no se arregla con la foto de la tienda del competidor, y dice por qué', () => {
+    const r = requisitosDe('generador-video-ads', ficha([{ url: 't', origen: 'tienda' }]))
     expect(r).toHaveLength(1)
     expect(r[0].detalle).toMatch(/del competidor/)
+  })
+
+  it('anuncios SÍ usa la foto de la tienda: avisa sin bloquear', () => {
+    const r = requisitosDe('generador-anuncios', ficha([{ url: 't', origen: 'tienda' }]))
+    expect(r).toHaveLength(1)
+    expect(r[0]).toMatchObject({ bloquea: false })
+    expect(r[0].detalle).toMatch(/anunciante/)
+    expect(motivoPorFicha('generador-anuncios', ficha([{ url: 't', origen: 'tienda' }]))).toBeNull()
   })
 
   it('con el mockup de marca o una foto subida, no falta nada', () => {

@@ -95,11 +95,11 @@ export function FotosFicha({ fotos, onChange }: { fotos: FotoFicha[]; onChange: 
         >
           {subiendo > 0 ? `Subiendo ${subiendo}…` : "Subir fotos"}
         </Button>
-        <p className="text-small text-ink-subtle">JPG, PNG o WebP. La primera tuya es la que usan anuncios y video.</p>
+        <p className="text-small text-ink-subtle">JPG, PNG o WebP. La primera tuya es la que usan anuncios y video; sin una tuya, anuncios usa la de la tienda.</p>
       </div>
       {fotos.some((f) => f.origen === "tienda") && (
         <p className="text-small text-ink-subtle">
-          Las marcadas como referencia son de la tienda del competidor: Branding las usa para dibujar la forma de tu producto y no se publican.
+          Las marcadas como referencia son de la tienda del competidor: Branding las usa para dibujar la forma de tu producto, y anuncios solo si no subiste una tuya.
         </p>
       )}
       {error && <p className="text-small text-danger">{error}</p>}

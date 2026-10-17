@@ -107,6 +107,18 @@ export function fotoPropia(fotos: FotoFicha[]): FotoFicha | null {
 }
 
 /**
+ * La foto del producto que entra al ANUNCIO: el mockup de marca, una que subió el usuario o, si
+ * no hay ninguna de las dos, la de la tienda (decisión del dueño, 2026-10-16: el generador de
+ * anuncios acepta las tres).
+ *
+ * ⚠️ La de la tienda es la foto del ANUNCIANTE, con su etiqueta: el anuncio sale con ese envase.
+ * Por eso va última y la UI lo avisa (`requisitosDe`), sin bloquear.
+ */
+export function fotoDelProducto(fotos: FotoFicha[]): FotoFicha | null {
+  return fotoPropia(fotos) ?? fotos.find((f) => f.origen === 'tienda') ?? null
+}
+
+/**
  * La foto que se usa de REFERENCIA de forma para generar (branding): la que subió
  * el usuario, o si no, la de la tienda.
  */

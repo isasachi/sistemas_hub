@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { History } from "lucide-react";
-import { fotoPropia } from "@ph/shared";
+import { fotoDelProducto, fotoPropia } from "@ph/shared";
 import { Button, Card, SectionLabel, Spinner, StatusLine } from "@/components/ds";
 import { useHub } from "@/lib/client/HubProvider";
 import { requisitosDe } from "@/lib/client/requisitos";
@@ -139,7 +139,8 @@ export function FichaCard({ detalle, children, tool }: { detalle: string; childr
       </Card>
     );
   }
-  const foto = fotoPropia(ficha.fotos);
+  // Anuncios genera también con la foto de la tienda; el resto muestra solo la del usuario.
+  const foto = tool === "generador-anuncios" ? fotoDelProducto(ficha.fotos) : fotoPropia(ficha.fotos);
   const faltan = tool ? requisitosDe(tool, ficha) : [];
   return (
     <Card pad="sm" className="flex flex-col gap-1.5">
