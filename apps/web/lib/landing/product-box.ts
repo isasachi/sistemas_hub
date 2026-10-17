@@ -13,11 +13,12 @@ export type ProductBox = { x: number; y: number; w: number; h: number }
 // Formato NATIVO de detección de Gemini: box_2d = [ymin, xmin, ymax, xmax] normalizado a
 // 0-1000. Pedirlo en este formato (en el que el modelo está entrenado) da bboxes precisos;
 // una convención custom {x,y,w,h}[0,1] pelea con el training y sale corrida/ancha.
-const BoxSchema = z.object({
+export const BoxSchema = z.object({
   box_2d: z.array(z.number()).length(4), // [ymin, xmin, ymax, xmax] en 0-1000
 })
 
-const SYSTEM = [
+/** Lo comparte anuncios (`lib/anuncios/recorte.ts`), que recorta la foto de la tienda con la MISMA regla. */
+export const SISTEMA_CAJA = [
   'You are an object-detection annotator. You will be shown ONE image of a physical product',
   '(a bottle, jar, tube, box, sachet or package). It may be a clean packshot on a plain/white',
   'background, a product photo in context, or a marketing piece with text, people and scenery around it.',
@@ -44,7 +45,15 @@ export async function extractProductBox(base64: string, mimeType: string): Promi
     // entrenado— y el modelo de respaldo devuelve cajas cortadas. Un recorte mal hecho es PEOR
     // que no recortar: el caller ya sabe caerse al render completo cuando esto devuelve null,
     // así que fallar es una salida mejor que entregar el producto amputado.
-    const { box_2d } = await geminiCallStructured('product_box', BoxSchema, parts, 2, SYSTEM)
+    const { box_2d } = await geminiCallStructured('product_box', BoxSchema, parts, 2, SISTEMA_CAJA)
+    return cajaDe(box_2d)
+  } catch {
+    return null
+  }
+}
+
+/** La caja en fracciones, o null si es inválida o degenerada (ver los umbrales abajo). */
+export function cajaDe(box_2d: number[]): ProductBox | null {
     const [ymin, xmin, ymax, xmax] = box_2d.map((n) => n / 1000)
     const box: ProductBox = { x: xmin, y: ymin, w: xmax - xmin, h: ymax - ymin }
     const inRange = [box.x, box.y, box.w, box.h].every((n) => n >= 0 && n <= 1)
@@ -57,9 +66,6 @@ export async function extractProductBox(base64: string, mimeType: string): Promi
     // el estirado reportado); afinable si reaparece.
     if (!inRange || box.w < 0.2 || box.h < 0.08 || ar < 0.33 || box.x + box.w > 1.001 || box.y + box.h > 1.001) return null
     return box
-  } catch {
-    return null
-  }
 }
 
 // Recorta el producto del buffer del render, con ~6% de padding, clamp a los bordes.

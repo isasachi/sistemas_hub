@@ -29,6 +29,7 @@ import {
   instruccionLibre, instruccionPlantilla, loteSchema, ofertaDe, PRODUCT_RULE_LIBRE, promptRedactor, REDACTOR_SYSTEM, verificarCasillas,
   type Casillas, type Contexto, type Formato,
 } from '../plantillas'
+import { recortarProducto } from '../recorte'
 import { researchMarket } from '../research'
 import { ProductScanOut } from '../schemas'
 
@@ -81,15 +82,21 @@ export async function prepararInsumos(loteId: string): Promise<void> {
   const foto = fotoDelProducto(ficha.fotos)
   if (!foto) throw new FatalError('La ficha no tiene foto del producto.')
   const img = await fetchAsBase64(foto.url, MAX_FOTO)
-  const bytes = Buffer.from(img.data, 'base64')
+  const original = Buffer.from(img.data, 'base64')
+  // La foto de la tienda es una infografía del anunciante: se recorta el producto para que el
+  // modelo de imagen no vea (ni copie) sus sellos y titulares. Ver `recorte.ts`.
+  const recorte = foto.origen === 'tienda' ? await recortarProducto(original, img.mimeType) : null
+  const bytes = recorte ?? original
+  const mime = recorte ? 'image/png' : img.mimeType
+  if (foto.origen === 'tienda') console.log(`[anuncios] lote ${loteId}: foto de la tienda ${recorte ? 'recortada' : 'SIN recorte (se usa completa)'}`)
   const [productoUrl, scan, research] = await Promise.all([
-    uploadToStorage(loteId, bytes, img.mimeType, 'producto'),
+    uploadToStorage(loteId, bytes, mime, 'producto'),
     // Solo lo que el anuncio necesita del envase: qué es, qué dice la etiqueta y su paleta. Si falla,
     // el anuncio sale con la paleta de la plantilla (el fail-safe es preservar).
     structured({
       name: 'product_scan', schema: ProductScanOut, system: REDACTOR_SYSTEM,
       content: [
-        { type: 'file', data: bytes, mediaType: img.mimeType },
+        { type: 'file', data: bytes, mediaType: mime },
         { type: 'text', text: [
           'La imagen es el PRODUCTO que se va a anunciar.',
           'productDescription: qué es y cómo se ve (forma, envase, colores, acabado), en inglés, una o dos frases.',

@@ -17,6 +17,7 @@ import { createSignedUpload, fetchAsBase64 } from '@/lib/storage'
 import { CopyVersionsSchema, ReferenceAnalysisSchema, type SessionResponse } from '@/lib/types'
 import { exigirCreditos, type Ctx } from './cobro'
 import { analyzeProduct, analyzeReference, AnunciosError, confirmCopy, generateCopy } from './core'
+import { recortarProducto } from './recorte'
 import { aAnuncio, aFila, creditosPorLote, getLoteRow, insertLote, insertPiezas, piezasDe, updatePieza, type LoteFila, type LoteRow, type PiezaRow } from './lotes-db'
 
 const MAX_IMG = 10 * 1024 * 1024
@@ -71,8 +72,11 @@ async function prepararCopy(ctx: Ctx, lote: LoteRow, ficha: Ficha, precision: st
   if (!s.product_scan) {
     const foto = fotoDelProducto(ficha.fotos)
     if (!foto) throw new AnunciosError('Falta la foto de tu producto: genérala en Branding o súbela en la ficha.', 409)
+    // La foto de la tienda se recorta al producto (sin los sellos del anunciante): ver `recorte.ts`.
+    const producto = await img(foto.url)
+    const recorte = foto.origen === 'tienda' ? await recortarProducto(producto.bytes, producto.mimeType) : null
     await analyzeProduct(s, {
-      product: await img(foto.url),
+      product: recorte ? { bytes: recorte, mimeType: 'image/png' } : producto,
       logo: null,
       productName: ficha.nombre,
       whatItIs: null,
