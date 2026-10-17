@@ -96,7 +96,7 @@ export const CASILLAS = {
     bajada: s('Una línea: "De [cómo está antes] a [cómo queda después]." Con las palabras del público, máximo 10 palabras.'),
     ilustracionAntes: s('Qué se dibuja en el panel ANTES: una persona del público objetivo con el problema visible en la zona. Una frase concreta (edad aparente, zona, cómo se ve el problema).'),
     ilustracionDespues: s('Qué se dibuja en el panel DESPUÉS: la MISMA persona, misma pose y encuadre, con el resultado. Una frase.'),
-    cta: s('El botón: 2 a 4 palabras con verbo ("Obtén la oferta", "Pídelo hoy"). En tráfico frío, uno de conocer ("Conócelo").'),
+    cta: s('El botón: 2 a 4 palabras que empiezan con un verbo. Solo menciona oferta, descuento o promoción si el pedido trae una oferta; si no, habla del producto. En tráfico frío, invita a conocerlo.'),
   }),
   pizarra: z.object({
     titulo: s('Titular de pizarra: "¡BASTA DE …!" o "¡ADIÓS, …!" con el problema en 1 a 3 palabras.'),
@@ -127,7 +127,7 @@ export const CASILLAS = {
     titulo: s('Titular: 3 a 7 palabras que dicen el gancho del ángulo.'),
     bajada: s('Una línea que lo completa, máximo 12 palabras.'),
     escena: s('Qué se muestra: la escena o ilustración principal, con el producto, que cuenta el ángulo. Una o dos frases concretas.'),
-    cta: s('El botón: 2 a 4 palabras con verbo. En tráfico frío, uno de conocer.'),
+    cta: s('El botón: 2 a 4 palabras que empiezan con un verbo. Solo menciona oferta, descuento o promoción si el pedido trae una oferta; si no, habla del producto. En tráfico frío, invita a conocerlo.'),
   }),
 } as const satisfies Record<Formato, z.ZodTypeAny>
 
@@ -162,7 +162,11 @@ export function verificarCasillas(f: Formato, anuncios: Record<string, unknown>[
     const v = a[k]
     if (!Array.isArray(v) || v.length !== esperado) errores.push(`Anuncio ${i + 1}: "${k}" lleva EXACTAMENTE ${esperado} elementos.`)
   }
+  // Un botón que promete una oferta que el lote no tiene (medido 2026-10-17: "Obtén la oferta" sin oferta).
+  const sinOferta = ctx.frio || !ctx.oferta.texto
   anuncios.forEach((a, i) => {
+    if (sinOferta && typeof a.cta === 'string' && /oferta|descuento|promo|gratis|%|rebaja|2x1|3x2/i.test(a.cta))
+      errores.push(`Anuncio ${i + 1}: "cta" menciona una oferta y este anuncio NO tiene oferta. Escribe un botón sobre el producto.`)
     if (f === 'pizarra') {
       cuenta(a, 'sintomas', 3, i); cuenta(a, 'beneficios', 3, i); cuenta(a, 'sintomasFrase', 4, i); cuenta(a, 'beneficiosFrase', 4, i); cuenta(a, 'activos', 3, i)
       const marca = typeof a.marca === 'string' ? norm(a.marca) : ''
@@ -356,6 +360,10 @@ export function instruccionPlantilla(id: PlantillaId, c: Casillas, ctx: Contexto
   const { lineas, dibujar, omitir } = copyDePieza(id, c, ctx)
   return [
     'Create a finished static social-media ad, 4:5 portrait.',
+    // ⚠️ TITULAR, no un bullet más: entre quince bullets una orden es una sugerencia (ley del repo).
+    // Medido 2026-10-17: sin esto el anuncio rellenó el hueco de la oferta con los sellos de la
+    // infografía de la tienda.
+    'THE ONLY TEXT IN THE AD IS THE APPROVED COPY LISTED BELOW. Never add any other text, badge, seal, award, ranking, rating, guarantee or claim — not from the inputs, not invented. If a template area has no copy, leave it as clean background.',
     `IMAGE 1 is a TEMPLATE wireframe made by our design team. Reproduce its layout exactly: ${def.composicion}`,
     'How to read the template: words in [square brackets] are copy slots — replace each with the approved copy below and never render a bracket. ' +
       'Dashed outlines, grey line-art faces and grey labels ("Ilustración · …", "Etapa …", "[PRODUCTO]", "de la ficha", "+ regalo", "Foto de fondo · …", "Mano sosteniendo…") only mark WHERE something goes: ' +
@@ -374,6 +382,7 @@ export function instruccionPlantilla(id: PlantillaId, c: Casillas, ctx: Contexto
 
 /** El producto, cuando NO hay plantilla: es la imagen 1. */
 export const PRODUCT_RULE_LIBRE =
+  'PRODUCT IMAGE = THE OBJECT ONLY: Image 1 may be a store marketing graphic. Take ONLY the physical product from it and NEVER reproduce its headlines, badges, seals, awards, ratings, guarantees, icons or background. ' +
   'PRODUCT FIDELITY (mandatory): Image 1 is the REAL product. Render it EXACTLY as it appears — identical shape, proportions, colors, finish and label (every text and graphic on the label reproduced faithfully). Never invent, redraw, restyle or substitute the product.'
 
 /** La instrucción de una pieza en formato libre (sin referencia): el diseño sale de cero. */
@@ -381,6 +390,10 @@ export function instruccionLibre(c: Casillas<'libre'>, ctx: Contexto): string {
   const colores = ctx.scan?.brandColors?.filter(Boolean) ?? []
   return [
     'Create a finished static social-media ad, 4:5 portrait, in the style of a high-performing direct-response ad: one clear idea, bold hierarchy, generous margins.',
+    // ⚠️ TITULAR, no un bullet más: entre quince bullets una orden es una sugerencia (ley del repo).
+    // Medido 2026-10-17: sin esto el anuncio rellenó el hueco de la oferta con los sellos de la
+    // infografía de la tienda.
+    'THE ONLY TEXT IN THE AD IS THE APPROVED COPY LISTED BELOW. Never add any other text, badge, seal, award, ranking, rating, guarantee or claim — not from the inputs, not invented. If a template area has no copy, leave it as clean background.',
     'LAYOUT: a bold headline at the top, a one-line subhead under it, one strong main visual in the middle that features the product, and a rounded CTA button at the bottom.',
     `MAIN VISUAL: ${c.escena}`,
     `PEOPLE: anyone shown belongs to this target audience: ${ctx.ficha.publico || 'adults of the product\'s market'}.`,

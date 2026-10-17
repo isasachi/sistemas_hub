@@ -80,6 +80,13 @@ describe('verificarCasillas: el modelo redacta, el código verifica', () => {
     expect(verificarCasillas('antes-despues', [ad('Uno'), ad('Dos')], 2, ctx())).toBeNull()
   })
 
+  it('sin oferta, el botón no puede prometer una (medido 2026-10-17)', () => {
+    const sin = ctx({ oferta: ofertaDe({ descuento: '', regalos: '' }) })
+    expect(verificarCasillas('antes-despues', [{ ...ad('Uno'), cta: 'Obtén la oferta' }], 1, sin)).toMatch(/NO tiene oferta/)
+    expect(verificarCasillas('antes-despues', [{ ...ad('Uno'), cta: 'Pídela hoy' }], 1, sin)).toBeNull()
+    expect(verificarCasillas('antes-despues', [{ ...ad('Uno'), cta: 'Obtén la oferta' }], 1, ctx())).toBeNull()
+  })
+
   it('un corchete que sobrevive es un error (se imprimiría en el anuncio)', () => {
     expect(verificarCasillas('antes-despues', [ad('El cambio en [zona]')], 1, ctx())).toMatch(/corchetes/)
   })
@@ -126,6 +133,13 @@ describe('la instrucción de imagen se arma en código', () => {
     expect(t).toContain('BEFORE panel: Mujer de 30 encorvada')
     expect(t).toContain('Oficinistas de 25 a 45')
     expect(t).toMatch(/never render a bracket/)
+  })
+
+  it('la orden de no agregar texto va de TITULAR, antes de cualquier detalle (sellos de la tienda, 2026-10-17)', () => {
+    const t = instruccionPlantilla('antes-despues', ad, ctx())
+    const lineas = t.split('\n')
+    expect(lineas[1]).toMatch(/^THE ONLY TEXT IN THE AD IS THE APPROVED COPY/)
+    expect(instruccionLibre({ titulo: 'T', bajada: 'B', escena: 'x', cta: 'C' }, ctx()).split('\n')[1]).toMatch(/^THE ONLY TEXT/)
   })
 
   it('sin oferta, o en tráfico frío, la franja no se pide', () => {

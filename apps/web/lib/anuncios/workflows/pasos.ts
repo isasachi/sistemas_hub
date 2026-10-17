@@ -18,7 +18,7 @@ import { getSession } from '@/lib/db'
 import { checkGenQuota, recordGenQuota } from '@/lib/gen-quota'
 import { refinePrompt } from '@/lib/gemini'
 import { NANO_BANANA_2 } from '@/lib/modelos'
-import { PRODUCT_RULE } from '@/lib/reglas-imagen'
+import { PRODUCT_RULE, SOLO_EL_PRODUCTO } from '@/lib/reglas-imagen'
 import { fetchAsBase64, uploadToStorage } from '@/lib/storage'
 import { AnunciosError, generateAd, refineAd } from '../core'
 import { plantillaDelCatalogo, urlPlantilla, type PlantillaId } from '../catalogo'
@@ -177,7 +177,7 @@ export async function generarPieza(piezaId: string, owner: CreditOwner | null): 
       ? { imagenes: [producto], texto: `${instruccionLibre(pieza.casillas as Casillas<'libre'>, ctx)}\n\n${PRODUCT_RULE_LIBRE}` }
       : {
           imagenes: [aEntrada(await fetchAsBase64(urlPlantilla(archivoDe(f, ctx)))), producto],
-          texto: `${instruccionPlantilla(f, pieza.casillas, ctx)}\n\n${PRODUCT_RULE}`,
+          texto: `${instruccionPlantilla(f, pieza.casillas, ctx)}\n\n${SOLO_EL_PRODUCTO}\n${PRODUCT_RULE}`,
         }
     // Respaldo nano-banana-2: como el resto de anuncios, se replica el LAYOUT de una pieza que ya
     // existe (la plantilla), no una pieza de identidad de marca.

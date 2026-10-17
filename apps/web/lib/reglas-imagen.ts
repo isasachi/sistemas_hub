@@ -11,6 +11,19 @@ export const SPANISH_RULE =
   'MANDATORY LANGUAGE RULE: every visible word rendered in the output image MUST be in neutral Latin-American Spanish (español neutro). If any reference image, template or input contains text in English or another language, TRANSLATE it into neutral Spanish — never copy, keep or render foreign-language words. This overrides any text seen in the inputs.'
 
 /**
+ * La imagen del producto puede ser una INFOGRAFÍA de tienda, no una foto limpia: de ella se toma solo
+ * el objeto. Va ANTES de la `PRODUCT_RULE`, que pide reproducir "cada texto y gráfico" de la etiqueta
+ * y, sin esta regla, el modelo lo leyó como toda la imagen.
+ *
+ * ⚠️ Medido el 2026-10-17 (primer anuncio real por lotes, almohada cervical con la foto de la tienda):
+ * la foto traía "La almohada #1 · más vendida de 2025" y cuatro sellos (premios 2025, avalada por
+ * quiroprácticos, 100 noches de garantía…) y el anuncio los copió tal cual — promesas del anunciante
+ * impresas en el anuncio del usuario.
+ */
+export const SOLO_EL_PRODUCTO =
+  'PRODUCT IMAGE = THE OBJECT ONLY: Image 2 may be a store marketing graphic, not a clean photo. Take ONLY the physical product from it (its shape, materials, colors and whatever is printed ON the product itself). IGNORE and NEVER reproduce anything else in Image 2: headlines, banners, badges, seals, awards, rankings, ratings, guarantees, icons, backgrounds or any text that is not physically printed on the product.'
+
+/**
  * Fidelidad de producto en el ad final (anuncios): el producto real (Image 2) pasa tal cual al ad,
  * reemplazando al producto que tuviera la referencia (Image 1); si la referencia no muestra producto
  * físico, se inserta de forma natural. Anclado en el choke point para garantizarlo aunque el

@@ -14,7 +14,7 @@ import type { CreditOwner } from '@/lib/credits'
 import { updateSession } from '@/lib/db'
 import { refinePrompt, STEP5_PROMPT, SYSTEM_PROMPT } from '@/lib/gemini'
 import { NANO_BANANA_2 } from '@/lib/modelos'
-import { PRODUCT_RULE } from '@/lib/reglas-imagen'
+import { PRODUCT_RULE, SOLO_EL_PRODUCTO } from '@/lib/reglas-imagen'
 import { checkGenQuota, recordGenQuota } from '@/lib/gen-quota'
 import { fetchAsBase64, uploadToStorage } from '@/lib/storage'
 import {
@@ -458,7 +458,7 @@ export async function generateAd(
   // no una pieza de identidad de marca (decisión del dueño del repo, 2026-09-17).
   const out = await imagen({
     name: 'anuncio', imagenes: [aImagen(ref), aImagen(product), ...(logo ? [aImagen(logo)] : [])],
-    texto: `${editInstruction}\n\n${PRODUCT_RULE}`, aspectRatio: ratioDe(aspectRatio, refAnalysis.format.ratio), respaldo: NANO_BANANA_2,
+    texto: `${editInstruction}\n\n${SOLO_EL_PRODUCTO}\n${PRODUCT_RULE}`, aspectRatio: ratioDe(aspectRatio, refAnalysis.format.ratio), respaldo: NANO_BANANA_2,
   })
   console.log(`[anuncios] ${s.id}: imagen por ${out.model}`)
 
