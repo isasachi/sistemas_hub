@@ -1,14 +1,19 @@
 // El par de TEXTO del hub por el AI SDK: `gemini-3.6-flash` primario, `gpt-5.4-nano` respaldo, con
 // las MISMAS keys (`GOOGLE_API_KEY`, `OPENAI_API_KEY`) y sin Gateway: no se mete otro intermediario.
-// La IMAGEN no pasa por acá: sigue en `generateImage` (respaldo por pieza, que el AI SDK no tiene).
+//
+// Y la IMAGEN de las tools que ya migraron (anuncios, 2026-10-16): `imagen()`, con el MISMO par que
+// `generateImage` de `lib/gemini.ts` —sunburst primario, el respaldo de Google declarado por pieza—.
+// Las tools que no migraron siguen en `generateImage` (SDK directos).
 //
 // Lo usan anuncios y landing v2. `lib/landing-v2/models.ts` re-exporta esto y agrega solo su
 // `DIRECTOR` (gpt-5.5), la única excepción al par.
 import { createGoogle } from '@ai-sdk/google'
 import { createOpenAI } from '@ai-sdk/openai'
-import { generateText, Output, type LanguageModel, type ModelMessage } from 'ai'
+import { generateImage, generateText, Output, type LanguageModel, type ModelMessage } from 'ai'
 import type { z } from 'zod'
-import { GEMINI_TEXTO } from '@/lib/modelos'
+import { sizeFor } from '@/lib/llm-openai'
+import { GEMINI_TEXTO, type RespaldoImagen } from '@/lib/modelos'
+import { SPANISH_RULE } from '@/lib/reglas-imagen'
 
 const OPENAI_TEXTO = 'gpt-5.4-nano'
 // Ley del repo: toda llamada lleva timeout. Texto medido en 2-3 s; con imágenes, más.
@@ -121,6 +126,65 @@ export async function reasoning(opts: { name: string; system: string; prompt: st
       if (text.trim()) return { text, model: model.modelId }
     } catch (e) { lastError = e }
     if (model === models[0]) console.warn(`[ai-sdk] ${opts.name}: ${models[0].modelId} falló → respaldo ${models[1].modelId}`, lastError)
+  }
+  throw lastError
+}
+
+// ─── Imagen ──────────────────────────────────────────────────────────────────
+
+/** El primario de imagen de TODO el hub (AGENTS.md, "Motor de modelos"). */
+export const IMAGEN_PRIMARIO = 'gpt-image-2.5-sunburst'
+// Sunburst tarda 13-15 s medidos; la ley es timeout explícito igual. Mismo tope que los SDK directos.
+const TIMEOUT_IMAGEN_MS = 90_000
+
+export interface ImagenEntrada {
+  data: Buffer
+  mediaType: string
+}
+
+/**
+ * Una imagen con el par del hub por el AI SDK: `gpt-image-2.5-sunburst` primario y el `respaldo` de
+ * Google que declara el call site (OBLIGATORIO, igual que en `generateImage`: un default sería un
+ * respaldo silencioso). Con `imagenes` es una EDICIÓN (referencias en orden: imagen 1, 2…); sin
+ * ellas, texto→imagen. Agrega la `SPANISH_RULE`.
+ *
+ * ⚠️ El respaldo existe por la MODERACIÓN, no por decoración: el primario rechaza ~1 de cada 3
+ * imágenes sobre una foto de persona con el mismo prompt (AGENTS.md). Ese rechazo llega como error y
+ * cae acá igual que un fallo de red.
+ *
+ * Devuelve QUÉ modelo respondió: el tamaño del lienzo ya no es la única huella.
+ */
+export async function imagen(opts: {
+  name: string
+  imagenes: ImagenEntrada[]
+  texto: string
+  /** '4:5', '9:16'… Al primario se le pide el tamaño exacto (`sizeFor`), al de Google el ratio. */
+  aspectRatio: `${number}:${number}`
+  respaldo: RespaldoImagen
+  timeoutMs?: number
+}): Promise<{ data: Buffer; mediaType: string; model: string }> {
+  const { imagenes, aspectRatio, respaldo, timeoutMs = TIMEOUT_IMAGEN_MS } = opts
+  const text = `${opts.texto}\n\n${SPANISH_RULE}`
+  const prompt = imagenes.length ? { text, images: imagenes.map((i) => i.data) } : text
+  const intentos = [
+    { model: openai.image(IMAGEN_PRIMARIO), modelId: IMAGEN_PRIMARIO, size: sizeFor(aspectRatio) },
+    { model: google.image(respaldo), modelId: respaldo, aspectRatio },
+  ] as const
+  let lastError: unknown = new Error(`${opts.name}: la imagen volvió vacía`)
+  for (const [i, intento] of intentos.entries()) {
+    try {
+      const { image } = await generateImage({
+        model: intento.model,
+        prompt,
+        ...('size' in intento ? { size: intento.size } : { aspectRatio: intento.aspectRatio }),
+        maxRetries: 2,
+        abortSignal: AbortSignal.timeout(timeoutMs),
+      })
+      if (image?.uint8Array?.length) return { data: Buffer.from(image.uint8Array), mediaType: image.mediaType ?? 'image/png', model: intento.modelId }
+    } catch (e) {
+      lastError = e
+    }
+    if (i === 0) console.warn(`[ai-sdk] ${opts.name}: ${IMAGEN_PRIMARIO} falló → respaldo ${respaldo}`, lastError)
   }
   throw lastError
 }

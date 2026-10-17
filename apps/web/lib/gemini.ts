@@ -5,6 +5,7 @@ import path from 'path'
 import { openaiCallStructured, openaiCallReasoning, openaiGenerateImage } from './llm-openai'
 import { clampTooBigStrings, correccionDeLargo, sliceToWord } from './llm-clamp'
 import { GEMINI_TEXTO, NANO_BANANA_2, NANO_BANANA_PRO, type RespaldoImagen } from './modelos'
+import { SPANISH_RULE } from './reglas-imagen'
 
 // Re-exportados desde el módulo hoja `llm-clamp.ts`: los usan también los call sites, y este
 // archivo lo importa a él — dejarlos acá era un ciclo. Los importadores no cambiaron.
@@ -163,12 +164,8 @@ export async function callReasoning(systemPrompt: string, userMessage: string): 
 // solo reintentamos cuando NO hubo resultado. Devuelve '' si nunca produjo imagen.
 // `opts.aspectRatio` (ej '9:16') controla el formato — lo usa el generador de landing
 // para secciones portrait; omitido = formato libre del modelo (branding).
-// Regla de idioma compartida por TODA generación de imagen (branding, landing,
-// anuncios). El texto visible del resultado siempre va en español neutro, traduciendo
-// cualquier texto en otro idioma que venga en refs/plantillas. Se inyecta en el choke
-// point (las 3 funciones de imagen) para no repetirla en cada builder de prompt.
-const SPANISH_RULE =
-  'MANDATORY LANGUAGE RULE: every visible word rendered in the output image MUST be in neutral Latin-American Spanish (español neutro). If any reference image, template or input contains text in English or another language, TRANSLATE it into neutral Spanish — never copy, keep or render foreign-language words. This overrides any text seen in the inputs.'
+// La regla de idioma (`SPANISH_RULE`) vive en `reglas-imagen.ts`, un módulo hoja: la usa también
+// `imagen()` de `lib/ai-sdk.ts`, que es por donde sale la imagen de anuncios.
 
 /**
  * Generación de imagen por el SDK de Google, con el modelo EXPLÍCITO.
@@ -272,41 +269,6 @@ export async function editWithPrompt(
   return generateImage(parts, 3, opts)
 }
 
-// Fidelidad de producto en el ad final (anuncios): el producto real (Image 2) pasa tal
-// cual al ad, reemplazando al producto que tuviera la referencia (Image 1); si la
-// referencia no muestra producto físico, se inserta de forma natural. Anclado en el
-// choke point para garantizarlo aunque el instructivo de razonamiento sea débil.
-const PRODUCT_RULE =
-  'PRODUCT FIDELITY (mandatory): Image 2 is the REAL product. Render it in the final ad EXACTLY as it appears in Image 2 — identical shape, proportions, colors, finish and label (every text and graphic printed on the label reproduced faithfully; do not simplify, alter or omit any detail). This product MUST REPLACE whatever product appears in Image 1 (the reference ad), taking over its physical position and integration. If Image 1 shows no physical product, insert the product from Image 2 into the scene naturally and believably. Never invent, redraw, restyle or substitute the product.'
-
-// ⚠️ `aspectRatio` NO es opcional de verdad: sin `imageConfig` el modelo elige el formato y
-// una referencia 9:16 salía como ad 16:9 (sesión 4c8f6c8b, verificado: ref 335x597 → out
-// 1376x768). El ratio se mide del archivo de referencia (`aspectRatioOf`), no del texto que
-// devuelve el análisis — ese decía "16:9" sobre una imagen vertical. Se deja `| undefined`
-// solo para el caso en que sharp no pueda leer el archivo.
-export async function editImage(
-  refBase64: string, refMime: string,
-  productBase64: string, productMime: string,
-  logoBase64: string | null, logoMime: string | null,
-  instruction: string,
-  aspectRatio?: string
-): Promise<string> {
-  const parts: Part[] = [
-    { inlineData: { mimeType: refMime, data: refBase64 } },
-    { inlineData: { mimeType: productMime, data: productBase64 } },
-    ...(logoBase64 && logoMime ? [{ inlineData: { mimeType: logoMime, data: logoBase64 } } as Part] : []),
-    { text: instruction },
-    { text: PRODUCT_RULE },
-  ]
-  // Pasa por `generateImage` en vez de llamar a Gemini directo: comparados sobre el mismo anuncio
-  // y el mismo instructivo, el modelo de imagen de OpenAI rinde mejor en el detalle de la etiqueta
-  // y en el rostro. Hereda la SPANISH_RULE y el retry.
-  //
-  // Respaldo `nano-banana-2` y no el pro: acá lo que se replica es el LAYOUT de una referencia que
-  // ya existe, no una pieza de identidad de marca (decisión del dueño del repo, 2026-09-17).
-  return generateImage(parts, 3, { ...(aspectRatio ? { aspectRatio } : {}), respaldo: NANO_BANANA_2 })
-}
-
 // ⚠️ La gente sale de la imagen ACTUAL, nunca de la referencia. `generate-image` adapta el
 // sujeto al targetAudience (§10 de STEP5); refine no ve ese instructivo, y sin nombrar a las
 // personas en la lista de "conservar" el modelo volvía al hombre de la referencia — medido 2/2
@@ -369,26 +331,4 @@ export function refinePrompt(resultImageNumber: number, feedback: string): strin
         `strongly the accents read WITHIN that same palette — so it reads as a different take of`,
         `the same ad, never a redesign.`,
       ].join(' ')
-}
-
-export async function refineImage(
-  refBase64: string, refMime: string,
-  productBase64: string, productMime: string,
-  logoBase64: string | null, logoMime: string | null,
-  resultBase64: string, resultMime: string,
-  feedback: string,
-  aspectRatio?: string
-): Promise<string> {
-  const logoCount = logoBase64 ? 1 : 0
-  const resultImageNumber = 3 + logoCount
-  const parts: Part[] = [
-    { inlineData: { mimeType: refMime, data: refBase64 } },
-    { inlineData: { mimeType: productMime, data: productBase64 } },
-    ...(logoBase64 && logoMime ? [{ inlineData: { mimeType: logoMime, data: logoBase64 } } as Part] : []),
-    { inlineData: { mimeType: resultMime, data: resultBase64 } },
-    { text: refinePrompt(resultImageNumber, feedback) },
-  ]
-  // El MISMO par que `editImage`: un refine que cayera a otro respaldo cambiaría de estética a
-  // mitad de sesión sin que nadie tocara el prompt.
-  return generateImage(parts, 3, { ...(aspectRatio ? { aspectRatio } : {}), respaldo: NANO_BANANA_2 })
 }
