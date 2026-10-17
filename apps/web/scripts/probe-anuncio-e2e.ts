@@ -6,7 +6,7 @@
  *
  * Reproduce la cadena real de `generate-image` sobre la sesión `e50be4f7` (referencia con titular
  * blanco sans bold en Title Case y subtítulo script/cursiva gris translúcido):
- *   analyze-reference → callReasoning(STEP5) → editImage
+ *   analyze-reference → callReasoning(STEP5) → imagen() (AI SDK, el mismo camino que `generateAd`)
  *
  * POR QUÉ EXISTE: en esa sesión el `typography` guardado decía "Caso: mayúsculas" y el anuncio
  * salió en ALL CAPS. Pero `probe-analisis-tipografia.ts` midió 6/6 draws leyendo el caso BIEN
@@ -52,7 +52,7 @@ async function main() {
   const render = process.argv.includes('--render')
   fs.mkdirSync(salida, { recursive: true })
 
-  const { callStructured, callReasoning, editImage, STEP5_PROMPT } = await import('../lib/gemini')
+  const { callStructured, callReasoning, STEP5_PROMPT } = await import('../lib/gemini')
   const { ReferenceAnalysisSchema } = await import('../lib/types')
   const { aspectRatioOf } = await import('../lib/aspect')
 
@@ -127,14 +127,23 @@ async function main() {
 
   // 3. El render. `ratio` sale de los bytes, igual que la ruta.
   const t = Date.now()
-  const b64 = await editImage(ref.data, ref.mimeType, product.data, product.mimeType, null, null, instr, aspectRatio)
-  if (!b64) { console.log('=== 3. RENDER: vacío'); return }
+  const { imagen } = await import('../lib/ai-sdk')
+  const { NANO_BANANA_2 } = await import('../lib/modelos')
+  const { PRODUCT_RULE } = await import('../lib/reglas-imagen')
+  const { ratioDe } = await import('../lib/anuncios/core')
+  const out = await imagen({
+    name: 'probe-e2e',
+    imagenes: [{ data: ref.buf, mediaType: ref.mimeType }, { data: product.buf, mediaType: product.mimeType }],
+    texto: `${instr}\n\n${PRODUCT_RULE}`,
+    aspectRatio: ratioDe(aspectRatio, null),
+    respaldo: NANO_BANANA_2,
+  })
   const destino = path.join(salida, `e2e-anuncio-${Date.now()}.png`)
-  fs.writeFileSync(destino, Buffer.from(b64, 'base64'))
+  fs.writeFileSync(destino, out.data)
   const { default: sharp } = await import('sharp')
-  const meta = await sharp(Buffer.from(b64, 'base64')).metadata()
-  // La huella de QUÉ modelo respondió es el tamaño: 864x1536 = OpenAI, ≥1152 = Google.
-  console.log(`=== 3. RENDER · ${meta.width}x${meta.height} en ${((Date.now() - t) / 1000).toFixed(1)}s → ${destino}`)
+  const meta = await sharp(out.data).metadata()
+  // `imagen()` dice qué modelo respondió; el tamaño sigue siendo la huella (864x1536 = OpenAI, ≥1152 = Google).
+  console.log(`=== 3. RENDER · ${out.model} · ${meta.width}x${meta.height} en ${((Date.now() - t) / 1000).toFixed(1)}s → ${destino}`)
 }
 
 main()

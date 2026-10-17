@@ -10,13 +10,12 @@ const m = vi.hoisted(() => ({
   updateSession: vi.fn(),
   checkGenQuota: vi.fn(),
   recordGenQuota: vi.fn(),
-  editImage: vi.fn(),
-  refineImage: vi.fn(),
+  imagen: vi.fn(),
 }))
-vi.mock('@/lib/ai-sdk', () => ({ structured: m.structured, reasoning: m.reasoning }))
+vi.mock('@/lib/ai-sdk', () => ({ structured: m.structured, reasoning: m.reasoning, imagen: m.imagen }))
 vi.mock('@/lib/db', () => ({ updateSession: m.updateSession }))
 vi.mock('@/lib/gen-quota', () => ({ checkGenQuota: m.checkGenQuota, recordGenQuota: m.recordGenQuota }))
-vi.mock('@/lib/gemini', () => ({ editImage: m.editImage, refineImage: m.refineImage, STEP5_PROMPT: 'STEP5', SYSTEM_PROMPT: 'SYS' }))
+vi.mock('@/lib/gemini', () => ({ refinePrompt: (n: number, f: string) => `refine ${n} ${f}`, STEP5_PROMPT: 'STEP5', SYSTEM_PROMPT: 'SYS' }))
 vi.mock('@/lib/storage', () => ({
   uploadToStorage: vi.fn(async (_id: string, _b: Buffer, _m: string, name: string) => `https://s/${name}`),
   fetchAsBase64: vi.fn(async () => ({ data: Buffer.from('x').toString('base64'), mimeType: 'image/png' })),
@@ -46,7 +45,7 @@ const session = (over: Partial<SessionResponse> = {}): SessionResponse => ({
   reference_url: 'https://s/reference', reference_analysis: refAnalysis,
   product_url: 'https://s/product', logo_url: null, product_scan: scan,
   product_name: 'Sérum', what_it_is: 'sérum facial', what_it_does: 'aclara manchas', target_audience: 'mujeres 25-40',
-  market_research: research, copy_versions: null, confirmed_copy: null, edit_instruction: null, image_url: null, messages: null,
+  market_research: research, copy_versions: null, confirmed_copy: null, edit_instruction: null, image_url: null,
   ...over,
 })
 
@@ -164,7 +163,7 @@ describe('cobro de imagen', () => {
 
   it('generateAd cobra DENTRO del núcleo: gate antes, record después', async () => {
     m.reasoning.mockResolvedValue({ text: 'instructivo', model: 'gemini' })
-    m.editImage.mockResolvedValue(Buffer.from('img').toString('base64'))
+    m.imagen.mockResolvedValue({ data: Buffer.from('img'), mediaType: 'image/png', model: 'gpt-image-2.5-sunburst' })
     const etapas: string[] = []
     const out = await generateAd(lista, { onStage: (e) => etapas.push(e) }, ctx)
     expect(out).toEqual({ imageUrl: 'https://s/result', regensLeft: 3 })
@@ -176,7 +175,7 @@ describe('cobro de imagen', () => {
 
   it('con `gated` no vuelve a consultar la cuota (la ruta SSE ya lo hizo)', async () => {
     m.reasoning.mockResolvedValue({ text: 'i', model: 'gemini' })
-    m.editImage.mockResolvedValue('aW1n')
+    m.imagen.mockResolvedValue({ data: Buffer.from('img'), mediaType: 'image/png', model: 'gpt-image-2.5-sunburst' })
     await generateAd(lista, { gated: { regensLeft: 1 } }, ctx)
     expect(m.checkGenQuota).not.toHaveBeenCalled()
     expect(m.recordGenQuota).toHaveBeenCalledTimes(1)
@@ -188,12 +187,32 @@ describe('cobro de imagen', () => {
     expect(e).toBeInstanceOf(AnunciosError)
     expect(e.status).toBe(429)
     expect(e.body).toEqual({ error: 'Sin créditos', credits: { restantes: 0 } })
-    expect(m.refineImage).not.toHaveBeenCalled()
+    expect(m.imagen).not.toHaveBeenCalled()
   })
 
-  it('una imagen vacía no se cobra', async () => {
-    m.refineImage.mockResolvedValue('')
-    await expect(refineAd(lista, '', ctx)).rejects.toMatchObject({ status: 422 })
+  it('una imagen que falla no se cobra', async () => {
+    m.imagen.mockRejectedValue(new Error('moderation_blocked'))
+    await expect(refineAd(lista, '', ctx)).rejects.toThrow('moderation_blocked')
     expect(m.recordGenQuota).not.toHaveBeenCalled()
+  })
+
+  it('el anuncio va por imagen() con [referencia, producto], la PRODUCT_RULE y el ratio MEDIDO', async () => {
+    m.reasoning.mockResolvedValue({ text: 'instructivo', model: 'gemini' })
+    m.imagen.mockResolvedValue({ data: Buffer.from('img'), mediaType: 'image/png', model: 'gpt-image-2.5-sunburst' })
+    await generateAd(lista, {}, ctx)
+    const pedido = m.imagen.mock.calls[0][0]
+    expect(pedido.imagenes).toHaveLength(2)
+    expect(pedido.aspectRatio).toBe('9:16')
+    expect(pedido.respaldo).toBe('gemini-3.1-flash-image')
+    expect(pedido.texto).toMatch(/^instructivo/)
+    expect(pedido.texto).toMatch(/PRODUCT FIDELITY/)
+  })
+
+  it('el ajuste manda la imagen actual ÚLTIMA y la nombra por su número', async () => {
+    m.imagen.mockResolvedValue({ data: Buffer.from('img'), mediaType: 'image/png', model: 'gpt-image-2.5-sunburst' })
+    await refineAd(lista, 'titular más grande', ctx)
+    const pedido = m.imagen.mock.calls[0][0]
+    expect(pedido.imagenes).toHaveLength(3)
+    expect(pedido.texto).toBe('refine 3 titular más grande')
   })
 })

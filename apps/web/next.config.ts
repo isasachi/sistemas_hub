@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { withWorkflow } from "workflow/next";
 
 const nextConfig: NextConfig = {
   // @ph/shared se publica como TypeScript crudo (sin build step). Next debe
@@ -33,4 +34,7 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+// Workflow SDK: transforma `"use workflow"` / `"use step"` (los lotes del generador de anuncios,
+// `lib/anuncios/workflows/`). En Vercel exige "Enable access to System Environment Variables": sin
+// `VERCEL_DEPLOYMENT_ID` cae al Local World y todo run falla sobre el filesystem de solo lectura.
+export default withWorkflow(nextConfig);

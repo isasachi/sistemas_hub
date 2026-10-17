@@ -16,10 +16,12 @@ export const config = {
      * Corre en todas las rutas excepto:
      * - _next/static, _next/image (assets de build)
      * - favicon y archivos estáticos comunes
+     * - .well-known/workflow/* (las rutas internas del Workflow SDK: si el proxy las intercepta,
+     *   la cola del run falla con "Cannot perform ArrayBuffer.prototype.slice on a detached ArrayBuffer")
      * - /api/* (no pasan por el gate de auth; las rutas que llaman Gemini se
      *   protegen con checkGenQuota/recordGenQuota — per-step + backstop global,
      *   ver lib/gen-quota.ts)
      */
-    '/((?!api|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)',
+    '/((?!api|_next/static|_next/image|favicon.ico|\\.well-known/workflow/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)',
   ],
 }

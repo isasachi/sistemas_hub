@@ -5,3 +5,7 @@
 generated-mockups/
 scripts/.probe-out/
 scripts/_g.ts
+
+# Local World del Workflow SDK (los runs de `next dev`)
+.workflow-data/
+/.swc

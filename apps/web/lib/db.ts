@@ -13,44 +13,19 @@ function getDb(): SupabaseClient {
   return _db
 }
 
-export async function createSession(userId?: string): Promise<string> {
+/**
+ * La sesión del modo "con mi referencia" del generador de anuncios. Nace de la ficha activa
+ * (`ficha_id`) y la indexa un lote (`anuncio_lotes.sesion_id`): el historial lee los lotes, no esta
+ * tabla. (El listado propio de sesiones se retiró con el asistente viejo, 2026-10-16.)
+ */
+export async function createSession(userId?: string, fichaId?: string | null): Promise<string> {
   const { data, error } = await getDb()
     .from('sessions')
-    .insert({ step: 0, user_id: userId ?? null })
+    .insert({ step: 0, user_id: userId ?? null, ...(fichaId ? { ficha_id: fichaId } : {}) })
     .select('id')
     .single()
   if (error) throw new Error(error.message)
   return data.id as string
-}
-
-// Fila de preview para el historial (columnas mínimas, no toda la sesión).
-export interface AnuncioListRow {
-  id: string
-  created_at: string
-  step: number
-  product_name: string | null
-  image_url: string | null
-}
-
-export async function listSessions(userId: string): Promise<AnuncioListRow[]> {
-  // ⚠️ NO SE LISTAN LAS SESIONES VACÍAS. El wizard crea la fila al MONTAR la página, así
-  // que abrir la tool y no hacer nada deja una sesión en el historial — y en dev, con el
-  // StrictMode de React montando dos veces, deja DOS. Medido sobre la base: 103 de 144 filas de `sessions` no tienen referencia.
-  // Una sesión sin imagen de referencia es una que el usuario nunca empezó: no hay nada
-  // que abrir ni que borrar, solo ruido que empuja hacia abajo el trabajo real.
-  //
-  // Se filtra al LEER y no se borran filas: son inofensivas, y borrarlas es una migración
-  // destructiva para arreglar un problema de presentación. El `step` no sirve de
-  // discriminante (nace en 0 y una sesión real también pasa por 0).
-  const { data, error } = await getDb()
-    .from('sessions')
-    .select('id, created_at, step, product_name, image_url')
-    .eq('user_id', userId)
-    .not('reference_url', 'is', null)
-    .order('created_at', { ascending: false })
-    .limit(24)
-  if (error) return []
-  return (data ?? []) as AnuncioListRow[]
 }
 
 /**
@@ -63,9 +38,8 @@ export async function listSessions(userId: string): Promise<AnuncioListRow[]> {
  *
  * ⚠️ `uid` nulo devuelve null: sin identidad no hay nada que reclamar. Y las filas
  * legadas con `user_id` nulo (203 de 338 al 2026-08-21) quedan fuera del alcance de
- * todos, lo que NO le quita nada a nadie: `listSessions` ya filtra por `user_id`, así
- * que hoy son inalcanzables desde la UI. Lo único que cambia es que tampoco se llegue
- * por id.
+ * todos, lo que NO le quita nada a nadie: hoy son inalcanzables desde la UI. Lo único
+ * que cambia es que tampoco se llegue por id.
  *
  * ⚠️ El `uid` llega resuelto, esto NO lee cookies: `tests/lib/db.test.ts` carga este
  * módulo de verdad (solo mockea `@supabase/supabase-js`), y meterle `next/headers`

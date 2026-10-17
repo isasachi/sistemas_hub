@@ -161,6 +161,6 @@ export interface SessionResponse {
   confirmed_copy: ConfirmedCopy | null
   edit_instruction: string | null
   image_url: string | null
-  // El historial del chat (`UIMessage[]` del AI SDK). `null` si la sesión solo usó el wizard.
-  messages: unknown[] | null
+  // (`messages`, el historial del chat, sigue en la tabla y dejó de leerse: el chat se retiró el
+  // 2026-10-16.)
 }

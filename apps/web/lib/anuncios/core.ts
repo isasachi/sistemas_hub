@@ -1,18 +1,20 @@
-// NÚCLEO del generador de anuncios: una función por paso del pipeline.
+// NÚCLEO del modo "con mi referencia": una función por paso del flujo de siempre (referencia →
+// producto → copy A/B → anuncio → ajustes), sobre una fila de `sessions`.
 //
-// Lo llaman las rutas del wizard (`app/api/generador-anuncios/sessions/[id]/*`) y las tools del
-// chat (`agent.ts`). Las dos entradas son delgadas a propósito: toda regla de negocio —prompts,
-// verificación del copy, cuota y créditos, qué `step` escribe cada paso— vive acá, así el chat no
-// puede generar sin cobrar ni saltarse un candado que el wizard sí tiene.
+// Lo llama `lib/anuncios/referencia.ts` (rutas de `lotes/` y el workflow de imagen). Toda regla de
+// negocio —prompts, verificación del copy, cuota y créditos, qué `step` escribe cada paso— vive acá.
+// (El chat que también lo llamaba se retiró el 2026-10-16, decisión del dueño.)
 //
-// TEXTO por el AI SDK (`lib/ai-sdk.ts`, el par del hub). La IMAGEN sigue en `editImage`/
-// `refineImage` → `generateImage` (respaldo por pieza, `SPANISH_RULE` y los tres candados del
-// refine): no se toca.
-import { reasoning, structured } from '@/lib/ai-sdk'
+// TEXTO e IMAGEN por el AI SDK (`lib/ai-sdk.ts`): `structured`/`reasoning` con el par del hub e
+// `imagen()` con sunburst primario y nano-banana-2 de respaldo, la `SPANISH_RULE` y los tres
+// candados del refine (`refinePrompt`).
+import { imagen, reasoning, structured, type ImagenEntrada } from '@/lib/ai-sdk'
 import { aspectRatioOf } from '@/lib/aspect'
 import type { CreditOwner } from '@/lib/credits'
 import { updateSession } from '@/lib/db'
-import { editImage, refineImage, STEP5_PROMPT, SYSTEM_PROMPT } from '@/lib/gemini'
+import { refinePrompt, STEP5_PROMPT, SYSTEM_PROMPT } from '@/lib/gemini'
+import { NANO_BANANA_2 } from '@/lib/modelos'
+import { PRODUCT_RULE } from '@/lib/reglas-imagen'
 import { checkGenQuota, recordGenQuota } from '@/lib/gen-quota'
 import { fetchAsBase64, uploadToStorage } from '@/lib/storage'
 import {
@@ -46,6 +48,17 @@ export async function gate(sessionId: string, kind: string, ctx: Ctx): Promise<n
 const record = (sessionId: string, kind: string, ctx: Ctx) => recordGenQuota(sessionId, kind, ctx.userId)
 
 const file = (img: Img) => ({ type: 'file' as const, data: img.bytes, mediaType: img.mimeType })
+const aImagen = (b64: { data: string; mimeType: string }): ImagenEntrada => ({ data: Buffer.from(b64.data, 'base64'), mediaType: b64.mimeType })
+
+/**
+ * El ratio que se le pide al modelo de imagen: el MEDIDO del archivo de referencia; si sharp no pudo,
+ * el que leyó el análisis; si tampoco, 4:5. ⚠️ El del análisis es el último recurso: ya leyó un 9:16
+ * como "16:9" (sesión 4c8f6c8b).
+ */
+export function ratioDe(medido: string | undefined, leido: string | null | undefined): `${number}:${number}` {
+  for (const r of [medido, leido]) if (r && /^\d+:\d+$/.test(r)) return r as `${number}:${number}`
+  return '4:5'
+}
 const text = (lines: (string | false | null | undefined)[]) => ({ type: 'text' as const, text: lines.filter((l) => l !== false && l != null).join('\n') })
 
 /** La investigación guardada, o null si la sesión es anterior a ella o vino malformada. */
@@ -56,11 +69,12 @@ export function researchOf(s: SessionResponse): MarketResearch | null {
 
 // ─── Paso 1: referencia ──────────────────────────────────────────────────────
 
-export async function analyzeReference(s: SessionResponse, ref: Img, precision: string, ctx: Ctx): Promise<{ analysis: ReferenceAnalysis; referenceUrl: string }> {
+/** `subida`: la URL de la referencia cuando el navegador ya la subió al bucket (no se vuelve a subir). */
+export async function analyzeReference(s: SessionResponse, ref: Img, precision: string, ctx: Ctx, subida?: string): Promise<{ analysis: ReferenceAnalysis; referenceUrl: string }> {
   if (ref.bytes.length > MAX_IMG) throw new AnunciosError('La imagen pesa más de 10 MB')
   await gate(s.id, 'anuncios-reference', ctx)
   const [referenceUrl, { output, model }] = await Promise.all([
-    uploadToStorage(s.id, ref.bytes, ref.mimeType, 'reference'),
+    subida ?? uploadToStorage(s.id, ref.bytes, ref.mimeType, 'reference'),
     // El análisis es la base de TODO lo que sigue, así que ahí es donde más cuesta un modelo
     // chico: el de respaldo leyó una referencia 335x597 (vertical) como "16:9" y devolvió
     // style/typography de una línea ("moderno", "estilo moderno y limpio"). Por eso el primario
@@ -439,17 +453,23 @@ export async function generateAd(
   if (opts.precision) editInstruction += `\nAjuste solicitado por el usuario (priorízalo): ${opts.precision}`
 
   opts.onStage?.('generating')
-  const b64 = await editImage(ref.data, ref.mimeType, product.data, product.mimeType, logo?.data ?? null, logo?.mimeType ?? null, editInstruction, aspectRatio)
-  if (!b64) throw new AnunciosError('La generación volvió vacía. Inténtalo de nuevo.', 422)
+  // Imagen 1 = referencia, 2 = producto, 3 = logo: el orden que nombran STEP5 y la PRODUCT_RULE.
+  // Respaldo nano-banana-2 y no el pro: acá se replica el LAYOUT de una referencia que ya existe,
+  // no una pieza de identidad de marca (decisión del dueño del repo, 2026-09-17).
+  const out = await imagen({
+    name: 'anuncio', imagenes: [aImagen(ref), aImagen(product), ...(logo ? [aImagen(logo)] : [])],
+    texto: `${editInstruction}\n\n${PRODUCT_RULE}`, aspectRatio: ratioDe(aspectRatio, refAnalysis.format.ratio), respaldo: NANO_BANANA_2,
+  })
+  console.log(`[anuncios] ${s.id}: imagen por ${out.model}`)
 
   opts.onStage?.('uploading')
-  const imageUrl = await uploadToStorage(s.id, Buffer.from(b64, 'base64'), 'image/png', 'result')
+  const imageUrl = await uploadToStorage(s.id, out.data, out.mediaType, 'result')
   await updateSession(s.id, { step: 5, edit_instruction: editInstruction, image_url: imageUrl })
   await record(s.id, 'anuncios-image', ctx)
   return { imageUrl, regensLeft }
 }
 
-/** Regenera sobre el anuncio ya hecho. `refineImage` trae sus tres candados (identidad, zona+paleta, tipografía). */
+/** Regenera sobre el anuncio ya hecho. `refinePrompt` trae sus tres candados (identidad, zona+paleta, tipografía). */
 export async function refineAd(s: SessionResponse, feedback: string, ctx: Ctx): Promise<{ imageUrl: string; regensLeft: number | null }> {
   if (!s.image_url || !s.reference_url || !s.product_url) throw new AnunciosError('Todavía no hay una imagen que ajustar', 409)
   if (feedback.length > 1000) throw new AnunciosError('feedback max 1000 chars')
@@ -464,14 +484,18 @@ export async function refineAd(s: SessionResponse, feedback: string, ctx: Ctx): 
   // El ratio se re-mide de la REFERENCIA en cada refine: si no, un ad que ya salió con el
   // formato equivocado lo arrastra en cada regeneración.
   const aspectRatio = await aspectRatioOf(Buffer.from(ref.data, 'base64'))
-  const b64 = await refineImage(
-    ref.data, ref.mimeType, product.data, product.mimeType,
-    logo?.data ?? null, logo?.mimeType ?? null,
-    result.data, result.mimeType, feedback, aspectRatio,
-  )
-  if (!b64) throw new AnunciosError('La regeneración volvió vacía. Inténtalo de nuevo.', 422)
+  // El MISMO par que `generateAd`: un refine que cayera a otro respaldo cambiaría de estética a
+  // mitad de sesión sin que nadie tocara el prompt. La imagen actual va ÚLTIMA: `refinePrompt` la
+  // nombra por su número.
+  const imagenes = [aImagen(ref), aImagen(product), ...(logo ? [aImagen(logo)] : []), aImagen(result)]
+  const leido = ReferenceAnalysisSchema.safeParse(s.reference_analysis)
+  const out = await imagen({
+    name: 'anuncio-ajuste', imagenes, texto: refinePrompt(imagenes.length, feedback),
+    aspectRatio: ratioDe(aspectRatio, leido.success ? leido.data.format.ratio : null), respaldo: NANO_BANANA_2,
+  })
+  console.log(`[anuncios] ${s.id}: ajuste por ${out.model}`)
 
-  const imageUrl = await uploadToStorage(s.id, Buffer.from(b64, 'base64'), 'image/png', `result-${Date.now()}`)
+  const imageUrl = await uploadToStorage(s.id, out.data, out.mediaType, `result-${Date.now()}`)
   await updateSession(s.id, { image_url: imageUrl })
   await record(s.id, 'anuncios-image', ctx)
   return { imageUrl, regensLeft }
