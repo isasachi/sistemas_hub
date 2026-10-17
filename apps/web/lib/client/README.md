@@ -49,6 +49,7 @@ components/views/<tool>  ──usePorts()──▶  lib/client/ports/<tool>.ts  
 | `buscador` | `http/buscador.ts` | `/api/buscador-productos/{search,guardados}`, tabla `ph_guardados` + `apps/worker/scripts/refresh-guardados.ts` |
 | `calculadora` | `http/calculadora.ts` | `/api/calculadora-costos/sessions` (tabla `calc_sessions` con `ficha_id`); el cálculo sigue en el navegador (`model.ts`) |
 | `credits` | `http/credits.ts` | `GET /api/credits` (`currentCreditStatus`: tope del plan + bono, usado del período) |
+| `anuncios` | `http/anuncios.ts` | `/api/generador-anuncios/{lotes,plantillas,referencias,piezas}`, tablas `anuncio_lotes`/`anuncio_angulos`/`anuncio_piezas` (+ `sessions` en el modo referencia); los anuncios se generan en un workflow (`lib/anuncios/workflows/`) |
 | el resto | `mock/*` | — |
 
 - **Modo demo:** con `AUTH_DISABLED=true` no hay usuario, así que `createPorts({ demo: true })` deja

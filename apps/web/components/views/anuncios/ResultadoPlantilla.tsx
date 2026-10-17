@@ -97,7 +97,9 @@ export function ResultadoPlantilla({
               className="aspect-[4/5] rounded-panel"
             />
           )}
-          <figcaption className="text-small text-ink-subtle">Las ilustraciones y el producto son marcadores: aquí va la imagen generada.</figcaption>
+          {listo && !sel.imagen && (
+            <figcaption className="text-small text-ink-subtle">Las ilustraciones y el producto son marcadores: aquí va la imagen generada.</figcaption>
+          )}
         </figure>
 
         <div className="flex min-w-0 flex-col gap-8">
@@ -169,6 +171,7 @@ export function ResultadoPlantilla({
               placeholder="Qué cambiar: por ejemplo, el titular más corto o la franja de oferta más grande."
             />
             {errorAjuste && <StatusLine tone="danger">{errorAjuste}</StatusLine>}
+            {listo && sel.error && <StatusLine tone="warning">{sel.error}</StatusLine>}
             <div className="flex flex-col items-start gap-3">
               <Button
                 variant="secondary"
@@ -204,7 +207,7 @@ function cuando(iso: string) {
   return d === "Hoy" ? hace(iso) : d;
 }
 
-function LotesAnteriores({ lotes, onAbrir }: { lotes: LoteResumen[]; onAbrir: (id: string) => void }) {
+export function LotesAnteriores({ lotes, onAbrir }: { lotes: LoteResumen[]; onAbrir: (id: string) => void }) {
   return (
     <section className="flex flex-col gap-4" aria-labelledby="anuncios-anteriores">
       <h2 id="anuncios-anteriores" className="m-0 text-h2">
@@ -219,8 +222,9 @@ function LotesAnteriores({ lotes, onAbrir }: { lotes: LoteResumen[]; onAbrir: (i
               className="flex min-h-11 items-center gap-4 rounded-card border border-line bg-raised p-3 pr-5 text-left transition-colors duration-200 ease-brand hover:border-line-strong hover:bg-overlay"
             >
               <span className="flex gap-1.5" aria-hidden>
-                {l.fondos.map((c, i) => (
-                  <span key={i} className="h-11 w-9 rounded-chip border border-line" style={{ background: c }} />
+                {l.miniaturas.map((src, i) => (
+                  // eslint-disable-next-line @next/next/no-img-element -- anuncios y plantillas en Storage
+                  <img key={i} src={src} alt="" loading="lazy" className="h-11 w-9 rounded-chip border border-line bg-overlay object-cover" />
                 ))}
               </span>
               <span className="flex flex-col gap-0.5">

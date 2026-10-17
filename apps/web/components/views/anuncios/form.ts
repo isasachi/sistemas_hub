@@ -1,8 +1,8 @@
 import { CATEGORIES, type CategoryId } from "@ph/shared";
 import type { AnuncioModo, Conciencia, Entrada } from "@/lib/client/ports";
 
-// Estado del panel de entrada. Guarda los dos modos a la vez: cambiar de
-// pestaña no borra lo que el usuario ya eligió en la otra.
+// Estado del panel de entrada. Guarda los tres modos a la vez: cambiar de
+// pestaña no borra lo que el usuario ya eligió en otra.
 
 export interface AnunciosForm {
   modo: AnuncioModo;
@@ -15,6 +15,8 @@ export interface AnunciosForm {
   anguloModo: "definido" | "testeando";
   anguloTexto: string;
   cantidadSinBase: number;
+  /** "Con mi referencia": el anuncio subido al bucket ("" = todavía no sube nada). */
+  referenciaUrl: string;
 }
 
 export const FORM_INICIAL: AnunciosForm = {
@@ -28,10 +30,12 @@ export const FORM_INICIAL: AnunciosForm = {
   anguloModo: "testeando",
   anguloTexto: "",
   cantidadSinBase: 6,
+  referenciaUrl: "",
 };
 
 /** Lo que un lote guardado aporta al panel ("Usar como base"). */
 export function desdeEntrada(e: Entrada): Partial<AnunciosForm> {
+  if (e.modo === "referencia") return { modo: "referencia", referenciaUrl: e.referenciaUrl };
   if (e.modo === "plantilla") {
     return {
       modo: "plantilla",
@@ -52,6 +56,7 @@ export function desdeEntrada(e: Entrada): Partial<AnunciosForm> {
 }
 
 export function aEntrada(f: AnunciosForm): Entrada {
+  if (f.modo === "referencia") return { modo: "referencia", referenciaUrl: f.referenciaUrl };
   return f.modo === "plantilla"
     ? { modo: "plantilla", plantillaId: f.plantillaId, oferta: { descuento: f.descuento.trim(), regalos: f.regalos.trim() }, cantidad: f.cantidadPlantilla }
     : {

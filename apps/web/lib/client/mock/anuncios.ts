@@ -8,13 +8,16 @@ import type {
   AnuncioEstado,
   AnunciosPort,
   Conciencia,
+  CopyBloque,
   Descarga,
   EntradaPlantilla,
+  EntradaReferencia,
   EntradaSinBase,
   Lote,
   LoteResumen,
   PlantillaAnuncio,
 } from "../ports/anuncios";
+import { CATALOGO, urlPlantilla, type PlantillaId } from "@/lib/anuncios/catalogo";
 import type { Ficha, HistoryEntry } from "../types";
 import { plural } from "../format";
 import { fichaById } from "./core";
@@ -51,72 +54,20 @@ const arte = (layout: AdLayout, paleta = PALETA[layout.kind]): AdArte => ({ layo
 
 // ── Plantillas del equipo ────────────────────────────────────────────────
 
-const PLANTILLAS: (PlantillaAnuncio & { kind: Kind })[] = [
-  {
-    id: "pizarra",
-    kind: "pizarra",
-    nombre: "Pizarra comparativa",
-    testimoniosRequeridos: 0,
-    condicion: null,
-    muestra: arte({
-      kind: "pizarra",
-      titulo: "Adiós, [problema].",
-      bajada: "[N] pasos. [N] minutos. Listo.",
-      izquierda: { etiqueta: "Sin [marca]", items: ["[Síntoma 1]", "[Síntoma 2]", "[Síntoma 3]"] },
-      derecha: { etiqueta: "Con [marca]", items: ["[Beneficio 1]", "[Beneficio 2]", "[Beneficio 3]"] },
-      ilustracion: "Ilustración · antes y después",
-      cierre: "Pruébalo sin riesgo.",
-      oferta: null,
-    }),
-  },
-  {
-    id: "antes-despues",
-    kind: "antes_despues",
-    nombre: "Antes → después",
-    testimoniosRequeridos: 0,
-    condicion: null,
-    muestra: arte({
-      kind: "antes_despues",
-      titulo: "El cambio de [zona]",
-      bajada: "De verse [estado inicial] a verse [estado final].",
-      antes: "Ilustración · antes",
-      despues: "Ilustración · después",
-      producto: "Producto",
-      linea: "Ayuda a reducir la apariencia de [problema].",
-      oferta: "[XX] % de descuento + [N] regalos",
-      cta: "Ver la oferta →",
-    }),
-  },
-  {
-    id: "linea-tiempo",
-    kind: "linea_tiempo",
-    nombre: "Línea de tiempo + oferta",
-    testimoniosRequeridos: 1,
-    condicion: "Pide una cita real de cliente",
-    muestra: arte({
-      kind: "linea_tiempo",
-      titulo: "[Cita real de cliente]",
-      bajada: "[X] años de [problema] fuera en [plazo]",
-      etapas: [
-        { etiqueta: "[Mes 1]", ilustracion: "Etapa 1 · inicio" },
-        { etiqueta: "[Mes 2]", ilustracion: "Etapa 2 · cambio" },
-        { etiqueta: "[Mes 3]", ilustracion: "Etapa 3 · resultado" },
-      ],
-      producto: "Producto + regalo",
-      oferta: "Oferta especial",
-      precio: "S/[XX]",
-      plazo: "[Plazo real de la oferta]",
-    }),
-  },
-  {
-    id: "vidrio",
-    kind: "vidrio",
-    nombre: "Vidrio empañado",
-    testimoniosRequeridos: 2,
-    condicion: "Pide dos testimonios reales",
-    muestra: arte({ kind: "vidrio", titular: null, testimonios: ["[Testimonio real 1]", "[Testimonio real 2]"], producto: "Mano + producto" }),
-  },
-];
+const KIND_DE: Record<PlantillaId, Kind> = { "antes-despues": "antes_despues", pizarra: "pizarra", "linea-tiempo": "linea_tiempo", vidrio: "vidrio" };
+
+// El MISMO catálogo que sirve el backend (`lib/anuncios/catalogo.ts`), con la miniatura exportada del canvas.
+const PLANTILLAS: (PlantillaAnuncio & { kind: Kind })[] = CATALOGO.map((p) => ({
+  id: p.id,
+  nombre: p.nombre,
+  testimoniosRequeridos: p.testimoniosRequeridos,
+  condicion: p.condicion,
+  miniatura: urlPlantilla(p.archivo),
+  kind: KIND_DE[p.id],
+}));
+
+/** La miniatura de un tipo de pieza (formato libre no tiene plantilla). */
+const miniaturaDe = (kind: Kind) => PLANTILLAS.find((p) => p.kind === kind)?.miniatura ?? null;
 
 const plantillaPorId = (id: string) => PLANTILLAS.find((p) => p.id === id);
 
@@ -308,6 +259,19 @@ type LoteInt =
       entrada: EntradaSinBase;
       resumen: { titulo: string; texto: string; faltanTestimonios: boolean };
       angulos: AnguloInt[];
+    }
+  | {
+      modo: "referencia";
+      id: string;
+      fichaId: string;
+      titulo: string;
+      creadoEn: string;
+      creditos: number;
+      entrada: EntradaReferencia;
+      lectura: string;
+      copy: { A: CopyBloque[]; B: CopyBloque[] };
+      elegida: "A" | "B" | null;
+      pieza: Pieza | null;
     };
 
 function estadoDe(p: Pieza): AnuncioEstado {
@@ -324,6 +288,7 @@ function toAnuncio(p: Pieza): Anuncio {
 }
 
 function piezasVivas(l: LoteInt): Pieza[] {
+  if (l.modo === "referencia") return l.pieza ? [l.pieza] : [];
   return l.modo === "plantilla" ? l.piezas : l.angulos.filter((a) => !a.descartado).flatMap((a) => a.piezas);
 }
 
@@ -342,6 +307,18 @@ function toLote(l: LoteInt): Lote {
   };
   if (l.modo === "plantilla") {
     return { ...base, modo: "plantilla", entrada: { ...l.entrada, oferta: { ...l.entrada.oferta } }, plantilla: { ...l.plantilla }, anuncios: l.piezas.map(toAnuncio) };
+  }
+  if (l.modo === "referencia") {
+    return {
+      ...base,
+      modo: "referencia",
+      entrada: { ...l.entrada },
+      etapa: l.pieza ? "anuncio" : "copy",
+      lectura: l.lectura,
+      copy: { A: l.copy.A.map((b) => ({ ...b })), B: l.copy.B.map((b) => ({ ...b })) },
+      elegida: l.elegida,
+      anuncio: l.pieza ? toAnuncio(l.pieza) : null,
+    };
   }
   return {
     ...base,
@@ -520,6 +497,28 @@ function sembrarPlantilla(id: string, f: Ficha, plantillaId: string, creadoEn: s
       angulos: [propio],
     },
     sembrarPlantilla("lote_lunes", CORRECTOR, "antes-despues", daysAgoAt(2, 18, 10), 4, { descuento: "30 %", regalos: "" }),
+    {
+      // "Mi referencia": el copy ya elegido y el anuncio listo. La referencia es una plantilla del
+      // catálogo para que la vista simulada tenga una imagen que mostrar.
+      modo: "referencia",
+      id: "lote_referencia",
+      fichaId: CORRECTOR.id,
+      titulo: "Con mi referencia",
+      creadoEn: daysAgoAt(2, 10, 40),
+      creditos: 1,
+      entrada: { modo: "referencia", referenciaUrl: urlPlantilla("vidrio.png") },
+      lectura: "Dos testimonios escritos a mano en un vidrio empañado y una mano que sostiene el producto: un anuncio de prueba social.",
+      copy: copySimulado(CORRECTOR, 0),
+      elegida: "B",
+      pieza: {
+        id: "ad_referencia",
+        numero: 1,
+        ajustes: AJUSTES_POR_ANUNCIO,
+        jobId: null,
+        idx: 0,
+        arte: arte({ kind: "libre", titulo: "Adiós al dolor de espalda", bajada: "Corrector de postura: espalda recta", ilustracion: "Ilustración · como en tu referencia", cta: "Ver la oferta →" }),
+      },
+    },
     sembrarPlantilla("lote_masajeador", MASAJEADOR, "pizarra", daysAgoAt(3, 12, 30), 3, { descuento: "", regalos: "" }),
   );
 }
@@ -537,6 +536,13 @@ function primeraPieza(l: LoteInt): Pieza | undefined {
   return piezasVivas(l)[0] ?? (l.modo === "sin_base" ? l.angulos[0]?.piezas[0] : undefined);
 }
 
+/** Hasta 3 miniaturas: la plantilla de cada pieza (el mock no genera imágenes) o la referencia. */
+function miniaturasDe(l: LoteInt): string[] {
+  if (l.modo === "referencia") return [l.entrada.referenciaUrl];
+  const urls = piezasVivas(l).map((p) => miniaturaDe(p.arte.layout.kind)).filter((u): u is string => !!u);
+  return [...new Set(urls)].slice(0, 3);
+}
+
 function resumenDe(l: LoteInt): LoteResumen {
   const vivas = piezasVivas(l);
   return {
@@ -545,12 +551,12 @@ function resumenDe(l: LoteInt): LoteResumen {
     titulo:
       l.modo === "plantilla"
         ? `${l.titulo} · ${plural(vivas.length, "anuncio", "anuncios")}`
-        : l.angulos.some((a) => a.propio)
+        : l.modo === "referencia" || l.angulos.some((a) => a.propio)
           ? l.titulo
           : `Sin base · ${plural(l.angulos.filter((a) => !a.descartado).length, "ángulo", "ángulos")}`,
     creadoEn: l.creadoEn,
     creditos: l.creditos,
-    fondos: vivas.slice(0, l.modo === "plantilla" ? 3 : 2).map((p) => p.arte.paleta.fondo),
+    miniaturas: miniaturasDe(l),
   };
 }
 
@@ -568,7 +574,9 @@ function entradaHistorial(l: LoteInt, scope: "ficha" | "todas", fichaId: string 
     detalle: otraFicha + detalle,
     at: l.creadoEn,
     estado: lote.terminado ? { tone: "success", texto: "Listo" } : { tone: "info", texto: `Generando ${pendientes} de ${lote.total}` },
-    thumb: p ? { kind: "stripes", colors: [p.arte.paleta.tinta, p.arte.paleta.fondo, p.arte.paleta.fondo, p.arte.paleta.acento] } : undefined,
+    thumb: miniaturasDe(l)[0]
+      ? { kind: "image", src: miniaturasDe(l)[0], alt: "" }
+      : p ? { kind: "stripes", colors: [p.arte.paleta.tinta, p.arte.paleta.fondo, p.arte.paleta.fondo, p.arte.paleta.acento] } : undefined,
     acciones: [
       { id: "usar_base", label: "Usar como base", icon: "copy" },
       { id: "renombrar", label: "Renombrar", icon: "edit" },
@@ -589,6 +597,23 @@ function svgDe(p: Pieza): string {
     `<text x="540" y="740" text-anchor="middle" font-family="Arial" font-size="32" fill="${p.arte.paleta.acento}">Vista simulada · la imagen real sale del generador</text>` +
     `</svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+/** Las dos versiones del copy simulado, con los datos de la ficha. */
+function copySimulado(f: Ficha, variante: number): { A: CopyBloque[]; B: CopyBloque[] } {
+  const b = f.beneficios[variante % Math.max(1, f.beneficios.length)] ?? f.nombre;
+  return {
+    A: [
+      { rol: "Titular", texto: corto(`${b}, desde el primer uso`, 48) },
+      { rol: "Bajada", texto: corto(`Para ${f.publico.toLowerCase() || "ti"}: ${f.problema.toLowerCase()}`, 70) },
+      { rol: "Botón", texto: "Pídelo hoy" },
+    ],
+    B: [
+      { rol: "Titular", texto: corto(`Adiós a ${f.problema.toLowerCase()}`, 48) },
+      { rol: "Bajada", texto: corto(`${f.nombre}: ${b.toLowerCase()}`, 70) },
+      { rol: "Botón", texto: "Comprar ahora" },
+    ],
+  };
 }
 
 // ── Puerto ───────────────────────────────────────────────────────────────
@@ -620,6 +645,24 @@ export const mockAnuncios: AnunciosPort = {
     const f = fichaById(input.fichaId);
     if (!f) throw new Error("No encontramos la ficha activa. Elige una ficha en la barra de arriba.");
     const id = uid("lote");
+
+    if (input.modo === "referencia") {
+      const l: LoteInt = {
+        modo: "referencia",
+        id,
+        fichaId: f.id,
+        titulo: "Con mi referencia",
+        creadoEn: new Date().toISOString(),
+        creditos: 0,
+        entrada: { modo: "referencia", referenciaUrl: input.referenciaUrl },
+        lectura: "Un anuncio de producto con titular grande arriba, el producto al centro y un botón abajo.",
+        copy: copySimulado(f, 0),
+        elegida: null,
+        pieza: null,
+      };
+      lotes.unshift(l);
+      return toLote(l);
+    }
 
     if (input.modo === "plantilla") {
       const p = plantillaPorId(input.plantillaId);
@@ -688,6 +731,44 @@ export const mockAnuncios: AnunciosPort = {
       angulos,
     };
     lotes.unshift(l);
+    return toLote(l);
+  },
+
+  async subirReferencia(file) {
+    await delay(400);
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw new Error("Sube la referencia en JPG, PNG o WebP.");
+    return URL.createObjectURL(file);
+  },
+
+  async otroCopy(loteId) {
+    await delay(900);
+    const l = buscar(loteId);
+    if (l.modo !== "referencia") throw new Error("Este lote no tiene copy para reescribir.");
+    const f = fichaById(l.fichaId);
+    if (!f) throw new Error("No encontramos la ficha de este lote.");
+    l.copy = copySimulado(f, (l.copy.A[0]?.texto.length ?? 0) + 1);
+    return toLote(l);
+  },
+
+  async elegirCopy(loteId, version) {
+    await delay(300);
+    const l = buscar(loteId);
+    if (l.modo !== "referencia") throw new Error("Este lote no tiene copy para elegir.");
+    const f = fichaById(l.fichaId);
+    if (!f) throw new Error("No encontramos la ficha de este lote.");
+    charge(1);
+    l.elegida = version;
+    l.creditos += 1;
+    const [titulo, bajada] = l.copy[version];
+    const jobId = startJob({ tool: "generador-anuncios", titulo: "Con mi referencia · 1 anuncio", total: 1, msPerPiece: MS_POR_ANUNCIO });
+    l.pieza = {
+      id: uid("ad"),
+      numero: 1,
+      ajustes: AJUSTES_POR_ANUNCIO,
+      jobId,
+      idx: 0,
+      arte: arte({ kind: "libre", titulo: titulo?.texto ?? f.nombre, bajada: bajada?.texto ?? "", ilustracion: "Ilustración · como en tu referencia", cta: "Ver la oferta →" }),
+    };
     return toLote(l);
   },
 

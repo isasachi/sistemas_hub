@@ -1,6 +1,7 @@
 "use client";
 
-import { Check } from "lucide-react";
+import { useRef } from "react";
+import { Check, ImagePlus } from "lucide-react";
 import { CATEGORIES } from "@ph/shared";
 import { Button, ChipGroup, Input, RadioCard, Segmented, Select, Skeleton, StatusLine } from "@/components/ds";
 import { FichaCard, GenerateBar, PanelSection } from "@/components/tool/ToolLayout";
@@ -9,7 +10,6 @@ import { motivoPorFicha } from "@/lib/client/requisitos";
 import type { PlantillaAnuncio } from "@/lib/client/ports";
 import type { Ficha } from "@/lib/client/types";
 import { cn } from "@/lib/utils";
-import { AdPreview } from "./AdPreview";
 import { CONCIENCIAS, type AnunciosForm } from "./form";
 
 const NICHOS = CATEGORIES.map((c) => ({ value: c.id, label: c.label }));
@@ -45,7 +45,8 @@ function PlantillaCard({
           bloqueada && "opacity-50",
         )}
       >
-        <AdPreview arte={p.muestra} label={`Plantilla ${p.nombre}`} />
+        {/* eslint-disable-next-line @next/next/no-img-element -- PNG del catálogo en Storage */}
+        <img src={p.miniatura} alt={`Plantilla ${p.nombre}`} loading="lazy" className="block aspect-[4/5] w-full bg-raised object-cover" />
         {selected && (
           <span className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-canvas text-ink" aria-hidden>
             <Check className="h-3.5 w-3.5" />
@@ -63,6 +64,49 @@ function PlantillaCard({
   );
 }
 
+/** El anuncio de referencia del modo "Mi referencia": la vista previa o el botón para subirlo. */
+function ReferenciaSlot({
+  url,
+  onSubir,
+  subiendo,
+  error,
+}: {
+  url: string;
+  onSubir: (file: File) => void;
+  subiendo: boolean;
+  error: string | null;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div className="flex flex-col gap-3">
+      {url && (
+        <div className="overflow-hidden rounded-control border border-line-strong bg-raised">
+          {/* eslint-disable-next-line @next/next/no-img-element -- la referencia está en Storage */}
+          <img src={url} alt="Tu anuncio de referencia" className="mx-auto block max-h-80 w-auto object-contain" />
+        </div>
+      )}
+      <input
+        ref={input}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) onSubir(file);
+          e.target.value = "";
+        }}
+      />
+      <div className="flex flex-wrap items-center gap-3">
+        <Button variant="secondary" icon={<ImagePlus className="h-4 w-4" aria-hidden />} loading={subiendo} onClick={() => input.current?.click()}>
+          {subiendo ? "Subiendo…" : url ? "Cambiar la referencia" : "Subir un anuncio"}
+        </Button>
+        <p className="text-small text-ink-subtle">JPG, PNG o WebP, hasta 10 MB.</p>
+      </div>
+      {error && <StatusLine tone="danger">{error}</StatusLine>}
+    </div>
+  );
+}
+
 export function PanelAnuncios({
   form,
   set,
@@ -71,6 +115,9 @@ export function PanelAnuncios({
   onGenerar,
   generando,
   error,
+  onSubirReferencia,
+  subiendoReferencia,
+  errorReferencia,
 }: {
   form: AnunciosForm;
   set: (patch: Partial<AnunciosForm>) => void;
@@ -79,12 +126,16 @@ export function PanelAnuncios({
   onGenerar: () => void;
   generando: boolean;
   error: string | null;
+  onSubirReferencia: (file: File) => void;
+  subiendoReferencia: boolean;
+  errorReferencia: string | null;
 }) {
   const esPlantilla = form.modo === "plantilla";
+  const esReferencia = form.modo === "referencia";
   const cantidad = esPlantilla ? form.cantidadPlantilla : form.cantidadSinBase;
   const elegida = plantillas?.find((p) => p.id === form.plantillaId);
   const bloqueadaElegida = elegida ? plantillaBloqueada(elegida, ficha) : false;
-  const faltaAngulo = !esPlantilla && form.anguloModo === "definido" && !form.anguloTexto.trim();
+  const faltaAngulo = form.modo === "sin_base" && form.anguloModo === "definido" && !form.anguloTexto.trim();
 
   // Sin la foto del producto del usuario el anuncio mostraría uno inventado.
   const faltaEnFicha = motivoPorFicha("generador-anuncios", ficha);
@@ -92,7 +143,9 @@ export function PanelAnuncios({
     ? "Crea una ficha para generar anuncios."
     : faltaEnFicha
       ? `${faltaEnFicha}: genérala en Branding o súbela en la ficha.`
-      : esPlantilla && !elegida
+      : esReferencia && !form.referenciaUrl
+        ? "Sube el anuncio que quieres replicar."
+        : esPlantilla && !elegida
         ? "Elige una plantilla."
         : esPlantilla && bloqueadaElegida
           ? "Esa plantilla pide testimonios reales. Agrégalos a la ficha o elige otra."
@@ -114,12 +167,27 @@ export function PanelAnuncios({
         value={form.modo}
         onChange={(modo) => set({ modo })}
         options={[
-          { value: "plantilla", label: "Desde una plantilla ganadora" },
-          { value: "sin_base", label: "No tengo base" },
+          { value: "plantilla", label: "Plantilla" },
+          { value: "sin_base", label: "Sin base" },
+          { value: "referencia", label: "Referencia" },
         ]}
       />
 
-      {esPlantilla ? (
+      {esReferencia ? (
+        <>
+          <PanelSection
+            label="Tu anuncio de referencia"
+            id="anuncios-referencia"
+            hint="Sube un anuncio que te guste. La IA lo lee, escribe dos versiones del copy para tu producto y replica el diseño."
+          >
+            <ReferenciaSlot url={form.referenciaUrl} onSubir={onSubirReferencia} subiendo={subiendoReferencia} error={errorReferencia} />
+          </PanelSection>
+
+          <PanelSection label="Producto" id="anuncios-producto">
+            <FichaCard tool="generador-anuncios" detalle="Foto, problema, beneficios y público vienen de la ficha activa." />
+          </PanelSection>
+        </>
+      ) : esPlantilla ? (
         <>
           <PanelSection label="Plantillas del equipo" id="anuncios-plantillas" hint="Salen de anuncios que ya están funcionando. El equipo las actualiza.">
             {plantillas ? (
@@ -246,7 +314,15 @@ export function PanelAnuncios({
         </>
       )}
 
-      <GenerateBar note={esPlantilla ? "Cada anuncio tarda alrededor de un minuto." : "Proponer los ángulos no gasta créditos."}>
+      <GenerateBar
+        note={
+          esReferencia
+            ? "Leer la referencia y escribir el copy no gasta créditos. Tarda alrededor de medio minuto."
+            : esPlantilla
+              ? "Cada anuncio tarda alrededor de un minuto."
+              : "Proponer los ángulos no gasta créditos."
+        }
+      >
         {(error || motivoDeshabilitado) && (
           <StatusLine tone={error ? "danger" : "warning"}>{error ?? motivoDeshabilitado}</StatusLine>
         )}
@@ -254,12 +330,12 @@ export function PanelAnuncios({
           variant="primary"
           size="lg"
           block
-          cost={cantidad}
+          cost={esReferencia ? undefined : cantidad}
           loading={generando}
-          disabled={!!motivoDeshabilitado}
+          disabled={!!motivoDeshabilitado || (esReferencia && subiendoReferencia)}
           onClick={onGenerar}
         >
-          Generar {plural(cantidad, "anuncio", "anuncios")}
+          {esReferencia ? "Escribir el copy" : `Generar ${plural(cantidad, "anuncio", "anuncios")}`}
         </Button>
       </GenerateBar>
     </>

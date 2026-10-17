@@ -3,17 +3,20 @@ import type { HistoryPort } from "../types";
 
 // Contrato del Generador de anuncios.
 //
-// Dos modos de armar un LOTE de anuncios para la ficha activa:
+// Tres modos de armar un LOTE de anuncios para la ficha activa:
 //  · "plantilla": el usuario elige una plantilla ganadora del equipo y la
 //    oferta; salen N anuncios con ese mismo esqueleto.
 //  · "sin_base": la IA propone 3 ángulos (o usa el que escribió el usuario) y
 //    genera anuncios por ángulo, cada uno con el formato que mejor le calza.
+//  · "referencia": el flujo de siempre — el usuario sube un anuncio que le
+//    gusta, la IA escribe dos versiones del copy, elige una y sale UN anuncio
+//    que replica la referencia con su producto.
 //
 // Un lote es un trabajo largo (≈ 1 min por anuncio): `generar` devuelve el
 // lote recién creado con sus anuncios en cola y la vista lo relee con
 // `lote(id)` cada pocos segundos hasta que `terminado` es true.
 
-export type AnuncioModo = "plantilla" | "sin_base";
+export type AnuncioModo = "plantilla" | "sin_base" | "referencia";
 
 /** Nivel de conciencia del público al que va el anuncio. */
 export type Conciencia = "frio" | "tibio" | "caliente";
@@ -124,8 +127,11 @@ export interface PlantillaAnuncio {
   testimoniosRequeridos: 0 | 1 | 2;
   /** "Pide una cita real de cliente". null = sin condición. */
   condicion: string | null;
-  /** La plantilla con sus casillas a la vista ("[PROBLEMA]"), para la miniatura. */
-  muestra: AdArte;
+  /**
+   * La plantilla exportada del canvas de Claude Design, con sus casillas a la
+   * vista ("[PROBLEMA]"). Es la misma imagen que ve el modelo de referencia.
+   */
+  miniatura: string;
 }
 
 // ── Entradas ─────────────────────────────────────────────────────────────
@@ -149,7 +155,13 @@ export interface EntradaSinBase {
   cantidad: number;
 }
 
-export type Entrada = EntradaPlantilla | EntradaSinBase;
+export interface EntradaReferencia {
+  modo: "referencia";
+  /** El anuncio de referencia, ya subido al bucket (`subirReferencia`). */
+  referenciaUrl: string;
+}
+
+export type Entrada = EntradaPlantilla | EntradaSinBase | EntradaReferencia;
 
 // ── Lotes ────────────────────────────────────────────────────────────────
 
@@ -197,7 +209,27 @@ export interface LoteSinBase extends LoteBase {
   angulos: Angulo[];
 }
 
-export type Lote = LotePlantilla | LoteSinBase;
+/** Un bloque de texto del copy: su rol ("Titular") y lo que dice. */
+export interface CopyBloque {
+  rol: string;
+  texto: string;
+}
+
+export interface LoteReferencia extends LoteBase {
+  modo: "referencia";
+  entrada: EntradaReferencia;
+  /** "copy" = esperando que el usuario elija una versión; "anuncio" = ya eligió y se generó (o se está generando). */
+  etapa: "copy" | "anuncio";
+  /** Lo que la IA leyó de la referencia, en una o dos frases. */
+  lectura: string;
+  /** Las dos versiones del copy. A = nuevo inspirado en la referencia; B = la referencia con los datos de tu producto. */
+  copy: { A: CopyBloque[]; B: CopyBloque[] } | null;
+  elegida: "A" | "B" | null;
+  /** El anuncio, desde que se eligió el copy. */
+  anuncio: Anuncio | null;
+}
+
+export type Lote = LotePlantilla | LoteSinBase | LoteReferencia;
 
 /** Tarjeta de "Lotes anteriores". */
 export interface LoteResumen {
@@ -207,8 +239,8 @@ export interface LoteResumen {
   titulo: string;
   creadoEn: string;
   creditos: number;
-  /** Color de fondo de hasta 3 anuncios, para las miniaturas. */
-  fondos: string[];
+  /** Hasta 3 imágenes: los anuncios listos o, mientras no hay, la plantilla o la referencia. */
+  miniaturas: string[];
 }
 
 /** Archivo para descargar (URL firmada en el backend real). */
@@ -227,11 +259,19 @@ export interface AnunciosPort {
   /** Lotes de la ficha, más reciente primero, para la fila "Lotes anteriores". */
   anteriores(fichaId: string): Promise<LoteResumen[]>;
   /**
-   * Crea el lote y encola sus anuncios. Cobra 1 crédito por anuncio ANTES de
-   * generar; lanza "qué pasó y qué hacer" si no alcanzan. En "sin base",
-   * proponer los ángulos no se cobra.
+   * Crea el lote y encola sus anuncios. Comprueba que alcancen los créditos
+   * (1 por anuncio) y lanza "qué pasó y qué hacer" si no; cada anuncio se
+   * cobra al terminar bien. En "sin base", proponer los ángulos no se cobra.
+   * En "referencia" lee la referencia y escribe el copy (gratis): el lote
+   * vuelve en la etapa "copy".
    */
   generar(input: Entrada & { fichaId: string }): Promise<Lote>;
+  /** Sube el anuncio de referencia directo al bucket. Devuelve su URL. */
+  subirReferencia(file: File): Promise<string>;
+  /** "referencia": vuelve a escribir las dos versiones del copy. Gratis. */
+  otroCopy(loteId: string, precision: string): Promise<Lote>;
+  /** "referencia": genera el anuncio con la versión elegida. 1 crédito al terminar. */
+  elegirCopy(loteId: string, version: "A" | "B"): Promise<Lote>;
   /** Regenera un anuncio con una instrucción. 1 crédito; gasta un ajuste. */
   ajustar(loteId: string, anuncioId: string, instruccion: string): Promise<Lote>;
   /** Encola 2 anuncios más del ángulo. 2 créditos. */

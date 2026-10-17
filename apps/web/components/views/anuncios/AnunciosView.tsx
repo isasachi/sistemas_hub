@@ -13,6 +13,7 @@ import type { HistoryPort } from "@/lib/client/types";
 import { aEntrada, CONCIENCIAS, desdeEntrada, FORM_INICIAL, nichoLabel, type AnunciosForm } from "./form";
 import { PanelAnuncios } from "./PanelAnuncios";
 import { ResultadoPlantilla } from "./ResultadoPlantilla";
+import { ResultadoReferencia } from "./ResultadoReferencia";
 import { ResultadoSinBase } from "./ResultadoSinBase";
 
 const POLL_MS = 2000;
@@ -26,6 +27,10 @@ function deCuando(iso: string) {
 }
 
 function subtitulo(l: Lote): string {
+  if (l.modo === "referencia") {
+    if (l.etapa === "copy") return l.copy ? "Leímos tu referencia: elige la versión del copy y sale tu anuncio." : "Tu referencia todavía no tiene copy.";
+    return l.terminado ? `Tu anuncio ${deCuando(l.creadoEn)} con el diseño de tu referencia.` : "Generando tu anuncio con el diseño de tu referencia.";
+  }
   if (l.modo === "plantilla") {
     const estado = l.terminado ? (l.total === 1 ? "listo" : `los ${l.total} listos`) : `${l.listos} de ${l.total} listos`;
     return `Lote ${deCuando(l.creadoEn)} con la plantilla ${l.plantilla.nombre}: ${estado}.`;
@@ -146,7 +151,24 @@ export function AnunciosView() {
     }
     const r = await port.descartarAngulo(actual.id, anguloId);
     mostrar(r.lote);
-    if (r.devueltos > 0) setAviso(`Descartaste el ángulo antes de generarlo: te devolvimos ${plural(r.devueltos, "crédito", "créditos")}.`);
+    if (r.devueltos > 0) {
+      const uno = r.devueltos === 1;
+      setAviso(`Descartaste el ángulo: ${plural(r.devueltos, "anuncio", "anuncios")} en cola no se ${uno ? "genera" : "generan"} ni se ${uno ? "cobra" : "cobran"}.`);
+    }
+  });
+
+  const subirReferencia = useAction(async (file: File) => {
+    set({ referenciaUrl: await port.subirReferencia(file) });
+  });
+
+  const otroCopy = useAction(async (precision: string) => {
+    if (!actual) return;
+    mostrar(await port.otroCopy(actual.id, precision));
+  });
+
+  const elegirCopy = useAction(async (version: "A" | "B") => {
+    if (!actual) return;
+    mostrar(await port.elegirCopy(actual.id, version));
   });
 
   const descargar = useAction(async (loteId: string, anuncioId?: string) => {
@@ -257,9 +279,26 @@ export function AnunciosView() {
   } else if (!actual) {
     resultados = (
       <EmptyState title="Tus anuncios aparecen acá">
-        Elige una plantilla que ya está funcionando, o cuéntale a la IA a quién le hablas y deja que proponga los ángulos. Cada anuncio
-        aparece en cuanto está listo.
+        Elige una plantilla que ya está funcionando, cuéntale a la IA a quién le hablas y deja que proponga los ángulos, o sube un anuncio
+        que te guste para replicarlo con tu producto. Cada anuncio aparece en cuanto está listo.
       </EmptyState>
+    );
+  } else if (actual.modo === "referencia") {
+    resultados = (
+      <ResultadoReferencia
+        lote={actual}
+        anteriores={(anteriores.data ?? []).filter((x) => x.id !== actual.id)}
+        onAbrirLote={abrirLote}
+        onElegir={(v) => void elegirCopy.run(v)}
+        eligiendo={elegirCopy.pending}
+        onOtroCopy={(p) => void otroCopy.run(p)}
+        escribiendo={otroCopy.pending}
+        onDescargar={(anuncioId) => void descargar.run(actual.id, anuncioId)}
+        descargando={descargar.pending}
+        onAjustar={async (id, txt) => (await ajustar.run(id, txt)) === true}
+        ajustando={ajustar.pending}
+        error={elegirCopy.error ?? otroCopy.error ?? ajustar.error ?? descargar.error}
+      />
     );
   } else if (actual.modo === "plantilla") {
     resultados = (
@@ -301,12 +340,15 @@ export function AnunciosView() {
           onGenerar={() => void generar.run()}
           generando={generar.pending}
           error={generar.error}
+          onSubirReferencia={(file) => void subirReferencia.run(file)}
+          subiendoReferencia={subirReferencia.pending}
+          errorReferencia={subirReferencia.error}
         />
       }
     >
       <ToolHeader
         title="Generador de anuncios"
-        subtitle={actual ? subtitulo(actual) : "Elige una plantilla ganadora o deja que la IA proponga los ángulos."}
+        subtitle={actual ? subtitulo(actual) : "Elige una plantilla ganadora, deja que la IA proponga los ángulos o replica un anuncio que te guste."}
         actions={<HistoryButton count={historial.data?.length} onClick={() => setHistorialOpen(true)} expanded={historialOpen} />}
       />
       {resultados}

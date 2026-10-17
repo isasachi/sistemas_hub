@@ -12,6 +12,7 @@ import { httpFichas } from "./http/fichas";
 import { createHttpBuscador } from "./http/buscador";
 import { httpCredits } from "./http/credits";
 import { httpCalculadora } from "./http/calculadora";
+import { httpAnuncios } from "./http/anuncios";
 
 /**
  * EL PUNTO DE RECABLEADO.
@@ -19,8 +20,8 @@ import { httpCalculadora } from "./http/calculadora";
  * Cada puerto se reemplaza acá por su implementación HTTP (`http/<tool>.ts`),
  * de a uno: las vistas no se tocan.
  *
- *   cableado   → fichas, buscador, créditos, calculadora (2026-10-14)
- *   simulado   → trabajos, anuncios, video, branding, landing
+ *   cableado   → fichas, buscador, créditos, calculadora (2026-10-14), anuncios (2026-10-16)
+ *   simulado   → trabajos, video, branding, landing
  *
  * ⚠️ Créditos reales + herramientas simuladas: los cobros del mock NO bajan el
  * número de la barra (no escriben `ph_gen_usage`). Es correcto: no se gastó nada.
@@ -38,7 +39,7 @@ export function createPorts({ tier, demo }: { tier: Tier; demo: boolean }): HubP
     credits: demo ? mockCredits : httpCredits,
     buscador: demo ? mockBuscador : createHttpBuscador(tier),
     calculadora: demo ? mockCalculadora : httpCalculadora,
-    anuncios: mockAnuncios,
+    anuncios: demo ? mockAnuncios : httpAnuncios,
     video: mockVideo,
     branding: mockBranding,
     landing: mockLanding,
