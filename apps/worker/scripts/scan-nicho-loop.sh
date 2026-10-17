@@ -23,6 +23,10 @@
 #   PH_SIN_LLM=1       barrido SIN veredicto de nicho (scan-nicho --sin-llm): mide y marca
 #                      sin_verificar, sin pisar lo que el modelo ya juzgó. Sin LLM no hay
 #                      pre-flight de saldo (decisión del dueño, 2026-10-16).
+#   PH_HIBRIDO=1       barrido con el VEREDICTO HÍBRIDO (scan-nicho --hibrido, desde 2026-10-17):
+#                      filtros por embeddings locales, el LLM solo para el sello (12 por nicho)
+#                      y gpt-5.4-nano para el nombre del resto. Tampoco hace pre-flight: sin
+#                      saldo se DEGRADA (queda sin sellos ni nombres), no se frena.
 #   PH_EGRESS_PROHIBIDA=<ip>  si está puesta, antes de cada nicho se comprueba que
 #                      la salida NO sea esa IP (la pública del VPS cuando se sale
 #                      por un túnel). Si lo es, termina con 3: nunca se le pega a
@@ -45,6 +49,9 @@ LIMIT="${LIMIT:-40}"
 EXTRA="${EXTRA:-}"
 SIN_LLM="${PH_SIN_LLM:-0}"
 [ "$SIN_LLM" = 1 ] && EXTRA="$EXTRA --sin-llm"
+HIBRIDO="${PH_HIBRIDO:-0}"
+[ "$HIBRIDO" = 1 ] && [ "$SIN_LLM" != 1 ] && EXTRA="$EXTRA --hibrido"
+MODO=$([ "$SIN_LLM" = 1 ] && echo ' · SIN LLM' || { [ "$HIBRIDO" = 1 ] && echo ' · HÍBRIDO'; })
 LOTE="${PH_LOTE:-10}"
 ENFRIAR="${PH_ENFRIAR:-900}"
 MAX_FALLOS="${PH_MAX_FALLOS:-2}"
@@ -62,9 +69,9 @@ fin=$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/worker-ciclo/fin" 2>/dev/null |
 if [ "$ini" -le "$fin" ]; then
   bash scripts/ciclo.sh marcar-inicio
   ini=$(bash scripts/ciclo.sh inicio)
-  log "════ BARRIDO NUEVO · conc $PH_CONCURRENCY · países $PAISES · lote $LOTE$([ "$SIN_LLM" = 1 ] && echo ' · SIN LLM') ════"
+  log "════ BARRIDO NUEVO · conc $PH_CONCURRENCY · países $PAISES · lote $LOTE$MODO ════"
 else
-  log "════ retomo el barrido en curso (empezó hace $(( ($(date +%s) - ini) / 3600 )) h)$([ "$SIN_LLM" = 1 ] && echo ' · SIN LLM') ════"
+  log "════ retomo el barrido en curso (empezó hace $(( ($(date +%s) - ini) / 3600 )) h)$MODO ════"
 fi
 
 egress_ok() {
@@ -75,7 +82,7 @@ egress_ok() {
 # Pre-flight de OpenAI: con el saldo en cero, scan-nicho quemaría sus navegaciones
 # en Meta para fallar recién en el veredicto. Se espera sin tocar Meta.
 saldo_ok() {
-  [ "$SIN_LLM" = 1 ] && return 0
+  [ "$SIN_LLM" = 1 ] || [ "$HIBRIDO" = 1 ] && return 0
   while true; do
     npx tsx scripts/openai-salud.ts
     case $? in

@@ -3,6 +3,7 @@
 //   npx tsx scripts/scan-nicho.ts --niche acne
 //   npx tsx scripts/scan-nicho.ts --niche acne --paises MX,EC,CO,CL,AR --limit 60
 //   npx tsx scripts/scan-nicho.ts --niche acne --sin-llm     (mide, no verifica el nicho)
+//   npx tsx scripts/scan-nicho.ts --niche acne --hibrido     (filtros + LLM solo para el sello)
 //   npx tsx scripts/scan-nicho.ts --niche acne --dry-run     (no escribe en la base)
 //
 // ── Reparto del trabajo ──────────────────────────────────────────────────────
@@ -28,6 +29,13 @@
 // ⚠️ COSTO: el LLM solo acá, 1 llamada por candidato medido. El motor lo elige
 // `juezDelEntorno` (PH_NICHO_MOTOR=openai → gpt-5.6-luna; default Haiku), nunca
 // este script. Vercel solo lee. Ver AGENTS.md, reglas de costo.
+//
+// ── --hibrido (el modo del barrido desde 2026-10-17) ─────────────────────────
+// La medición corre SIN juez y el veredicto de los productos se decide al final, con el nicho
+// entero a la vista (`hibrido-nicho.ts`): dos filtros por embeddings locales, el LLM solo para los
+// 12 de más volumen y gpt-5.4-nano para el nombre y la descripción del resto. La fila del
+// ANUNCIANTE queda con el veredicto de código (`sin_verificar` o el descarte por share/lista negra).
+// Ver agents/buscador-productos.md, "Veredicto híbrido".
 import './bootstrap'
 import type { Page } from 'playwright'
 import {
@@ -43,8 +51,11 @@ import { juezDelEntorno, resumenOpenAI } from '../lib/product-hunter/nicho-verdi
 import { isLikelyService } from '../lib/product-hunter/competitors'
 import {
   seedKeywords, getNicheStatus, upsertRawProducts, saveRawVerdict, upsertRawNiche,
-  updateRawNicheAfterScrape, upsertRawClusters, isBlocked, descubrimientoSignal,
+  updateRawNicheAfterScrape, upsertRawClusters, isBlocked, descubrimientoSignal, clustersPreviosDelNicho, type RawClusterRow,
 } from '@ph/shared'
+import { veredictoHibrido, type ResumenHibrido } from '../lib/product-hunter/hibrido-nicho'
+import { cargarModelo, redactarConNano, usoNano, MODELO_NANO } from '../lib/product-hunter/veredicto-hibrido'
+import { embeber } from '../lib/product-hunter/embeddings'
 
 // Los 5 mercados del experimento. PE queda fuera a propósito: acá se busca lo
 // que AÚN NO está pautado en Perú. COUNTRIES (@ph/shared) no se toca porque el
@@ -157,17 +168,27 @@ async function main() {
   const paises = (val('--paises') ?? PAISES_DEFAULT.join(',')).split(',').map((p) => p.trim().toUpperCase()).filter(Boolean)
   const medirLimit = Number(val('--limit') ?? MEDIR_LIMIT)
   const sinLlm = args.includes('--sin-llm')
+  const hibrido = args.includes('--hibrido')
   const dryRun = args.includes('--dry-run')
+  if (sinLlm && hibrido) { console.error('--sin-llm y --hibrido no van juntos'); process.exit(1) }
 
   const keywords = await keywordsFor(niche)
   const terminos = [niche, ...keywords]
   console.log(
     `Nicho "${niche}" · ${keywords.length} keywords × ${paises.length} países (${paises.join('/')}) · ` +
-    `conc ${CONCURRENCY}${sinLlm ? ' · SIN LLM' : ''}${dryRun ? ' · DRY-RUN' : ''}`,
+    `conc ${CONCURRENCY}${sinLlm ? ' · SIN LLM' : ''}${hibrido ? ' · HÍBRIDO' : ''}${dryRun ? ' · DRY-RUN' : ''}`,
   )
+  // ANTES de medir: la medición reescribe las filas, y lo que el híbrido necesita saber (qué tiene
+  // juicio del LLM, qué ya tiene nombre) es lo de antes de esta corrida.
+  const previos = hibrido ? await clustersPreviosDelNicho(niche) : []
+  const modelo = hibrido ? cargarModelo() : null
 
   const { browser, pages } = await launchScraperContext(CONCURRENCY)
   const juez = juezDelEntorno(sinLlm)
+  // En el híbrido la medición no juzga: el juez se usa recién al final, solo para el sello.
+  const juezMedicion = hibrido ? null : juez
+  const productosDelNicho: RawClusterRow[] = []
+  let resumenHibrido: ResumenHibrido | null = null
   const tally = { monoproducto: 0, descartado: 0, sin_verificar: 0, pendiente: 0, inconcluso: 0, errores: 0 }
   // Los clusters se cuentan aparte: son los PRODUCTOS, y es donde cae el sello.
   const porProducto = { monoproducto: 0, descartado: 0, sin_verificar: 0 }
@@ -213,11 +234,11 @@ async function main() {
       // El rango sale del conteo real y el monoproducto del share determinista;
       // solo lo que pasa ese filtro gasta una llamada a Haiku. La regla vive en
       // scan-verify.ts, compartida con scan-base.ts.
-      const v = await juzgarAnunciante(juez, niche, cand.pageName, m)
+      const v = await juzgarAnunciante(juezMedicion, niche, cand.pageName, m)
       // Y aparte, un veredicto por PRODUCTO. La fila del anunciante se sigue
       // escribiendo igual: es el denominador con el que se estima cada cluster.
       const clusters = await clustersDeAnunciante(
-        juez, { niche, pageId: cand.pageId, advertiser: cand.pageName, country: cand.country }, l, m,
+        juezMedicion, { niche, pageId: cand.pageId, advertiser: cand.pageName, country: cand.country }, l, m,
       )
       if (!dryRun) {
         // País, anuncio y copy de ESTA lectura: el conteo se midió en `cand.country`
@@ -231,8 +252,9 @@ async function main() {
           kind: v.kind, share: m.share, product_name: v.productName,
           verdict_note: v.nota, senal_nicho: m.senal, product_path: m.dominante,
           ad_start_date: m.masViejo,
-        }, { conservarJuicio: sinLlm })
-        await upsertRawClusters(clusters, { conservarJuicio: sinLlm })
+        }, { conservarJuicio: sinLlm || hibrido })
+        // En el híbrido los productos se escriben al final, ya con su veredicto.
+        if (!hibrido) await upsertRawClusters(clusters, { conservarJuicio: sinLlm })
       }
       return { cand, m, estado: v.status, motivo: v.nota, clusters }
     })
@@ -261,11 +283,25 @@ async function main() {
         `${String(r.m!.adCount).padStart(5)} ads · ${String(Math.round(r.m!.share * 100)).padStart(3)}% ` +
         `· ${r.m!.senal.padEnd(7)} · ${String(r.m!.dominante ?? '').slice(0, 40)}${rango}`,
       )
+      if (hibrido) { productosDelNicho.push(...(r.clusters ?? [])); continue }
       for (const c of r.clusters ?? []) {
         porProducto[c.status as keyof typeof porProducto]++
         if (c.status === 'monoproducto') {
           sellados.push(`${c.product_name ?? c.cluster_key} — ${c.ad_count} ads (${c.muestra_n}/${c.muestra_tot})`)
         }
+      }
+    }
+
+    if (hibrido && productosDelNicho.length) {
+      const { filas, resumen } = await veredictoHibrido(niche, productosDelNicho, previos, {
+        modelo: modelo!, embeber, juez, redactar: redactarConNano, log: (s) => console.log(s),
+      })
+      resumenHibrido = resumen
+      // `conservarJuicio`: lo que ya juzgó el LLM no lo pisan ni un `sin_verificar` ni un filtro.
+      if (!dryRun) await upsertRawClusters(filas, { conservarJuicio: true })
+      for (const c of filas) {
+        porProducto[c.status as keyof typeof porProducto]++
+        if (c.status === 'monoproducto') sellados.push(`${c.product_name ?? c.cluster_key} — ${c.ad_count} ads (${c.muestra_n}/${c.muestra_tot})`)
       }
     }
 
@@ -283,6 +319,16 @@ async function main() {
     `${porProducto.descartado} descartados · ${porProducto.sin_verificar} sin verificar`,
   )
   for (const s of sellados) console.log(`    ✓ ${s}`)
+  if (resumenHibrido) {
+    const h = resumenHibrido
+    console.log(
+      `    híbrido: ${h.candidatos} pasaron el código · ${h.yaJuzgados} ya juzgados · ` +
+      `filtro físico ${h.filtroFisico} · filtro nicho ${h.filtroNicho}${h.sinHistoria ? ' (sin historia)' : ''} · ` +
+      `${h.alLlm} al LLM (${h.sellados} sellos) · ${h.nano} por nano · ${h.reusados} con nombre previo`,
+    )
+    for (const d of h.degradado) console.log(`    ⚠ degradado — ${d}`)
+    if (usoNano.llamadas) console.log(`    ${MODELO_NANO}: ${usoNano.llamadas} llamadas`)
+  }
   const gasto = resumenOpenAI()
   if (gasto) console.log(gasto)
   if (apiCaida) process.exitCode = 2

@@ -261,6 +261,18 @@ export async function juzgarCluster(
       nota: 'medido sin verificación de nicho',
     }
   }
+  return { ...(await sellar(juez, niche, advertiser, c)), medicion: m }
+}
+
+/**
+ * La pregunta al modelo sobre UN producto, sin los gates de código. La usa `juzgarCluster` y, en el
+ * veredicto híbrido, `scan-nicho --hibrido` para los que eligió para el sello: la MISMA regla de
+ * estado y la MISMA nota, que es lo que `juicio.ts` lee para saber qué es un juicio.
+ */
+export async function sellar(
+  juez: Juez, niche: string, advertiser: string | null,
+  c: { key: string; titulo: string | null; cuerpo: string | null },
+): Promise<Omit<Veredicto, 'medicion'>> {
   const v = await juez({
     niche, advertiser, productPath: c.key,
     textos: [c.titulo, c.cuerpo].filter((t): t is string => !!t),
@@ -275,7 +287,7 @@ export async function juzgarCluster(
     : v.motivo
   return {
     status, kind: v.kind, nota, productName: v.productName || null,
-    descripcion: v.descripcion || null, medicion: m,
+    descripcion: v.descripcion || null,
   }
 }
 

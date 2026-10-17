@@ -19,9 +19,11 @@ WorkingDirectory=/home/worker/sistemas_hub/apps/worker
 Environment=PH_CONCURRENCY=3
 Environment=PAISES=MX,CO,AR
 Environment=PH_LOTE=10
-# Sin veredicto de nicho por LLM (decisión del dueño, 2026-10-16): mide y marca sin_verificar,
-# sin pisar lo que el modelo ya juzgó. Sin LLM tampoco hay pre-flight de saldo de OpenAI.
-Environment=PH_SIN_LLM=1
+# Veredicto HÍBRIDO (decisión del dueño, 2026-10-16; en marcha desde 2026-10-17): filtros por
+# embeddings locales, el LLM solo para el sello (12 por nicho) y gpt-5.4-nano para el nombre del
+# resto, sin pisar lo que el modelo ya juzgó. Sin pre-flight de saldo: sin saldo se degrada.
+# (PH_SIN_LLM=1 en su lugar vuelve al barrido sin LLM.)
+Environment=PH_HIBRIDO=1
 #Environment=PH_EGRESS_PROHIBIDA=<IP_PUBLICA_DEL_VPS>
 ExecStart=/usr/bin/env bash scripts/scan-nicho-loop.sh
 SyslogIdentifier=scan-nicho

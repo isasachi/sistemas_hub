@@ -796,6 +796,41 @@ export async function countRawPending(): Promise<number> {
   return count ?? 0
 }
 
+/** Lo que ya hay de un producto: lo que el veredicto híbrido necesita antes de juzgar. */
+export interface ClusterPrevio {
+  page_id: string
+  cluster_key: string
+  status: string | null
+  verdict_note: string | null
+  product_name: string | null
+  descripcion: string | null
+  titulo: string | null
+  cuerpo: string | null
+  url: string | null
+}
+
+/**
+ * Todos los productos ya guardados de un nicho. El veredicto híbrido saca de acá la HISTORIA del
+ * nicho (lo que el LLM aprobó y descartó, para el filtro de pertenencia), qué ya tiene un juicio
+ * (no se le vuelve a gastar el LLM) y qué ya tiene nombre (no se le vuelve a gastar nano).
+ */
+export async function clustersPreviosDelNicho(niche: string): Promise<ClusterPrevio[]> {
+  const out: ClusterPrevio[] = []
+  for (let desde = 0; ; desde += 1000) {
+    const { data, error } = await getDb()
+      .from('ph_raw_clusters')
+      .select('page_id,cluster_key,status,verdict_note,product_name,descripcion,titulo,cuerpo,url')
+      .eq('niche', niche)
+      // Orden ESTABLE: sin ORDER BY las páginas de `range` se saltean o repiten filas.
+      .order('page_id').order('cluster_key')
+      .range(desde, desde + 999)
+    if (error) throw new Error(error.message)
+    out.push(...((data ?? []) as ClusterPrevio[]))
+    if (!data || data.length < 1000) break
+  }
+  return out
+}
+
 /** Los clusters con el veredicto previo copiado donde un `sin_verificar` nuevo lo pisaría. */
 async function conJuicioPrevio(rows: RawClusterRow[]): Promise<RawClusterRow[]> {
   const clave = (r: { niche: string; page_id: string; cluster_key: string }) => `${r.niche}|${r.page_id}|${r.cluster_key}`
@@ -811,7 +846,7 @@ async function conJuicioPrevio(rows: RawClusterRow[]): Promise<RawClusterRow[]> 
   }
   return rows.map((r) => {
     const prev = previos.get(clave(r))
-    if (!prev || !conservaJuicio(r.status ?? '', { status: prev.status ?? null, verdict_note: prev.verdict_note ?? null })) return r
+    if (!prev || !conservaJuicio({ status: r.status ?? null, verdict_note: r.verdict_note ?? null }, { status: prev.status ?? null, verdict_note: prev.verdict_note ?? null })) return r
     return { ...r, status: prev.status, kind: prev.kind ?? null, product_name: prev.product_name ?? null, descripcion: prev.descripcion ?? null, verdict_note: prev.verdict_note ?? null }
   })
 }
@@ -822,11 +857,11 @@ async function conJuicioPrevio(rows: RawClusterRow[]): Promise<RawClusterRow[]> 
  */
 export async function saveRawVerdict(v: RawVerdictInput, opts: { conservarJuicio?: boolean } = {}): Promise<void> {
   let conserva = false
-  if (opts.conservarJuicio && v.status === 'sin_verificar') {
+  if (opts.conservarJuicio && (v.status === 'sin_verificar' || (v.status === 'descartado' && (v.verdict_note ?? '').startsWith('filtro:')))) {
     const { data, error } = await getDb()
       .from('ph_raw_products').select('status,verdict_note').eq('niche', v.niche).eq('page_id', v.page_id).maybeSingle()
     if (error) throw new Error(error.message)
-    conserva = conservaJuicio(v.status, data as EstadoPrevio | null)
+    conserva = conservaJuicio({ status: v.status, verdict_note: v.verdict_note }, data as EstadoPrevio | null)
   }
   const { error } = await getDb()
     .from('ph_raw_products')

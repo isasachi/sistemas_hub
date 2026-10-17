@@ -61,7 +61,8 @@ async function exportar(): Promise<Fila[]> {
     for (let desde = 0; ; desde += 1000) {
       const { data, error } = await filtro(
         db.from('ph_raw_clusters').select('niche,page_id,cluster_key,titulo,cuerpo,url,name,senal_nicho,verdict_note,status'),
-      ).range(desde, desde + 999)
+      // ⚠️ Orden ESTABLE: sin ORDER BY las páginas se saltean o repiten filas (la 1ª corrida perdió ~1.600).
+      ).order('niche').order('page_id').order('cluster_key').range(desde, desde + 999)
       if (error) throw new Error(error.message)
       for (const r of data ?? []) {
         const e = etiquetaDe(r.status, r.verdict_note)
