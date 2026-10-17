@@ -8,13 +8,46 @@
 > de Google declarado por pieza. **Lo MEDIDO acá sigue valiendo** (qué prompt rechaza qué modelo,
 > qué encuadre se modera, qué campo vuelve vacío): lo que cambió es por dónde sale cada llamada.
 
-Replica un anuncio estático de referencia con el producto, el logo y el copy del usuario. Wizard de 5 pasos (referencia → producto → mercado → copy → imagen) **o chat**, los dos sobre el mismo núcleo (`lib/anuncios/core.ts`) y la misma fila de `sessions`. Rutas en `apps/web/app/api/generador-anuncios/sessions/[id]/*`, el instructivo maestro de imagen en `lib/prompts/step5.md`.
+Arma LOTES de anuncios estáticos 4:5 para la ficha activa, en tres modos: **plantilla** (N anuncios con una plantilla ganadora del catálogo), **sin base** (la IA propone ángulos y cada uno usa la plantilla que le calza o el formato libre) y **referencia** (el flujo de siempre: el usuario sube un anuncio que le gusta → copy A/B → UN anuncio que lo replica). Rutas en `apps/web/app/api/generador-anuncios/{lotes,plantillas,referencias,piezas}/**`; el front consume el puerto `lib/client/ports/anuncios.ts` por `lib/client/http/anuncios.ts`.
 
-## Arquitectura: núcleo + AI SDK + chat (2026-10-13)
+## Arquitectura: lotes + Workflow SDK + AI SDK (2026-10-16)
 
-**El TEXTO de anuncios sale por el AI SDK** (`lib/ai-sdk.ts`: `structured` y `reasoning`, el par del hub —`gemini-3.6-flash` → `gpt-5.4-nano`—, providers directos, sin Gateway). Es la parte genérica de `lib/landing-v2/models.ts` copiada tal cual; cuando landing v2 esté en main, importa de ahí y conserva solo su `DIRECTOR`. **La IMAGEN no se tocó**: `editImage`/`refineImage` → `generateImage` con su respaldo por pieza, la `SPANISH_RULE` y los tres candados del refine.
+| capa | dónde | qué hace |
+|---|---|---|
+| catálogo | `lib/anuncios/catalogo.ts` (puro, lo leen vista, mock y servidor) | ids, nombres, testimonios que pide cada plantilla y su PNG en el bucket |
+| plantillas | `lib/anuncios/plantillas.ts` (servidor) | casillas por plantilla (schemas del redactor), `verificarCasillas` y la instrucción de imagen armada EN CÓDIGO |
+| negocio | `lib/anuncios/lotes.ts`, `referencia.ts`, `cobro.ts` | valida, comprueba saldo, escribe filas y dice qué workflow lanzar |
+| datos | `lib/anuncios/lotes-db.ts` | `anuncio_lotes` / `anuncio_angulos` / `anuncio_piezas` y su traducción al contrato del front |
+| workflows | `lib/anuncios/workflows/{index,pasos}.ts` | `loteWorkflow` (insumos → redacción por grupo → imágenes de a 3), `ajusteWorkflow`, `referenciaWorkflow` |
+| lanzador | `lib/anuncios/lanzar.ts` | el ÚNICO `start()`; las rutas lo inyectan en el `Ctx` |
 
-**Toda la lógica vive en `lib/anuncios/core.ts`, una función por paso** (`analyzeReference`, `analyzeProduct`, `generateCopy`, `confirmCopy`, `generateAd`, `refineAd`). Las rutas son envoltorios delgados (`_lib.ts`: `load` + `errorResponse`) y las tools del chat llaman a las MISMAS funciones. **La cuota y los créditos se cobran DENTRO del núcleo** (`gate` antes, `record` después): si vivieran en las rutas, el chat generaría sin cobrar. La única excepción es la ruta SSE de `generate-image`, que hace el `gate` antes de abrir el stream —para que un 429 sea un 429 y no un evento dentro de un 200— y se lo pasa al núcleo como `gated`.
+⚠️ **UN LOTE NO ENTRA EN UNA FUNCIÓN DE VERCEL, y por eso hay un workflow.** 4 a 9 anuncios a ~1 min cada uno contra `maxDuration = 300`. El POST crea el lote con sus piezas `en_cola`, lanza el run y responde; la vista relee `GET /lotes/:id` cada 2 s. El run es durable (Workflow SDK 5, `withWorkflow` en `next.config.ts`): cada paso queda en su log y, si la función se cae, retoma desde el último paso terminado. Verificado en el build: `.next/diagnostics/workflows-manifest.json` lista los 3 workflows y los 6 pasos con `start()` dentro de `lanzar.ts` (no hace falta que esté en el archivo de la ruta). ⚠️ En Vercel exige **"Enable access to System Environment Variables"**: sin `VERCEL_DEPLOYMENT_ID` cae al Local World y todo run falla sobre el filesystem de solo lectura. El `proxy.ts` excluye `.well-known/workflow/`.
+
+⚠️ **LOS PASOS QUE GENERAN NO TIRAN** (`generarPieza`, `ajustarPieza`, `pasoReferencia`): marcan la pieza en `error` y devuelven. Un paso que tira se REINTENTA, y un reintento de imagen es otra imagen pagada; `imagen()` ya trae su respaldo adentro. Los que preparan (`prepararInsumos`, `redactar`) sí tiran: son texto y reintentarlos es lo correcto.
+
+⚠️ **EL CRÉDITO SE COBRA AL TERMINAR CADA ANUNCIO, NO AL CREAR EL LOTE.** Crear solo comprueba que alcancen (`exigirCreditos`, 1 por anuncio); cada pieza vuelve a pasar por `checkGenQuota` antes de generar y registra `anuncios-image` con `session_id` = **el id de la pieza**. Consecuencias: un anuncio que falla nunca se cobró, "Descartar antes de generar" no tiene nada que devolver (las piezas en cola pasan a `cancelado`), y el tope per-step de gen-quota (4 por `session_id`) da exacto 1 generación + 3 ajustes por anuncio. `Lote.creditos` se CUENTA de `ph_gen_usage`, no se guarda.
+
+⚠️ **LA INSTRUCCIÓN DE IMAGEN DE UNA PLANTILLA SE ARMA EN CÓDIGO, NO CON STEP5.** STEP5 existe porque una referencia del usuario es desconocida y hay que analizarla; las plantillas son NUESTRAS y su composición, tipografía y roles de color están escritos a mano en `plantillas.ts` mirando el canvas. Ahorra una llamada de texto por anuncio y deja la instrucción testeable (`plantillas.test.ts`). Imagen 1 = la plantilla, imagen 2 = el producto; la `PRODUCT_RULE` va pegada.
+
+⚠️ **LO QUE NO SE PUEDE INVENTAR LO PONE EL CÓDIGO.** La oferta (del panel), el precio y el precio tachado (de la ficha y el descuento), la marca de la pizarra, los sellos de confianza (`ficha.confianza`) y la garantía. Las citas de clientes las elige el redactor pero `verificarCasillas` exige que sean un fragmento LITERAL de un testimonio de la ficha. Lo que no tiene dato se BORRA de la pieza (`omitir` en la instrucción) y la plantilla tiene su PNG "sin oferta" para cuando no hay qué ofrecer o el tráfico es frío.
+
+**El redactor escribe las casillas de TODO un grupo en una llamada** (el lote de plantilla entero, o un ángulo): así los N anuncios salen distintos (`verificarCasillas` rechaza titulares repetidos). Un "2 más de este ángulo" pasa los titulares que ya existen para no repetirlos. Si tras 3 intentos sigue sin pasar, la pieza va a `error`: un corchete o una cita inventada impresos en el anuncio son peores que no generarlo.
+
+### Las plantillas salen de Claude Design
+
+Las cuatro (antes → después, pizarra comparativa, línea de tiempo + oferta, vidrio empañado) son anuncios ganadores reales rediseñados sin la marca del original en el canvas **"Plantillas de anuncios"** (https://claude.ai/artifact/6Tnf85BsoJ58NACxGiou68), con las casillas a la vista. **La MISMA imagen exportada es la miniatura del catálogo y la referencia que ve el modelo de imagen** (decisión del dueño, 2026-10-16). Para cambiarlas: editar el canvas → bajar sus `.dc.html` → `node apps/worker/scripts/exportar-plantillas-anuncios.mjs <carpeta>` (vive en el worker: es el único workspace con Playwright) → `scripts/seed-anuncios-plantillas.ts` → subir `PLANTILLAS_VERSION` en `catalogo.ts` (el path no cambia y el CDN sirve la vieja). Si se toca la composición en el canvas, se toca también su `DEFS` en `plantillas.ts`: la instrucción la describe con palabras.
+
+🔴 **Sin medir:** ninguna imagen generada todavía por este camino. Lo verificado es el contrato (tests), el build (manifiesto del workflow) y la vista contra el mock. Lo primero a mirar con una corrida real: si el modelo deja algún marcador del wireframe (líneas punteadas, rótulos grises, corchetes) y si respeta los `omitir`.
+
+### La foto del producto
+
+`fotoDelProducto` (`@ph/shared`): el mockup de Branding, una subida o, sin ninguna de las dos, **la de la tienda** (decisión del dueño, 2026-10-16). La de la tienda es el envase del ANUNCIANTE con su etiqueta: `requisitosDe` lo avisa sin bloquear. Las fotos de la tienda ya están en nuestro bucket (las copia `completar-fichas`), así que se bajan con `fetchAsBase64` como cualquier otra. El lote copia la foto a su carpeta y la escanea UNA vez (`prepararInsumos`: paleta, etiqueta, investigación de mercado).
+
+### Modo referencia
+
+El núcleo de siempre (`core.ts`, abajo) sobre una fila de `sessions` que ahora nace con `ficha_id`; el lote la indexa (`sesion_id`) y su única pieza refleja el anuncio para que la vista lo relea igual que los demás. **El producto ya no se pide**: nombre, problema, beneficios, público y foto salen de la ficha. La referencia la sube el navegador directo al bucket (`POST /referencias` firma; el body de Vercel no pasa de 4.5 MB). Leer la referencia + el producto + escribir el copy es síncrono y gratis (~25-30 s, `maxDuration = 300`); al elegir la versión se lanza `referenciaWorkflow`.
+
+**Toda la lógica del flujo de siempre vive en `lib/anuncios/core.ts`, una función por paso** (`analyzeReference`, `analyzeProduct`, `generateCopy`, `confirmCopy`, `generateAd`, `refineAd`). **La cuota y los créditos se cobran DENTRO del núcleo** (`gate` antes, `record` después). **La imagen sale por el AI SDK** (`imagen()` en `lib/ai-sdk.ts`: sunburst primario, nano-banana-2 de respaldo, la `SPANISH_RULE` de `lib/reglas-imagen.ts`); `editImage`/`refineImage` de `lib/gemini.ts` se borraron con eso. El ratio sigue saliendo de los bytes de la referencia (`ratioDe`).
 
 ⚠️ **LOS SCHEMAS QUE VIAJAN AL MODELO NO SON LOS DE `lib/types.ts`, y no se pueden unificar.** El AI SDK convierte zod con **`io: 'input'`** (verificado en `@ai-sdk/provider-utils`): un `.catch`, `.nullish()` u `.optional()` **saca el campo del `required`**, que es exactamente la ley de "lo que no se exige se omite en silencio". Los de `lib/types.ts` llevan `.nullable().catch(null)` porque re-parsean jsonb viejo, y eso con `z.toJSONSchema` a secas (modo output) dejaba el campo en `required`; por el AI SDK no. Por eso existe `lib/anuncios/schemas.ts` (`ReferenceAnalysisOut`, `ProductScanOut`, `CopyVersionsOut`): todo en `required`, lo opcional `.nullable()`, sin `.min`/`.refine`. El mismo schema va plano a Gemini y strict a OpenAI. La salida se re-parsea después con el schema de `types.ts`. Fijado en `core.test.ts` ("todo campo va en required").
 
@@ -38,7 +71,9 @@ El paso de pegar comentarios se eliminó (decisión del dueño, 2026-10-13). Lo 
 
 🟡 **El efecto sobre el copy es un indicio, no una medición**: 2 draws por brazo sobre una referencia. Con investigación el copy tiró a *"marcas de tus granitos"*, *"tono parejo"*; el control sin ella a *"hiperpigmentación"*, *"piel radiante"*. No hay corrida comparando contra comentarios reales.
 
-### El chat
+### El chat (retirado el 2026-10-16)
+
+Se retiró por decisión del dueño, junto con las rutas del asistente viejo (`sessions/[id]/*`), que ya no tenían interfaz. La columna `sessions.messages` sigue en la tabla y dejó de leerse. Lo que se aprendió armándolo sigue valiendo para cualquier agente que gaste créditos:
 
 `lib/anuncios/agent.ts`: un `ToolLoopAgent` con siete tools (`get_state`, `set_reference`, `set_product`, `write_copy`, `choose_copy`, `generate_ad`, `adjust_ad`) que envuelven el núcleo, con `thinkingLevel: high` para Gemini. **Wizard y chat comparten la fila** (a diferencia de landing v2, que tiene una sesión por vista): el toggle de `AdTool` remonta la vista y relee la sesión. El historial vive en `sessions.messages`; el cliente manda solo el mensaje nuevo. El turno de chat registra `anuncios-chat` (no gasta crédito, cuenta al backstop diario).
 
@@ -68,7 +103,6 @@ Cómo se llegó, porque cada intento anterior falló de una forma distinta:
 
 ⚠️ **El copy del chat lo dibuja la interfaz desde el resultado de `write_copy`**, no el modelo: lo que el usuario elige es exactamente lo que se guardó.
 
-🔴 **Sin verificar:** ni el chat ni el wizard nuevo corrieron end-to-end en el navegador (falta aplicar la migración), y no hay ninguna imagen generada por este camino. Lo medido es texto y conducción.
 
 **Diagnóstico 2026-08-15 (sesión `4c8f6c8b`) — cuatro fallos, cuatro causas distintas.** El usuario reportó un ad 16:9 sobre una referencia vertical, copy vago, el logo flotando al medio y un avatar hombre para un público "Mujeres de 20-40". Los cuatro se reprodujeron sobre los assets guardados de esa sesión y se arreglaron por separado.
 
