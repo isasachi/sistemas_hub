@@ -35,7 +35,7 @@ function subtitulo(s: VideoSesion | null): string {
     case "listo":
       return "Tu video está listo. Descarga los clips por separado o unidos en un solo video.";
     case "parcial":
-      return "El render terminó a medias. Reintenta los clips que faltan: no cuenta otra generación.";
+      return "El render terminó a medias. Reintenta los clips que faltan.";
   }
 }
 
@@ -227,10 +227,13 @@ export function VideoView() {
   // ── Panel ──────────────────────────────────────────────────────────
   const lanzado = !!visible && renderLanzado(visible);
   const refLista = visible?.referencia?.analisis.estado === "lista";
+  // El personaje es dato CRÍTICO del guion (la validación de la FASE 0 lo exige: su acento y su
+  // descripción salen de la foto), no solo del render.
   const faltaAdaptar = [
     !visible?.referencia && "el video de referencia",
     !entrada.angulo.trim() && "el ángulo",
     !entrada.problema.trim() && "el problema o deseo",
+    !visible?.personaje && "la foto del personaje",
   ].filter(Boolean) as string[];
   const puedeAdaptar = !!visible && refLista && faltaAdaptar.length === 0 && !lanzado;
   const hayPlan = !!visible?.plan;
@@ -325,9 +328,9 @@ export function VideoView() {
           >
             {visible?.estado === "adaptando" ? "Adaptando el guion" : hayPlan ? "Adaptar el guion otra vez" : "Adaptar el guion"}
           </Button>
-          {adaptar.error && (
+          {(adaptar.error ?? (visible?.estado !== "adaptando" ? visible?.adaptacionError : null)) && (
             <StatusLine tone="danger" size="small">
-              {adaptar.error}
+              {adaptar.error ?? visible?.adaptacionError}
             </StatusLine>
           )}
         </GenerateBar>
@@ -460,7 +463,7 @@ function SinReferencia({ onFile, busy, error }: { onFile: (f: File) => void; bus
   const pasos = [
     ["Sube la referencia", "Un video vertical que ya funciona. Lo desglosamos corte por corte: qué se ve, qué se dice y cuánto dura cada toma."],
     ["Escribe el ángulo y sube el personaje", "El guion conserva la estructura del original y cuenta tu producto con tu ángulo."],
-    ["Revisa el plan y apruébalo", "Es el único paso que gasta: una generación de tu cuota por video, no por clip."],
+    ["Revisa el plan y apruébalo", "Es el único paso que gasta: los clips se renderizan en tu cuenta de KIE."],
   ] as const;
   return (
     <EmptyState
@@ -529,8 +532,14 @@ function SiguientePaso({ s, entrada }: { s: VideoSesion; entrada: VideoEntrada }
     { ok: !!entrada.problema.trim(), texto: entrada.problema.trim() ? "Problema o deseo principal" : "Escribe el problema o deseo principal" },
     {
       ok: s.personaje?.avatar.estado === "listo",
-      texto: s.personaje ? (s.personaje.avatar.estado === "listo" ? "Avatar listo" : "Construyendo el avatar") : "Sube la foto del personaje (la necesitas para renderizar)",
-      opcional: true,
+      texto: s.personaje
+        ? s.personaje.avatar.estado === "listo"
+          ? "Avatar listo"
+          : s.personaje.avatar.estado === "error"
+            ? "No salió el avatar: sube otra foto del personaje"
+            : "Construyendo el avatar"
+        : "Sube la foto del personaje",
+      opcional: !!s.personaje && s.personaje.avatar.estado === "construyendo",
     },
   ];
   return (

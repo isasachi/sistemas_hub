@@ -53,8 +53,6 @@ type Interna = {
   descargado: boolean;
 };
 
-const cuota = { restantes: 7, limite: 10 };
-
 // ── Guiones ────────────────────────────────────────────────────────────
 
 type Linea = [dice: string, seVe: string];
@@ -67,7 +65,7 @@ function clipsDe(lineas: Linea[], grupos: number[], duraciones: number[]): ClipP
     for (let k = 0; k < cuantas; k++) {
       const [dice, seVe] = lineas[n];
       n += 1;
-      tomas.push({ n, dice, seVe });
+      tomas.push({ n, indice: n - 1, dice, seVe });
     }
     return { n: i + 1, duracionSeg: duraciones[i], tomas };
   });
@@ -360,10 +358,10 @@ function materializar(s: Interna): VideoSesion {
     },
     entrada: { ...s.entrada },
     adaptacion: adaptando ? Math.min(0.97, (now - (s.adaptandoDesde ?? now)) / ADAPTA_MS) : null,
+    adaptacionError: null,
     plan: plan && {
       clips: plan.map((c) => ({ ...c, tomas: c.tomas.map((t) => ({ ...t })) })),
       duracionSeg: plan.reduce((a, c) => a + c.duracionSeg, 0),
-      generaciones: 1,
       checks: checks(s, personajeListo),
     },
     clips,
@@ -490,14 +488,14 @@ export const mockVideo: VideoPort = {
     },
     async summary(fichaId) {
       const n = sesiones.filter((s) => s.fichaId === fichaId).length;
-      if (n === 0) return "Cada video cuenta como una generación de tu cuota.";
-      return `${plural(n, "video", "videos")} para esta ficha. Cada uno cuenta como una generación de tu cuota.`;
+      if (n === 0) return "Los videos se renderizan en tu cuenta de KIE.";
+      return `${plural(n, "video", "videos")} para esta ficha. Se renderizan en tu cuenta de KIE.`;
     },
   },
 
   async cuenta(): Promise<VideoCuenta> {
     await delay(80);
-    return { kieConectada: true, cuota: { ...cuota } };
+    return { kieConectada: true };
   },
 
   async actual(fichaId) {
@@ -606,10 +604,6 @@ export const mockVideo: VideoPort = {
     if (v.estado !== "esperando_aprobacion" || !v.plan) throw new Error("Este plan ya no está esperando aprobación. Recarga la página.");
     const bloqueo = v.plan.checks.find((c) => !c.ok && c.bloquea);
     if (bloqueo) throw new Error(`Falta un paso antes de renderizar: ${lowerFirst(bloqueo.ayuda ?? bloqueo.label)}`);
-    if (cuota.restantes < v.plan.generaciones) {
-      throw new Error("Ya usaste todas las generaciones de video de este período. Revisa tu plan en Mi cuenta.");
-    }
-    cuota.restantes -= v.plan.generaciones;
     s.aprobado = true;
     lanzar(s, s.clips.map((_, i) => i));
     return materializar(s);
@@ -622,7 +616,7 @@ export const mockVideo: VideoPort = {
     const i = clip - 1;
     const c = v.clips[i];
     if (!s.aprobado || !c) throw new Error("Ese clip no existe en este plan. Recarga la página.");
-    if (c.estado !== "sin_iniciar" && c.estado !== "error") throw new Error("Ese clip ya está en curso o listo.");
+    if (c.estado === "en_cola" || c.estado === "renderizando") throw new Error("Ese clip todavía se está renderizando. Espera a que termine.");
     lanzar(s, [i]);
     return materializar(s);
   },

@@ -1,12 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getVideoSession, updateVideoSession } from '@/lib/video-ads/db'
 import { uploadToStorage } from '@/lib/storage'
-import { callVideoAds } from '@/lib/video-ads/llm'
+import { escanearProducto } from '@/lib/video-ads/producto'
 import { checkGenQuota, recordGenQuota } from '@/lib/gen-quota'
 import { readUserId } from '@/lib/product-hunter/session'
-import { ProductScanSchema } from '@/lib/video-ads/types'
 import { STEP } from '@/lib/video-ads/steps'
-import type { Part } from '@google/genai'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -64,38 +62,9 @@ export async function POST(
     const bytes = Buffer.from(await productFile.arrayBuffer())
     const mimeType = productFile.type || 'image/jpeg'
 
-    const parts: Part[] = [
-      { inlineData: { mimeType, data: bytes.toString('base64') } },
-      {
-        text: [
-          `Product name: ${productName}`,
-          `What it does: ${whatItDoes}`,
-          `Target audience: ${targetAudience}`,
-          'Analyze the product image for a UGC video ad. The two description fields answer',
-          'DIFFERENT questions and must not be merged:',
-          '',
-          'productDescription — the physical OBJECT: shape, size in the hand, material,',
-          'closure, colors. Describe the object, never the photograph: no surface it rests',
-          'on, no shadow, no light direction, no camera angle, no background, and never',
-          'whether it floats. In the video someone holds it in a room.',
-          '',
-          'brandingDescription — a LETTER-BY-LETTER TRANSCRIPTION of the text printed on',
-          'the package: brand, product name, claims, ingredient list, dose, volume. Copy',
-          'what is written, in the language of the package; do NOT translate it and do NOT',
-          'describe the graphic style. "Minimalist, clinical, high-end dermatological look"',
-          'is a style description and is worthless here.',
-          'This field is the ONLY source the ad script has for what the product contains:',
-          'if an ingredient is not transcribed here, the script cannot name it, and a model',
-          'asked for one anyway will supply it from memory and get it wrong.',
-          '',
-          'Return ProductScan JSON.',
-        ].join('\n'),
-      },
-    ]
-
     const [productUrl, scan] = await Promise.all([
       uploadToStorage(id, bytes, mimeType, 'product'),
-      callVideoAds('product_scan', ProductScanSchema, parts),
+      escanearProducto({ mimeType, data: bytes.toString('base64') }, { productName, whatItDoes, targetAudience }),
     ])
 
     // `step` NO es monotónico acá (a diferencia de `inputs/route.ts`, que hace

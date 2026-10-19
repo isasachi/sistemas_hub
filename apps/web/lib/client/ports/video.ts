@@ -4,9 +4,9 @@ import type { HistoryPort } from "../types";
 //
 // Una SESIÓN es un video: una referencia vertical desglosada en cortes, la
 // entrada del usuario (ángulo, problema, restricciones), un personaje y el
-// guion adaptado, agrupado en clips. Lo único que gasta es aprobar el plan:
-// cuenta UNA generación de la cuota (por video, no por clip) y el render corre
-// en la cuenta de KIE del usuario.
+// guion adaptado, agrupado en clips. Lo único que gasta es aprobar el plan: el
+// render corre en la cuenta de KIE del usuario (no tiene cuota en el hub desde el
+// 2026-09-07; el único freno es el tope diario anti-abuso).
 //
 // Los estados intermedios (analizando, adaptando, renderizando) se leen con
 // polling a `obtener`: la vista no espera a que la promesa de una acción
@@ -47,8 +47,13 @@ export interface VideoEntrada {
 
 /** Una toma del guion: lo que se dice y lo que se ve. */
 export interface TomaGuion {
-  /** Número de toma en el guion (1…n), en el orden del original. */
+  /** Número de toma en el plan (1…n), único en todo el guion. */
   n: number;
+  /**
+   * La toma del guion de la que sale (0-based). Una toma larga se parte en varias del plan;
+   * al guardar, lo editado de todas sus partes vuelve a su toma de origen.
+   */
+  indice: number;
   dice: string;
   seVe: string;
 }
@@ -62,8 +67,11 @@ export interface ClipPlan {
 
 /** Verificaciones previas al render. Las calcula el backend, no el modelo. */
 export interface CheckPlan {
-  /** `foto`: la foto del producto del usuario (su mockup de marca o una que subió). */
-  id: "referencia" | "producto" | "foto" | "personaje" | "restricciones";
+  /**
+   * `foto`: la foto del producto del usuario (su mockup de marca o una que subió).
+   * `guion`: sin partes marcadas por completar (una marca que llega al render se lee en voz alta).
+   */
+  id: "referencia" | "producto" | "foto" | "personaje" | "guion" | "restricciones";
   label: string;
   ok: boolean;
   /** Si falla, ¿impide aprobar? */
@@ -75,8 +83,6 @@ export interface CheckPlan {
 export interface PlanRender {
   clips: ClipPlan[];
   duracionSeg: number;
-  /** Generaciones de la cuota que consume aprobarlo. Siempre 1: se cobra por video. */
-  generaciones: number;
   checks: CheckPlan[];
 }
 
@@ -121,6 +127,8 @@ export interface VideoSesion {
   entrada: VideoEntrada;
   /** Progreso 0–1 del guion mientras `estado === "adaptando"`. */
   adaptacion: number | null;
+  /** Por qué no salió la última adaptación (qué pasó + qué hacer), o null. */
+  adaptacionError: string | null;
   plan: PlanRender | null;
   /** Un estado por clip del plan, en el mismo orden. Vacío sin plan. */
   clips: ClipRender[];
@@ -130,8 +138,6 @@ export interface VideoSesion {
 export interface VideoCuenta {
   /** El render usa la key de KIE DEL USUARIO (se conecta en /cuenta). */
   kieConectada: boolean;
-  /** Generaciones de video del período. */
-  cuota: { restantes: number; limite: number };
 }
 
 /** Metadatos que la vista ya leyó del archivo antes de subirlo. */
@@ -144,7 +150,7 @@ export interface MetaVideo {
 export interface VideoPort {
   history: HistoryPort;
 
-  /** Estado de la key de KIE y de la cuota. */
+  /** Estado de la key de KIE. */
   cuenta(): Promise<VideoCuenta>;
 
   /** La sesión más reciente de la ficha (la que se abre al entrar), o null. */
@@ -178,17 +184,23 @@ export interface VideoPort {
    */
   adaptar(sesionId: string, entrada: VideoEntrada): Promise<VideoSesion>;
 
-  /** Guarda los textos editados a mano (DICE / SE VE). Solo antes de aprobar. */
+  /**
+   * Guarda lo que se DICE, editado a mano. Solo antes de aprobar. Lo que SE VE no se edita: entra
+   * en la huella del render y cambiarlo invalidaría clips ya pagados.
+   */
   guardarGuion(sesionId: string, clips: ClipPlan[]): Promise<VideoSesion>;
 
   /**
-   * Aprueba el plan y arranca el render de todos los clips. Consume
-   * `plan.generaciones` de la cuota (no créditos). Lanza si falta la key de KIE,
-   * si no queda cuota o si algún check que `bloquea` falla.
+   * Aprueba el plan y arranca el render de todos los clips en la cuenta de KIE
+   * del usuario (no créditos). Lanza si falta la key de KIE o si algún check que
+   * `bloquea` falla.
    */
   aprobar(sesionId: string): Promise<VideoSesion>;
 
-  /** Vuelve a lanzar un clip sin iniciar o con error. No consume otra generación. */
+  /**
+   * Vuelve a lanzar un clip: uno sin iniciar o con error, o uno ya listo que se quiere rehacer.
+   * Cada render gasta en la cuenta de KIE del usuario.
+   */
   reintentarClip(sesionId: string, clip: number): Promise<VideoSesion>;
 
   /**

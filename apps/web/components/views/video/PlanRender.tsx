@@ -80,7 +80,7 @@ function ClipGuion({
 }: {
   clip: ClipPlan;
   editando: boolean;
-  onChange: (n: number, campo: "dice" | "seVe", v: string) => void;
+  onChange: (n: number, v: string) => void;
 }) {
   return (
     <Card pad="md" className="flex flex-col bg-panel">
@@ -96,12 +96,10 @@ function ClipGuion({
             <>
               <label className="flex flex-col gap-1.5">
                 <span className="text-label font-bold uppercase tracking-[0.14em] text-ink-subtle">Dice · toma {t.n}</span>
-                <Textarea rows={2} value={t.dice} onChange={(e) => onChange(t.n, "dice", e.target.value)} />
+                <Textarea rows={2} value={t.dice} onChange={(e) => onChange(t.n, e.target.value)} />
               </label>
-              <label className="flex flex-col gap-1.5">
-                <span className="text-label font-bold uppercase tracking-[0.14em] text-ink-subtle">Se ve · toma {t.n}</span>
-                <Textarea rows={2} value={t.seVe} onChange={(e) => onChange(t.n, "seVe", e.target.value)} />
-              </label>
+              {/* Lo que se ve no se edita: entra en la huella del render. */}
+              <Fila label="Se ve">{t.seVe}</Fila>
             </>
           ) : (
             <>
@@ -124,15 +122,14 @@ export function PlanRender({ s, cuenta, a }: { s: VideoSesion; cuenta: VideoCuen
   const clips = editando ? borrador : plan.clips;
 
   const sinKie = cuenta && !cuenta.kieConectada;
-  const sinCuota = cuenta && cuenta.cuota.restantes < plan.generaciones;
   const bloqueo = plan.checks.find((c) => !c.ok && c.bloquea);
-  const vacio = editando && borrador.some((c) => c.tomas.some((t) => !t.dice.trim() || !t.seVe.trim()));
+  const vacio = editando && borrador.some((c) => c.tomas.some((t) => !t.dice.trim()));
   const faltan = s.clips.filter((c) => c.estado !== "listo").length;
 
-  const cambiar = (clipN: number) => (tomaN: number, campo: "dice" | "seVe", v: string) =>
+  const cambiar = (clipN: number) => (tomaN: number, v: string) =>
     setBorrador((prev) =>
       prev
-        ? prev.map((c) => (c.n !== clipN ? c : { ...c, tomas: c.tomas.map((t) => (t.n === tomaN ? { ...t, [campo]: v } : t)) }))
+        ? prev.map((c) => (c.n !== clipN ? c : { ...c, tomas: c.tomas.map((t) => (t.n === tomaN ? { ...t, dice: v } : t)) }))
         : prev,
     );
 
@@ -148,7 +145,6 @@ export function PlanRender({ s, cuenta, a }: { s: VideoSesion; cuenta: VideoCuen
         <dl className="m-0 grid grid-cols-2 gap-x-8 gap-y-4 sm:flex sm:flex-wrap sm:gap-x-10">
           <Cifra label="Clips">{n}</Cifra>
           <Cifra label="Duración">{plan.duracionSeg} s</Cifra>
-          <Cifra label="De tu cuota">{plural(plan.generaciones, "generación", "generaciones")}</Cifra>
           <Cifra label="Render" tone={sinKie ? "warning" : undefined}>
             {sinKie ? "Falta tu key de KIE" : "Tu cuenta de KIE"}
           </Cifra>
@@ -187,20 +183,6 @@ export function PlanRender({ s, cuenta, a }: { s: VideoSesion; cuenta: VideoCuen
             El render corre con tu propia key de KIE. Agrégala en Mi cuenta y vuelve: el plan te espera aquí.
           </Notice>
         )}
-        {esperando && !sinKie && sinCuota && (
-          <Notice
-            tone="warning"
-            title={`Ya usaste las ${cuenta!.cuota.limite} generaciones de video de este período`}
-            action={
-              <Button href="/cuenta" variant="secondary">
-                Ver mi plan
-              </Button>
-            }
-          >
-            El plan queda guardado. Apruébalo cuando se renueve tu cuota o cuando cambies de plan.
-          </Notice>
-        )}
-
         {esperando && (
           <div className="flex flex-wrap items-center gap-3">
             <Button
@@ -208,7 +190,7 @@ export function PlanRender({ s, cuenta, a }: { s: VideoSesion; cuenta: VideoCuen
               size="lg"
               onClick={a.aprobar}
               loading={a.aprobando}
-              disabled={editando || !!bloqueo || !!sinKie || !!sinCuota}
+              disabled={editando || !!bloqueo || !!sinKie}
             >
               Aprobar plan y renderizar {plural(n, "clip", "clips")}
             </Button>
@@ -274,11 +256,11 @@ export function PlanRender({ s, cuenta, a }: { s: VideoSesion; cuenta: VideoCuen
           {esperando &&
             (editando
               ? "Guarda el guion para aprobarlo. Editar no gasta."
-              : `Los ${n} clips cuentan como una sola generación: se cobra por video, no por clip. Al terminar los descargas por separado o unidos en un solo video.`)}
+              : `Los ${n} clips se renderizan en tu cuenta de KIE. Al terminar los descargas por separado o unidos en un solo video.`)}
           {s.estado === "renderizando" &&
-            "Puedes salir de esta página: el render sigue en tu cuenta de KIE y lo ves en los trabajos en curso. Cuenta como una sola generación."}
+            "Puedes salir de esta página: el render sigue en tu cuenta de KIE."}
           {s.estado === "listo" && "Descárgalos por separado para editarlos, o unidos en el orden del guion."}
-          {s.estado === "parcial" && "Reintentar no cuenta otra generación: este video ya está cobrado."}
+          {s.estado === "parcial" && "Cada clip que reintentas se renderiza otra vez en tu cuenta de KIE."}
         </p>
       </div>
     </Panel>

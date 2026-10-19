@@ -45,6 +45,10 @@ export const LoteSchema = z.object({
   // Motivo de un `status: 'fail'` (viene de `TaskDetail.failMsg` en kie.ts). Sin esto
   // la UI podía decir "el lote 2 falló" pero nunca por qué (fix round 1, Task 6).
   failMsg: z.string().nullable(),
+  // Progreso 0–1 que reporta KIE mientras renderiza (lo pinta la vista nueva). Opcional: los lotes
+  // guardados antes no lo traen, y no entra en la huella (`scriptFingerprint` usa los lotes recién
+  // agrupados, no los guardados).
+  progreso: z.number().nullable().optional(),
   // Huella del contenido con el que se renderizó ESTE lote (`scriptFingerprint`,
   // render-lotes.ts). `groupIntoLotes` no la conoce —depende de la sesión entera, no
   // de las tomas— así que nace en `null` y la estampa `generate-lotes/route.ts` sobre

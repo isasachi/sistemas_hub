@@ -50,6 +50,8 @@ components/views/<tool>  ──usePorts()──▶  lib/client/ports/<tool>.ts  
 | `calculadora` | `http/calculadora.ts` | `/api/calculadora-costos/sessions` (tabla `calc_sessions` con `ficha_id`); el cálculo sigue en el navegador (`model.ts`) |
 | `credits` | `http/credits.ts` | `GET /api/credits` (`currentCreditStatus`: tope del plan + bono, usado del período) |
 | `anuncios` | `http/anuncios.ts` | `/api/generador-anuncios/{lotes,plantillas,referencias,piezas}`, tablas `anuncio_lotes`/`anuncio_angulos`/`anuncio_piezas` (+ `sessions` en el modo referencia); los anuncios se generan en un workflow (`lib/anuncios/workflows/`) |
+| `branding` | `http/branding.ts` | `/api/generador-branding/{marcas,nombres}`, `branding_sessions` con `ficha_id`; dirección, logos (de a 4, hasta 12) y piezas en workflows (`lib/branding/workflows/`); el mockup pasa a ser la foto de la ficha desde el servidor |
+| `video` | `http/video.ts` | `/api/generador-video-ads/videos/*`, `video_sessions` con `ficha_id`; desglose, avatar, adaptación y sondeo de KIE en workflows (`lib/video-ads/workflows/`) sobre el MISMO motor que las rutas de siempre (`lib/video-ads/motor.ts`) |
 | el resto | `mock/*` | — |
 
 - **Modo demo:** con `AUTH_DISABLED=true` no hay usuario, así que `createPorts({ demo: true })` deja
@@ -74,8 +76,8 @@ components/views/<tool>  ──usePorts()──▶  lib/client/ports/<tool>.ts  
   (`tool=…`) y apaga el botón que genera si `bloquea`. Hoy: anuncios y video piden la foto propia; en video
   es además el check `foto` del plan de render, que al cablearlo tiene que calcular el backend.
 - ⚠️ **Branding fija su mockup como foto PRINCIPAL de la ficha** (`conFotoDeMarca`): el usuario vende con marca
-  propia. Hoy lo hace la vista al ver el mockup listo; al cablear branding, que lo haga la ruta al terminar (la
-  pestaña puede cerrarse antes) y la vista queda de red. Por eso Branding va primero entre las creativas
+  propia. Lo hace el workflow al terminar el mockup (`fijarFotoDeFicha`; la pestaña puede cerrarse antes) y la
+  vista lo repite como red. Por eso Branding va primero entre las creativas
   (`NAV_STAGES`).
 
 ## Lo que NO existe todavía en el backend

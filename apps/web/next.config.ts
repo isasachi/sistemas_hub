@@ -25,6 +25,8 @@ const nextConfig: NextConfig = {
   // El síntoma sería el mismo ENOENT, pero solo en producción.
   outputFileTracingIncludes: {
     "/api/generador-video-ads/sessions/[id]/concat": ["../../node_modules/ffmpeg-static/ffmpeg"],
+    // La descarga "en un video" de la vista nueva usa la misma concatenación.
+    "/api/generador-video-ads/videos/[id]/archivo": ["../../node_modules/ffmpeg-static/ffmpeg"],
     // Los .ttf de la barra de confianza: `resvg` los abre por RUTA en runtime, así que ningún
     // `require` los menciona y el trazador los dejaría fuera de la función. El síntoma sería
     // texto sin fuente SOLO en producción — la misma clase de fallo que el binario de ffmpeg.
@@ -35,6 +37,6 @@ const nextConfig: NextConfig = {
 };
 
 // Workflow SDK: transforma `"use workflow"` / `"use step"` (los lotes del generador de anuncios,
-// `lib/anuncios/workflows/`). En Vercel exige "Enable access to System Environment Variables": sin
+// `lib/anuncios/workflows/`, `lib/branding/workflows/`, `lib/video-ads/workflows/`). En Vercel exige "Enable access to System Environment Variables": sin
 // `VERCEL_DEPLOYMENT_ID` cae al Local World y todo run falla sobre el filesystem de solo lectura.
 export default withWorkflow(nextConfig);

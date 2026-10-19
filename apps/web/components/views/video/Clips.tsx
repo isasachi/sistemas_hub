@@ -68,6 +68,17 @@ function ClipCard({
     case "listo":
       return (
         <li className={cn(CARD, "border-line bg-success-deep")}>
+          {/* Rehacer un clip bueno es otro render pagado en la cuenta de KIE del usuario: se dice en el botón. */}
+          <Button
+            size="sm"
+            variant="ghost"
+            className="absolute inset-x-2 top-2 bg-scrim"
+            onClick={onReintentar}
+            loading={reintentando}
+            title="Se renderiza otra vez en tu cuenta de KIE"
+          >
+            Rehacer (otro render)
+          </Button>
           <button
             type="button"
             onClick={onPlay}
