@@ -1,6 +1,7 @@
 import JSZip from 'jszip'
 import { brandSlug, type Style } from './brief'
 import { logoVariant } from './variants'
+import type { DireccionMarca } from '@/lib/client/ports/branding'
 
 /**
  * El .zip de entrega.
@@ -26,6 +27,8 @@ export interface KitInput {
   audience: string[]
   feel: string[]
   style: Style
+  /** La dirección leída del board (herramienta nueva): concepto, paleta con hex y tipografía. */
+  direccion?: DireccionMarca | null
   identidad: Buffer | null
   logo: Buffer | null
   etiqueta: Buffer | null
@@ -33,6 +36,25 @@ export interface KitInput {
 }
 
 export function marcaText(input: KitInput): string {
+  const d = input.direccion
+  if (d) {
+    return [
+      input.brandName,
+      input.productDescription,
+      '',
+      `CONCEPTO\n${d.concepto}`,
+      '',
+      `TIPOGRAFÍA\nTitulares en ${d.tipografia.titulares}, texto en ${d.tipografia.texto}.`,
+      '',
+      `PALETA\n${d.paleta.map((c) => `${c.nombre} ${c.hex} · ${c.rol}`).join('\n')}`,
+      '',
+      input.feel.length ? `ACTITUD\n${input.feel.join(' · ')}` : '',
+      '',
+      input.audience.length ? `PÚBLICO\n${input.audience.join(' · ')}` : '',
+      '',
+      'Generado con JR AI Hub.',
+    ].join('\n').replace(/\n{3,}/g, '\n\n')
+  }
   return [
     input.brandName,
     input.tagline ?? '',

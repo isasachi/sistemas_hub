@@ -95,7 +95,7 @@ export const BrandSystemSchema = BrandSystemBase
   .refine(hasBackground, BACKGROUND_MSG)
 export type BrandSystem = z.infer<typeof BrandSystemSchema>
 
-const PROMPT = [
+export const PROMPT_BRAND_SYSTEM = [
   'Esta imagen es el board de identidad de una marca. Extrae su sistema de diseño.',
   '',
   'IMPORTANTE: el board se presenta sobre un lienzo limpio que NO es una decisión de la marca.',
@@ -147,7 +147,7 @@ export async function extractBrandSystem(identityUrl: string): Promise<BrandSyst
   const { data, mimeType } = await fetchAsBase64(identityUrl)
   const parts: Part[] = [
     { inlineData: { mimeType, data } },
-    { text: `${PROMPT}\n\nCatálogo de fuentes (elegí SOLO de acá): ${BRAND_FONTS.join(', ')}` },
+    { text: `${PROMPT_BRAND_SYSTEM}\n\nCatálogo de fuentes (elegí SOLO de acá): ${BRAND_FONTS.join(', ')}` },
   ]
   // Es una tarea de visión sobre una imagen generada y Gemini flash la resuelve más
   // barato que OpenAI. El fallback del helper cubre la caída.

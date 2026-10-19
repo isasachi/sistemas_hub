@@ -14,7 +14,8 @@ import type {
 } from "../ports/branding";
 import type { HistoryEntry } from "../types";
 import { plural } from "../format";
-import { BRAND_NAME_MAX, BRAND_NAME_MIN, FEEL_CHIPS, FEEL_MAX, brandSlug } from "@/lib/branding/brief";
+import { brandSlug } from "@/lib/branding/brief";
+import { CATALOGO_MARCA } from "@/lib/branding/catalogo-marca";
 import { fichaById } from "./core";
 import { charge, daysAgoAt, delay, jobProgress, minutesAgo, startJob, uid } from "./runtime";
 
@@ -23,22 +24,9 @@ import { charge, daysAgoAt, delay, jobProgress, minutesAgo, startJob, uid } from
 // las generaciones en el tiempo con `startJob`.
 
 // ── Catálogo ────────────────────────────────────────────────────────────
-// La vibra es el catálogo real del brief viejo (`FEEL_CHIPS`), sin
-// "Minimalista": acá vive en Estilo. El estilo no tenía catálogo propio.
+// El mismo que usa el backend real (`lib/branding/catalogo-marca.ts`).
 
-const CATALOGO: BrandingCatalogo = {
-  vibras: FEEL_CHIPS.filter((c) => c.label !== "Minimalista").map((c) => ({ value: c.label, label: c.label })),
-  vibraMax: FEEL_MAX,
-  estilos: [
-    { value: "minimalista", label: "Minimalista" },
-    { value: "organico", label: "Orgánico" },
-    { value: "geometrico", label: "Geométrico" },
-  ],
-  estiloMax: 2,
-  nombreMin: BRAND_NAME_MIN,
-  nombreMax: BRAND_NAME_MAX,
-  costos: { direccion: 1, logos: 4, piezas: 2 },
-};
+const CATALOGO: BrandingCatalogo = CATALOGO_MARCA;
 
 // ── Direcciones ─────────────────────────────────────────────────────────
 // Solo familias que ya carga `app/layout.tsx` (Nunito, Cormorant Garamond,
