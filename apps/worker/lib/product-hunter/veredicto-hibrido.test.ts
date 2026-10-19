@@ -16,6 +16,10 @@ describe('guardNombre (los nombres malos medidos en la Fase 0)', () => {
     expect(guardNombre('welcome-offer-1', fuente)).toBeNull()
     expect(guardNombre('Ver catálogo', fuente)).toBeNull()
     expect(guardNombre('90 DÍAS GARANTÍA REEMBOLSO', '90 DÍAS GARANTÍA REEMBOLSO')).toBeNull()
+    expect(guardNombre('Firm Body or Money Back', 'Firm Body or Money Back!')).toBeNull()
+    expect(guardNombre('Empieza tu cambio', 'Empieza tu cambio')).toBeNull()
+    // Un nombre de producto en inglés sigue pasando.
+    expect(guardNombre('Lift & Tone Flabby Arms', 'Lift & Tone Flabby Arms 💪')).toBe('Lift & Tone Flabby Arms')
   })
   it('un nombre que no sale del anuncio se descarta', () => {
     expect(guardNombre('Sérum de vitamina C', fuente)).toBeNull()

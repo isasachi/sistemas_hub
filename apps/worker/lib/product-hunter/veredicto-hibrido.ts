@@ -89,8 +89,10 @@ export function elegirParaSello<T extends { estimado: number; yaJuzgado: boolean
 const norm = (t: string) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim()
 // Un eslogan de venta en cualquier lugar del nombre ("90 DÍAS GARANTÍA REEMBOLSO", medido en la
 // primera corrida de la Fase 1): eso no nombra un producto.
-const ESLOGAN = /\b(garantia|reembolso|gratis|descuento|oferta|off|envio|contra entrega)\b/
-const CTA = /^(ver|comprar|compra|pide|pidelo|obt[eé]n|chatea|haz|click|clic|welcome|oferta|promo|env[ií]o|paga|pagas|ordena|lo quiero|m[aá]s info|descubre|aprovecha)\b/i
+// También en inglés: "Firm Body or Money Back" (primera corrida real en el VPS, 2026-10-19).
+const ESLOGAN = /\b(garantia|reembolso|gratis|descuento|oferta|off|envio|contra entrega|money back|refund|guarantee|free shipping|free|sale|discount|today only|limited)\b/
+// Un botón o el gancho del anuncio ("Empieza tu cambio"), en español o en inglés.
+const CTA = /^(ver|comprar|compra|pide|pidelo|obt[eé]n|chatea|haz|click|clic|welcome|oferta|promo|env[ií]o|paga|pagas|ordena|lo quiero|m[aá]s info|descubre|aprovecha|empieza|comienza|recibe|reclama|llevate|prueba|shop|buy|get|order|try|chat)\b/i
 
 /**
  * El nombre que vuelve de nano, o null. Medido en la Fase 0: los ~10/50 nombres malos eran el slug de
