@@ -3,7 +3,7 @@
 //
 //   1. filtro "no es físico"   — clasificador sobre el embedding, punto 98 % de precisión
 //   2. filtro "fuera del nicho" — vecinos del MISMO nicho (aprobados vs descartados por el LLM),
-//                                 punto CONSERVADOR 98 %; sin historia de los dos lados no filtra
+//                                 punto 97 % (era 98 %, que solo descartaba el 5 %; 2026-10-18); sin historia de los dos lados no filtra
 //   3. el LLM solo para el SELLO: los 12 de más volumen del nicho que todavía no tienen juicio
 //   4. el resto: gpt-5.4-nano redacta nombre y descripción (verificado en la Fase 0), con un guard
 //      de nombre en código

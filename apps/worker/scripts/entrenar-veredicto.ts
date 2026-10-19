@@ -10,7 +10,7 @@
 //     entrenar con todo.
 //   · filtro "fuera del nicho": el puntaje de vecinos (`puntajeNicho`, el MISMO que corre en
 //     producción, con los vecinos del mismo anunciante excluidos). El umbral es el que descarta con
-//     98 % de precisión.
+//     97 % de precisión (decisión del dueño del 2026-10-18: al 98 % solo descartaba el 5 %).
 //
 // ⚠️ Re-entrenar cuando el LLM haya juzgado bastante más (la historia crece con cada barrido
 // híbrido) y LEER el resumen antes de commitear: si la precisión cayó, no se publica.
@@ -22,6 +22,8 @@ import { embeber, MODELO_EMBEDDINGS, textoProducto } from '../lib/product-hunter
 import { puntajeNicho, RUTA_MODELO, type ModeloVeredicto } from '../lib/product-hunter/veredicto-hibrido'
 
 const PRECISION = 0.98
+// El filtro de nicho va un punto más suelto: ver la cabecera.
+const PRECISION_NICHO = 0.97
 type Etiqueta = 'aprobado' | 'fuera' | 'nofisico'
 interface Fila { niche: string; page_id: string; titulo: string | null; cuerpo: string | null; url: string | null; etiqueta: Etiqueta }
 
@@ -96,11 +98,11 @@ async function main() {
     if (s === null) continue
     puntajes.push(s); esFuera.push(filas[i].etiqueta === 'fuera' ? 1 : 0)
   }
-  const rB = recallConPrecision(puntajes.map((s) => -s), esFuera, PRECISION)
+  const rB = recallConPrecision(puntajes.map((s) => -s), esFuera, PRECISION_NICHO)
   const umbralNicho = -rB.umbral
   const perdidosB = puntajes.filter((s, i) => !esFuera[i] && s <= umbralNicho).length / esFuera.filter((t) => !t).length
   // La curva, para decidir el punto con números (no se escribe al artefacto).
-  for (const p of [0.97, 0.95, 0.9]) {
+  for (const p of [0.98, 0.97, 0.95, 0.9]) {
     const r = recallConPrecision(puntajes.map((x) => -x), esFuera, p)
     const perd = puntajes.filter((x, i) => !esFuera[i] && x <= -r.umbral).length / esFuera.filter((t) => !t).length
     console.log(`  (curva) precisión ${pct(p)} → descarta ${pct(r.recall)} de los fuera, pierde ${pct(perd)} de los aprobados`)
@@ -112,7 +114,7 @@ async function main() {
     modelo: MODELO_EMBEDDINGS,
     entrenado: new Date().toISOString(),
     fisico: { w: final.w.map(r5), b: r5(final.b), umbral: r5(rA.umbral), precision: PRECISION, recallCv: r5(rA.recall) },
-    nicho: { k: 3, umbral: r5(umbralNicho), precision: PRECISION, recallCv: r5(rB.recall) },
+    nicho: { k: 3, umbral: r5(umbralNicho), precision: PRECISION_NICHO, recallCv: r5(rB.recall) },
     n: { aprobado: cuenta('aprobado'), fuera: cuenta('fuera'), nofisico: cuenta('nofisico') },
   }
   fs.writeFileSync(RUTA_MODELO, JSON.stringify(modelo, null, 1) + '\n')
