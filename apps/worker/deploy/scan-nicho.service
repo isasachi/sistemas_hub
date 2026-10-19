@@ -20,7 +20,7 @@ Environment=PH_CONCURRENCY=3
 Environment=PAISES=MX,CO,AR
 Environment=PH_LOTE=10
 # Veredicto HÍBRIDO (decisión del dueño, 2026-10-16; en marcha desde 2026-10-17): filtros por
-# embeddings locales, el LLM solo para el sello (12 por nicho) y gpt-5.4-nano para el nombre del
+# embeddings locales, el LLM para el sello (todo lo sin juzgar, 10–80 por nicho) y gpt-5.4-nano para el nombre del
 # resto, sin pisar lo que el modelo ya juzgó. Sin pre-flight de saldo: sin saldo se degrada.
 # (PH_SIN_LLM=1 en su lugar vuelve al barrido sin LLM.)
 Environment=PH_HIBRIDO=1

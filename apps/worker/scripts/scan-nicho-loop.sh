@@ -24,7 +24,7 @@
 #                      sin_verificar, sin pisar lo que el modelo ya juzgó. Sin LLM no hay
 #                      pre-flight de saldo (decisión del dueño, 2026-10-16).
 #   PH_HIBRIDO=1       barrido con el VEREDICTO HÍBRIDO (scan-nicho --hibrido, desde 2026-10-17):
-#                      filtros por embeddings locales, el LLM solo para el sello (12 por nicho)
+#                      filtros por embeddings locales, el LLM para el sello (todo lo sin juzgar, 10–80 por nicho)
 #                      y gpt-5.4-nano para el nombre del resto. Tampoco hace pre-flight: sin
 #                      saldo se DEGRADA (queda sin sellos ni nombres), no se frena.
 #   PH_EGRESS_PROHIBIDA=<ip>  si está puesta, antes de cada nicho se comprueba que

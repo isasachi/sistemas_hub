@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { conservaJuicio, type ClusterPrevio, type RawClusterRow } from '@ph/shared'
-import { elegirParaSello, filtrar, guardNombre, guardDescripcion, puntajeNicho, PREFIJO_FILTRO, type ModeloVeredicto } from './veredicto-hibrido'
+import { elegirParaSello, filtrar, guardNombre, guardDescripcion, puntajeNicho, topeSello, PREFIJO_FILTRO, TOPE_MAX, TOPE_MIN, type ModeloVeredicto } from './veredicto-hibrido'
 import { veredictoHibrido, NOTA_SIN_SELLO, type DepsHibrido } from './hibrido-nicho'
 import type { Juez } from './nicho-verdict'
 
@@ -49,6 +49,11 @@ describe('filtrar y puntajeNicho', () => {
     const cs = [{ estimado: 10, yaJuzgado: false }, { estimado: 99, yaJuzgado: true }, { estimado: 50, yaJuzgado: false }, { estimado: 5, yaJuzgado: false }]
     expect(elegirParaSello(cs, 2)).toEqual([2, 0])
   })
+  it('el tope es lo sin juzgar, entre el mínimo y el máximo', () => {
+    expect(topeSello(3)).toBe(TOPE_MIN)
+    expect(topeSello(45)).toBe(45)
+    expect(topeSello(500)).toBe(TOPE_MAX)
+  })
 })
 
 // ── El orquestador, con dependencias falsas ──
@@ -69,9 +74,10 @@ const juezAprueba: Juez = async () => ({ kind: 'fisico', perteneceAlNicho: true,
 const deps = (o: Partial<DepsHibrido> = {}): DepsHibrido => ({
   modelo, embeber, juez: juezAprueba, redactar: async () => ({ nombre: 'Nombre nano', descripcion: 'desc nano' }), ...o,
 })
+// Justo la historia mínima (HISTORIA_MIN): 5 aprobados y 3 fuera, cada uno de otro anunciante.
 const historia = [
-  previo('h1', 'crema buena', 'monoproducto', 'crema'),
-  previo('h2', 'ducha filtro', 'descartado', 'fuera del nicho: filtra agua'),
+  ...[1, 2, 3, 4, 5].map((k) => previo(`ha${k}`, `crema buena ${k}`, 'monoproducto', 'crema')),
+  ...[1, 2, 3].map((k) => previo(`hf${k}`, `ducha filtro ${k}`, 'descartado', 'fuera del nicho: filtra agua')),
 ]
 
 describe('veredictoHibrido', () => {
@@ -89,6 +95,19 @@ describe('veredictoHibrido', () => {
     expect(out[4]).toMatchObject({ status: 'sin_verificar', product_name: 'Nombre nano', verdict_note: NOTA_SIN_SELLO })
     expect(out[5].status).toBe('descartado')   // lo decidido por el código no se toca
     expect(resumen).toMatchObject({ candidatos: 5, filtroFisico: 1, filtroNicho: 1, alLlm: 2, sellados: 2, nano: 1 })
+  })
+
+  it('sin la historia mínima el filtro de nicho no aplica (con poca historia se equivoca más)', async () => {
+    const corta = [...historia.slice(0, 4), ...historia.slice(5)]   // 4 aprobados
+    const { filas: out, resumen } = await veredictoHibrido('acne', [fila('p2', 'ducha nueva', 90)], corta, deps({ juez: null }))
+    expect(out[0].status).toBe('sin_verificar')
+    expect(resumen).toMatchObject({ sinHistoria: true, filtroNicho: 0 })
+  })
+
+  it('sin tope explícito, el LLM ve todo lo sin juzgar', async () => {
+    const filas = Array.from({ length: 15 }, (_, k) => fila(`q${k}`, `crema ${k}`, 100 - k))
+    const { resumen } = await veredictoHibrido('acne', filas, historia, deps())
+    expect(resumen).toMatchObject({ tope: 15, alLlm: 15, nano: 0 })
   })
 
   it('lo ya juzgado no va al LLM, y un nombre previo no se vuelve a pagar', async () => {

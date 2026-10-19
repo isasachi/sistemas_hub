@@ -3,8 +3,9 @@
 //
 //   código (share, muestra, lista negra — ya aplicado por `clustersDeAnunciante` sin juez)
 //     → lo que ya tiene juicio del LLM se deja: `conservarJuicio` lo copia al escribir
-//     → filtro "no es físico" y filtro "fuera del nicho" (embeddings locales)
-//     → el LLM solo para el sello: los TOPE_SELLO_POR_NICHO de más volumen
+//     → filtro "no es físico" y filtro "fuera del nicho" (embeddings locales; el de nicho solo con
+//       HISTORIA_MIN)
+//     → el LLM para el sello: todo lo sin juzgar, por volumen, con el tope de `topeSello`
 //     → el resto: nombre y descripción por nano (o los que ya tenía la fila)
 //
 // ⚠️ NADA DE ESTO FRENA EL BARRIDO. Si fallan los embeddings no se filtra; si la API del LLM cae
@@ -16,7 +17,7 @@ import type { Juez } from './nicho-verdict'
 import { sellar, esFalloDeApi } from './scan-verify'
 import { textoProducto } from './embeddings'
 import {
-  pNoFisico, puntajeNicho, filtrar, elegirParaSello, TOPE_SELLO_POR_NICHO, type ModeloVeredicto,
+  pNoFisico, puntajeNicho, filtrar, elegirParaSello, topeSello, HISTORIA_MIN, type ModeloVeredicto,
 } from './veredicto-hibrido'
 
 export interface DepsHibrido {
@@ -34,8 +35,10 @@ export interface ResumenHibrido {
   yaJuzgados: number
   filtroFisico: number
   filtroNicho: number
-  /** El nicho no tenía historia de los dos lados: el filtro de nicho no aplicó. */
+  /** El nicho no tenía HISTORIA_MIN: el filtro de nicho no aplicó. */
   sinHistoria: boolean
+  /** El tope del LLM de esta corrida (`topeSello`). */
+  tope: number
   alLlm: number
   sellados: number
   nano: number
@@ -67,7 +70,7 @@ export async function veredictoHibrido(
   const prev = new Map(previos.map((p) => [clave(p), p]))
   const out = filas.map((f) => ({ ...f }))
   const r: ResumenHibrido = {
-    candidatos: 0, yaJuzgados: 0, filtroFisico: 0, filtroNicho: 0, sinHistoria: false,
+    candidatos: 0, yaJuzgados: 0, filtroFisico: 0, filtroNicho: 0, sinHistoria: false, tope: 0,
     alLlm: 0, sellados: 0, nano: 0, reusados: 0, degradado: [],
   }
 
@@ -94,10 +97,12 @@ export async function veredictoHibrido(
   try {
     const vec = await deps.embeber([...nuevos.map((i) => out[i]), ...historia].map(textoProducto))
     const h = historia.map((p, j) => ({ v: vec[nuevos.length + j], pageId: p.page_id, aprobado: p.status === 'monoproducto' }))
-    r.sinHistoria = !h.some((x) => x.aprobado) || !h.some((x) => !x.aprobado)
+    const nAp = h.filter((x) => x.aprobado).length
+    r.sinHistoria = nAp < HISTORIA_MIN.aprobados || h.length - nAp < HISTORIA_MIN.fuera
     vivos = []
     for (const [j, i] of nuevos.entries()) {
-      const nota = filtrar(deps.modelo, pNoFisico(deps.modelo, vec[j]), puntajeNicho(vec[j], out[i].page_id, h, deps.modelo.nicho.k))
+      const nicho = r.sinHistoria ? null : puntajeNicho(vec[j], out[i].page_id, h, deps.modelo.nicho.k)
+      const nota = filtrar(deps.modelo, pNoFisico(deps.modelo, vec[j]), nicho)
       if (!nota) { vivos.push(i); continue }
       if (nota.includes('no es producto físico')) r.filtroFisico++; else r.filtroNicho++
       Object.assign(out[i], { status: 'descartado', kind: 'indeterminado', product_name: null, descripcion: null, verdict_note: nota })
@@ -109,8 +114,11 @@ export async function veredictoHibrido(
 
   // ── El sello ──
   const conSello = new Set<number>()
+  // El tope se cuenta sobre lo SIN JUZGAR antes de los filtros: lo que el filtro saca ya está
+  // decidido y no gasta tope.
+  r.tope = deps.tope ?? topeSello(nuevos.length)
   if (deps.juez) {
-    const elegidos = elegirParaSello(vivos.map((i) => ({ estimado: out[i].ad_count ?? 0, yaJuzgado: false })), deps.tope ?? TOPE_SELLO_POR_NICHO).map((k) => vivos[k])
+    const elegidos = elegirParaSello(vivos.map((i) => ({ estimado: out[i].ad_count ?? 0, yaJuzgado: false })), r.tope).map((k) => vivos[k])
     let caido = false
     await enPool(elegidos, 4, async (i) => {
       if (caido) return

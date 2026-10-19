@@ -3,8 +3,10 @@
 //
 //   1. filtro "no es físico"   — clasificador sobre el embedding, punto 98 % de precisión
 //   2. filtro "fuera del nicho" — vecinos del MISMO nicho (aprobados vs descartados por el LLM),
-//                                 punto 97 % (era 98 %, que solo descartaba el 5 %; 2026-10-18); sin historia de los dos lados no filtra
-//   3. el LLM solo para el SELLO: los 12 de más volumen del nicho que todavía no tienen juicio
+//                                 punto 97 % (era 98 %, que solo descartaba el 5 %; 2026-10-18). Solo con
+//                                 HISTORIA_MIN (≥5 aprobados y ≥3 fuera): con menos se equivoca más
+//   3. el LLM para el SELLO, con un tope DINÁMICO (`topeSello`): todo lo que el nicho tiene sin
+//      juzgar, de TOPE_MIN a TOPE_MAX por corrida (2026-10-19)
 //   4. el resto: gpt-5.4-nano redacta nombre y descripción (verificado en la Fase 0), con un guard
 //      de nombre en código
 //
@@ -16,8 +18,28 @@ import path from 'node:path'
 import { sigmoide, type Logistica } from './clasificador'
 import { cos } from './embeddings'
 
-export const TOPE_SELLO_POR_NICHO = 12
 const K_VECINOS = 3
+
+/**
+ * El tope del LLM por corrida de un nicho: lo que tiene SIN JUZGAR, entre TOPE_MIN y TOPE_MAX
+ * (decisión del dueño del 2026-10-19, `scripts/probe-historia-nicho.ts`). Se regula solo: como lo
+ * juzgado no se vuelve a juzgar, el primer barrido cubre el nicho (~60 candidatos de mediana) y los
+ * siguientes solo pagan lo nuevo (en "bajar de peso", 25 productos nuevos de 192). Con un tope fijo
+ * de 12 el nicho no se cubría nunca y la historia del filtro de nicho no crecía: el LLM aprueba el
+ * 7 % de mediana por nicho, así que juntar 5 aprobados con 12 por barrido llevaba meses.
+ * TOPE_MAX acota el peor caso de tiempo y de costo de UNA corrida (80 × ~$0,00045).
+ */
+export const TOPE_MIN = 10
+export const TOPE_MAX = 80
+export const topeSello = (sinJuzgar: number) => Math.max(TOPE_MIN, Math.min(TOPE_MAX, sinJuzgar))
+
+/**
+ * La historia mínima para aplicar el filtro de nicho. Simulado sobre los nichos con mucha historia
+ * (`probe-historia-nicho.ts`, umbral publicado): con 1–2 aprobados el descarte acierta el 88–92 %
+ * y llega a tirar el 12 % de los buenos; con ≥5 aprobados y ≥3 fuera acierta el 95–100 %. Los
+ * aprobados dan la precisión; los fuera, el recall.
+ */
+export const HISTORIA_MIN = { aprobados: 5, fuera: 3 }
 
 // ─── El artefacto entrenado ──────────────────────────────────────────────────
 
@@ -79,7 +101,7 @@ export function filtrar(m: ModeloVeredicto, pNo: number, nicho: number | null): 
  * tienen ya un juicio del LLM (ese se conserva igual — `conservaJuicio` —, re-juzgarlo sería pagar
  * dos veces lo mismo). Devuelve sus índices.
  */
-export function elegirParaSello<T extends { estimado: number; yaJuzgado: boolean }>(cs: T[], tope = TOPE_SELLO_POR_NICHO): number[] {
+export function elegirParaSello<T extends { estimado: number; yaJuzgado: boolean }>(cs: T[], tope: number): number[] {
   return cs.map((c, i) => [c, i] as const).filter(([c]) => !c.yaJuzgado)
     .sort((a, b) => b[0].estimado - a[0].estimado).slice(0, tope).map(([, i]) => i)
 }

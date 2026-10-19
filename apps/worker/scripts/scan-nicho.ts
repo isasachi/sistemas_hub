@@ -33,8 +33,9 @@
 // ── --hibrido (el modo del barrido desde 2026-10-17) ─────────────────────────
 // La medición corre SIN juez y el veredicto de los productos se decide al final, con el nicho
 // entero a la vista (`hibrido-nicho.ts`): dos filtros por embeddings locales, el LLM solo para los
-// 12 de más volumen y gpt-5.4-nano para el nombre y la descripción del resto. La fila del
-// ANUNCIANTE queda con el veredicto de código (`sin_verificar` o el descarte por share/lista negra).
+// productos sin juzgar del nicho (tope dinámico de 10 a 80, `topeSello`) y gpt-5.4-nano para el
+// nombre y la descripción del resto. La fila del ANUNCIANTE queda con el veredicto de código
+// (`sin_verificar` o el descarte por share/lista negra).
 // Ver agents/buscador-productos.md, "Veredicto híbrido".
 import './bootstrap'
 import type { Page } from 'playwright'
@@ -324,7 +325,7 @@ async function main() {
     console.log(
       `    híbrido: ${h.candidatos} pasaron el código · ${h.yaJuzgados} ya juzgados · ` +
       `filtro físico ${h.filtroFisico} · filtro nicho ${h.filtroNicho}${h.sinHistoria ? ' (sin historia)' : ''} · ` +
-      `${h.alLlm} al LLM (${h.sellados} sellos) · ${h.nano} por nano · ${h.reusados} con nombre previo`,
+      `${h.alLlm} al LLM de tope ${h.tope} (${h.sellados} sellos) · ${h.nano} por nano · ${h.reusados} con nombre previo`,
     )
     for (const d of h.degradado) console.log(`    ⚠ degradado — ${d}`)
     if (usoNano.llamadas) console.log(`    ${MODELO_NANO}: ${usoNano.llamadas} llamadas`)
