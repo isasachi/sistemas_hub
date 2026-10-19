@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { ArrowRight, Check, Download } from "lucide-react";
 import { Button, EmptyState, Panel, SectionLabel, StatusLine, creditos } from "@/components/ds";
 import { PendingSlot } from "@/components/tool/ToolLayout";
@@ -58,7 +58,28 @@ export function GuiaVacia({ costos }: { costos: BrandingCatalogo["costos"] | und
 
 // ── 1. Dirección de marca ───────────────────────────────────────────────
 
+/**
+ * Carga de Google Fonts las familias de la dirección. Las de marca salen de un catálogo cerrado
+ * (`BRAND_FONTS`) que el sitio no trae en sus `<link>`: sin esto la vista las pintaba con la de
+ * respaldo y "Lora" se leía en sans-serif. Un `<link>` por familia, una sola vez por página.
+ */
+function useFamilias(familias: string[]) {
+  const clave = [...new Set(familias.filter(Boolean))].sort().join("|");
+  useEffect(() => {
+    for (const f of clave.split("|").filter(Boolean)) {
+      const id = `marca-font-${f.replace(/\s+/g, "-").toLowerCase()}`;
+      if (document.getElementById(id)) continue;
+      const link = document.createElement("link");
+      link.id = id;
+      link.rel = "stylesheet";
+      link.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(f).replace(/%20/g, "+")}:wght@400;700&display=swap`;
+      document.head.appendChild(link);
+    }
+  }, [clave]);
+}
+
 export function DireccionView({ d }: { d: DireccionMarca }) {
+  useFamilias([d.tipografia.titulares, d.tipografia.texto]);
   return (
     <Panel className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] lg:gap-12">
       <div className="flex min-w-0 flex-col gap-6">
