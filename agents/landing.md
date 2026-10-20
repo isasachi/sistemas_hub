@@ -1,5 +1,24 @@
 ## Tool: Generador de Landing (`generador-landing`)
 
+> 🟢 **DESDE EL 2026-10-20 LA HERRAMIENTA CORRE EL MOTOR V2** (`apps/web/lib/landing-v2`, decisión del
+> dueño): 14 secciones del esqueleto CRO, director de arte `gpt-5.5` por sección, análisis que fija el
+> sistema visual, y cada sección se revisa y se aprueba o se le piden cambios. La vista nueva
+> (`components/views/landing`) va por `/api/generador-landing/landings/*` → `lib/landing-v2/landings.ts`,
+> con el análisis y cada render en workflows (`lib/landing-v2/workflows/`) y los resultados entrando por
+> funciones SQL atómicas (migración `20261020000001_landing_v2_fichas.sql`). Diseño en `docs/landing-v2-plan.md`.
+>
+> ⚠️ **QUEDARON SIN USO, a propósito y sin borrar:** el motor de 8 secciones de ESTE documento
+> (`lib/landing/**`, `/api/generador-landing/sessions/**`, `/from-branding`) y el chat de v2
+> (`lib/landing-v2/agent.ts`, `/api/landing-v2/**`). Lo MEDIDO abajo sigue valiendo como doctrina de
+> prompts e imagen (anti-ejemplos, texto en lista blanca, qué modelo modera qué). No implementes contra
+> ese cableado.
+>
+> Decisiones de la vista nueva (2026-10-20): el sistema visual se pide en español (antes salía 1 de 3 en
+> inglés); los testimonios de la ficha entran a la investigación como bloque citable; analizar no cobra
+> pero tiene tope de 20 por usuario y día (`landing-v2-analisis`); generar y cada cambio cobran 1 crédito
+> al terminar bien, con el tope de 1 + 3 por sección de siempre.
+
+
 > 🟡 **EL CABLEADO DE MODELOS DE ESTE DOC QUEDÓ VIEJO EL 2026-09-17.** Todo el hub pasó a los DOS
 > SDK directos y KIE quedó SOLO para el render de video con Grok. Donde abajo diga `preferGemini`,
 > `viaDirecta`, `GEMINI_VIA`/`IMAGE_VIA`/`LLM_PROVIDER`, `gpt-4o-mini`, `gpt-image-2` o

@@ -33,10 +33,13 @@ const nextConfig: NextConfig = {
     "/api/generador-landing/sessions/[id]/section/[type]": ["./assets/fonts/*.ttf"],
     // Wireframes y checklist de landing v2: se leen por RUTA (`lib/landing-v2/knowledge.ts`), mismo caso.
     "/api/landing-v2/**": ["./lib/landing-v2/knowledge/*"],
+    // Y los PASOS de los workflows de landing (el director lee el PDF de wireframes) corren dentro
+    // de la ruta que genera el Workflow SDK, no en la ruta de la herramienta.
+    "/.well-known/workflow/v1/flow": ["./lib/landing-v2/knowledge/*"],
   },
 };
 
 // Workflow SDK: transforma `"use workflow"` / `"use step"` (los lotes del generador de anuncios,
-// `lib/anuncios/workflows/`, `lib/branding/workflows/`, `lib/video-ads/workflows/`). En Vercel exige "Enable access to System Environment Variables": sin
+// `lib/anuncios/workflows/`, `lib/branding/workflows/`, `lib/video-ads/workflows/`, `lib/landing-v2/workflows/`). En Vercel exige "Enable access to System Environment Variables": sin
 // `VERCEL_DEPLOYMENT_ID` cae al Local World y todo run falla sobre el filesystem de solo lectura.
 export default withWorkflow(nextConfig);

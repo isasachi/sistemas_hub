@@ -291,7 +291,8 @@ export function LandingView() {
 
   // `?s=` refleja la landing abierta.
   useEffect(() => {
-    if (sesion.loading) return;
+    // Sin cargar todavía (`undefined`) no se toca: borrarlo acá perdía el `?s=` de un enlace al abrirlo.
+    if (sesion.loading || s === undefined) return;
     const url = new URL(window.location.href);
     if (s) url.searchParams.set("s", s.id);
     else url.searchParams.delete("s");

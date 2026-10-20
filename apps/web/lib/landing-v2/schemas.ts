@@ -47,6 +47,8 @@ export const LandingInputsSchema = z.object({
   productImageUrl: z.string().url(),
   /** Fotos REALES de antes/después. Sin ellas `before_after` no se genera. */
   proofImageUrls: z.array(z.string().url()),
+  /** Nombre del PDF/Word del que salió `marketResearch` (solo para mostrarlo). No viaja a ningún modelo. */
+  researchFile: z.string().nullable().optional(),
 })
 export type LandingInputs = z.infer<typeof LandingInputsSchema>
 

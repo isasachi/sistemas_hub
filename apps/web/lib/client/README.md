@@ -52,14 +52,11 @@ components/views/<tool>  ──usePorts()──▶  lib/client/ports/<tool>.ts  
 | `anuncios` | `http/anuncios.ts` | `/api/generador-anuncios/{lotes,plantillas,referencias,piezas}`, tablas `anuncio_lotes`/`anuncio_angulos`/`anuncio_piezas` (+ `sessions` en el modo referencia); los anuncios se generan en un workflow (`lib/anuncios/workflows/`) |
 | `branding` | `http/branding.ts` | `/api/generador-branding/{marcas,nombres}`, `branding_sessions` con `ficha_id`; dirección, logos (de a 4, hasta 12) y piezas en workflows (`lib/branding/workflows/`); el mockup pasa a ser la foto de la ficha desde el servidor |
 | `video` | `http/video.ts` | `/api/generador-video-ads/videos/*`, `video_sessions` con `ficha_id`; desglose, avatar, adaptación y sondeo de KIE en workflows (`lib/video-ads/workflows/`) sobre el MISMO motor que las rutas de siempre (`lib/video-ads/motor.ts`) |
-| el resto | `mock/*` | — |
+| `landing` | `http/landing.ts` | `/api/generador-landing/landings/*`, `landing_v2_sessions` con `ficha_id`; motor v2 (`lib/landing-v2`): análisis y cada sección en workflows (`lib/landing-v2/workflows/`), resultados por funciones SQL atómicas (migración `20261020000001`) |
+| `jobs` | `mock/core.ts` | — |
 
 - **Modo demo:** con `AUTH_DISABLED=true` no hay usuario, así que `createPorts({ demo: true })` deja
   TODO simulado. Lo decide el layout de `(app)`.
-- ⚠️ **Espejo temporal de fichas:** las herramientas que siguen simuladas buscan la ficha en el almacén
-  del mock (`fichaById`). `conEspejo` en `adapters.ts` copia ahí cada ficha real; se borra al recablear
-  la última herramienta simulada. Sus historiales simulados están sembrados con fichas de ejemplo, así
-  que con fichas reales "Esta ficha" sale vacío hasta recablearlas.
 - `http/fetch.ts` aplica las dos leyes de red del repo: timeout explícito y error leído del CUERPO.
 
 ## La ficha: fotos, sugeridos y lo que pide cada herramienta (2026-10-14)

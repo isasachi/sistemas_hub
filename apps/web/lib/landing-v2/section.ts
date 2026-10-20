@@ -23,7 +23,7 @@ import { DIRECTOR, DIRECTOR_TIMEOUT_MS, structured } from './models'
 import { gate, record, sectionKind, type Ctx } from './quota'
 import {
   completeInputs, latestVersion, NICHE_LABELS, SectionDesignOutSchema,
-  UserError, type LandingInputs, type LandingSession, type Pack, type SectionDesign, type VisualSystem,
+  UserError, type LandingInputs, type LandingSession, type Pack, type SectionDesign, type SectionVersion, type VisualSystem,
 } from './schemas'
 import { LANDING_V2_GPT_PROMPT } from './system-prompt'
 import { correctionFor, sourceText, stripUnsupportedTexts, verifyTexts } from './verify-copy'
@@ -231,7 +231,11 @@ export function modelFromSize(w?: number, h?: number): string {
   return `google-respaldo(${w}x${h})`
 }
 
-async function finalize(s: LandingSession, id: SectionId, b64: string, feedback: string | null): Promise<LandingSession> {
+/**
+ * Reescala la imagen a 1080x1920, la sube y arma su versión, SIN tocar la sesión: los workflows de
+ * la vista nueva la agregan con una sentencia atómica (`landing_v2_fin_seccion`).
+ */
+export async function subirVersion(s: LandingSession, id: SectionId, b64: string, feedback: string | null): Promise<SectionVersion> {
   const raw = Buffer.from(b64, 'base64')
   const meta = await sharp(raw).metadata()
   const model = modelFromSize(meta.width, meta.height)
@@ -240,14 +244,16 @@ async function finalize(s: LandingSession, id: SectionId, b64: string, feedback:
   const n = (s.sections[id]?.versions.length ?? 0) + 1
   const imageUrl = await uploadToStorage(s.id, out, 'image/jpeg', `v2-${id}-${n}`)
   console.info(`[landing-v2] render ${s.id}/${id} v${n} por ${model}`)
+  return { imageUrl, model, feedback, createdAt: new Date().toISOString() }
+}
+
+async function finalize(s: LandingSession, id: SectionId, b64: string, feedback: string | null): Promise<LandingSession> {
+  const version = await subirVersion(s, id, b64, feedback)
   const prev = s.sections[id] ?? { versions: [], approved: false }
   return {
     ...s,
     current: id,
-    sections: {
-      ...s.sections,
-      [id]: { approved: false, versions: [...prev.versions, { imageUrl, model, feedback, createdAt: new Date().toISOString() }] },
-    },
+    sections: { ...s.sections, [id]: { approved: false, versions: [...prev.versions, version] } },
   }
 }
 

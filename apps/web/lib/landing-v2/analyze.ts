@@ -27,6 +27,9 @@ const TASK = [
   '- artDirection: the art-direction tone for the whole landing, in two sentences, adapted to niche and brand.',
   '- usesPeople: whether the strongest art direction for this product uses people/models.',
   '- peopleDirection: if usesPeople, one sentence on what kind of people (consistent with the research\'s audience); otherwise null.',
+  // El sistema visual se le MUESTRA al usuario (panel de la vista nueva). Medido 2026-10-20: de las
+  // 3 últimas sesiones, 1 vino en inglés y 2 en español — dependía del sorteo.
+  '- Write typography, photography, artDirection and peopleDirection in Spanish (Peru): the user reads them.',
   '- testimonials: ONLY testimonials that appear LITERALLY in the research, copied verbatim (name and city only if written there, else null). If there are none, return an empty array. Never write one.',
 ].join('\n')
 

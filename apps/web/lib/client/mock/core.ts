@@ -105,18 +105,6 @@ function simularTienda(id: string) {
   }, 4_000);
 }
 
-/**
- * Copia fichas REALES al almacén simulado, para que las herramientas que siguen
- * simuladas las encuentren (ver `conEspejo` en adapters.ts). Temporal.
- */
-export function espejarFichas(reales: Ficha[]) {
-  for (const f of reales) {
-    const i = fichas.findIndex((x) => x.id === f.id);
-    if (i >= 0) fichas[i] = { ...f };
-    else fichas.push({ ...f });
-  }
-}
-
 /** Para que otros adaptadores simulados lean la ficha sin pasar por la red. */
 export function fichaById(id: string | null) {
   return fichas.find((f) => f.id === id) ?? null;

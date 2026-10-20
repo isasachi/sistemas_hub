@@ -51,14 +51,29 @@ export function Shot({
   );
 }
 
+// El director nombra el rol de cada texto libremente, a veces en inglés y en snake_case
+// ("benefit_card_title_1"). Se traduce lo común y se separan las palabras; lo demás pasa igual.
+const PALABRAS: Record<string, string> = {
+  headline: "titular", subheadline: "bajada", subtitle: "subtítulo", title: "título", eyebrow: "antetítulo", kicker: "antetítulo",
+  body: "texto", benefit: "beneficio", benefits: "beneficios", card: "tarjeta", caption: "pie", label: "etiqueta", badge: "sello",
+  step: "paso", brand: "marca", trust: "confianza", bar: "barra", closing: "cierre", note: "nota", question: "pregunta",
+  answer: "respuesta", feature: "característica", icon: "ícono", main: "principal", support: "apoyo", line: "línea", text: "texto",
+  comparison: "comparación", ingredient: "ingrediente", authority: "autoridad", offer: "oferta", price: "precio", pack: "pack",
+};
+export function rolLegible(rol: string): string {
+  const s = rol.replace(/[_-]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").trim().toLowerCase();
+  const out = s.split(/\s+/).map((w) => PALABRAS[w] ?? w).join(" ");
+  return out.charAt(0).toUpperCase() + out.slice(1);
+}
+
 function Textos({ textos }: { textos: NonNullable<LandingSeccion["textos"]> }) {
   return (
     <section className="flex flex-col gap-2" aria-label="Lo que dice la imagen">
       <p className="text-label font-bold uppercase tracking-[0.14em] text-ink-subtle">Lo que dice la imagen</p>
       <dl className="m-0 flex flex-col">
         {textos.map((t, i) => (
-          <div key={i} className="grid grid-cols-[96px_minmax(0,1fr)] gap-3 border-b border-line-soft py-2">
-            <dt className="text-label font-bold uppercase leading-relaxed tracking-[0.12em] text-ink-subtle">{t.rol}</dt>
+          <div key={i} className="flex flex-col gap-0.5 border-b border-line-soft py-2">
+            <dt className="text-caption text-ink-subtle">{rolLegible(t.rol)}</dt>
             <dd className="m-0 text-ui text-ink">{t.texto}</dd>
           </div>
         ))}
@@ -208,7 +223,7 @@ export function Revision({
               Versión {ver + 1}, con tu pedido: <span className="text-ink">“{version.pedido}”</span>
             </p>
           )}
-          {seccion.estado === "error" && <StatusLine tone="danger">{seccion.error ?? "El último cambio no se pudo aplicar. No se cobró."}</StatusLine>}
+          {seccion.error && !enCurso && <StatusLine tone="danger">{seccion.error}</StatusLine>}
         </div>
 
         {seccion.textos && seccion.textos.length > 0 && <Textos textos={seccion.textos} />}
