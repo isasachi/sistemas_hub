@@ -1,17 +1,23 @@
-import { SECTION_LABELS } from "@/lib/landing/types";
-import type { Ficha } from "@/lib/client/types";
-import type { LandingSeccionId } from "@/lib/client/ports";
+import { SECTION_BY_ID, SECTION_IDS } from "@/lib/landing-v2/catalog";
+import { NICHE_LABELS, NICHES } from "@/lib/landing-v2/schemas";
+import type { LandingNicho, LandingSeccionId } from "@/lib/client/ports";
 
-/** Las 8 secciones en el orden en que se ofrecen en el panel. */
-export const CATALOGO: LandingSeccionId[] = ["hero", "oferta", "beneficios", "antes-despues", "testimonios", "faq", "garantia", "cta-final"];
+/** Las 14 secciones en el orden fijo del esqueleto. */
+export const CATALOGO: readonly LandingSeccionId[] = SECTION_IDS;
 
-export const etiqueta = (id: LandingSeccionId) => SECTION_LABELS[id];
+/** "Oferta y precios" */
+export const etiqueta = (id: LandingSeccionId) => SECTION_BY_ID[id].es;
 
-/** Créditos por sección generada o regenerada. */
+/** Su número en el esqueleto (1–14): es el mismo aunque falten secciones. */
+export const numero = (id: LandingSeccionId) => SECTION_BY_ID[id].wf;
+
+export const NICHO_OPCIONES: { value: LandingNicho; label: string }[] = NICHES.map((n) => ({ value: n, label: NICHE_LABELS[n] }));
+
+/** Créditos por sección generada y por cada cambio pedido. */
 export const CREDITOS_POR_SECCION = 1;
 
-const ORDINAL = ["primera", "segunda", "tercera", "cuarta", "quinta", "sexta", "séptima", "octava"];
-export const ordinal = (n: number) => ORDINAL[n - 1] ?? `número ${n}`;
+/** "1 sección", "12 secciones" */
+export const secciones = (n: number) => (n === 1 ? "1 sección" : `${n} secciones`);
 
 /** "Hero, Oferta y Garantía" */
 export function enumerar(items: string[]) {
@@ -19,38 +25,5 @@ export function enumerar(items: string[]) {
   return `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}`;
 }
 
-/** "Contraentrega · Yape, Visa, Mastercard · 24/48 horas · Envío gratis · Garantía de 30 días" */
-export function lineaConfianza(f: Ficha) {
-  const c = f.confianza;
-  const contra = c.pagos.includes("Contraentrega");
-  const otros = c.pagos.filter((p) => p !== "Contraentrega").join(", ");
-  return [contra && "Contraentrega", otros, c.entrega, c.envio, c.garantia].filter(Boolean).join(" · ");
-}
-
-const minus = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
-
-/** Qué datos de la ficha usará una sección en cola: "Usará tu garantía de 30 días y tus medios de pago." */
-export function usara(id: LandingSeccionId, f: Ficha | null): string {
-  if (!f) return "Usará los datos de tu ficha.";
-  const c = f.confianza;
-  switch (id) {
-    case "hero":
-      return "Usará la promesa y el público de tu ficha.";
-    case "oferta":
-      return `Usará tu precio de S/ ${f.precio}${c.envio ? ` y el ${minus(c.envio)}` : ""}.`;
-    case "beneficios":
-      return f.beneficios.length ? `Usará los ${f.beneficios.length} beneficios de tu ficha.` : "Usará los beneficios de tu ficha.";
-    case "antes-despues":
-      return "Usará el problema que resuelve tu producto.";
-    case "testimonios":
-      return f.testimonios.length
-        ? `Usará tus ${f.testimonios.length === 1 ? "testimonio" : `${f.testimonios.length} testimonios`}.`
-        : "Tu ficha no tiene testimonios: quedarán los espacios para los tuyos.";
-    case "faq":
-      return "Usará tus datos de entrega y tus medios de pago.";
-    case "garantia":
-      return c.garantia ? `Usará tu ${minus(c.garantia)} y tus medios de pago.` : "Usará tus medios de pago.";
-    case "cta-final":
-      return "Usará tu precio y tus medios de pago.";
-  }
-}
+/** Una URL que el navegador puede mostrar (el modo demo usa marcadores). */
+export const esImagen = (u: string | null | undefined): u is string => !!u && /^(https?:|blob:|data:)/.test(u);

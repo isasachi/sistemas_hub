@@ -2,24 +2,25 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Download } from "lucide-react";
-import { Button, EmptyState, Notice, Skeleton, StatusLine } from "@/components/ds";
+import { Check, Download } from "lucide-react";
+import { Button, Card, EmptyState, Skeleton, StatusLine } from "@/components/ds";
 import { HistoryDrawer } from "@/components/tool/HistoryDrawer";
-import { HistoryButton, PendingSlot, ToolHeader, ToolLayout } from "@/components/tool/ToolLayout";
+import { HistoryButton, ToolHeader, ToolLayout } from "@/components/tool/ToolLayout";
 import { useFicha, useHub, usePorts } from "@/lib/client/HubProvider";
 import { useAction, useAsync, usePoll } from "@/lib/client/hooks";
-import type { IdentidadLanding, LandingSeccion, LandingSeccionId, LandingSesion } from "@/lib/client/ports";
-import type { Ficha } from "@/lib/client/types";
+import type { LandingBloqueo, LandingDatos, LandingSeccion, LandingSeccionId, LandingSesion, LandingSistemaVisual } from "@/lib/client/ports";
+import { faltanParaAnalizar } from "@/lib/landing-v2/borrador";
 import { cn } from "@/lib/utils";
-import { CATALOGO, CREDITOS_POR_SECCION, etiqueta, ordinal, usara } from "./catalogo";
+import { enumerar, esImagen, etiqueta, numero, secciones as nSecciones } from "./catalogo";
 import { LandingPanel } from "./LandingPanel";
-import { SectionPreview } from "./SectionPreview";
+import { Revision } from "./Revision";
 
-/** Qué landing muestra la vista: la más reciente de la ficha, una abierta (historial, `?s=`) o una nueva vacía. */
+/** Qué landing muestra la vista: la más reciente de la ficha, una abierta (historial, `?s=`) o una nueva. */
 type Modo = { kind: "actual" } | { kind: "abierta"; id: string } | { kind: "nueva" };
 
-const generada = (s: LandingSeccion) => s.estado === "lista" || s.estado === "por_revisar";
-const pendiente = (s: LandingSeccion) => s.estado === "generando" || s.estado === "en_cola";
+/** Lo que mira el análisis: cambiarlo obliga a volver a analizar (mismo criterio que `changesAnalysis`). */
+const DEL_ANALISIS: (keyof LandingDatos)[] = ["nombreEnvase", "nicho", "nichoOtro", "investigacion"];
+const igual = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 function bajar(d: { url: string; nombre: string }) {
   const a = document.createElement("a");
@@ -30,124 +31,197 @@ function bajar(d: { url: string; nombre: string }) {
   a.remove();
 }
 
-function subtitulo(s: LandingSesion | null | undefined) {
-  if (!s || !s.secciones.length) return "Toca las secciones en el orden en que quieres que salgan y genera tu landing.";
-  const total = s.secciones.length;
-  const listas = s.secciones.filter(generada).length;
-  const g = s.secciones.findIndex((x) => x.estado === "generando");
-  let t = `${listas} de ${total} secciones listas.`;
-  if (g >= 0) t += ` La ${ordinal(g + 1)} se está generando.`;
-  else if (s.secciones.some((x) => x.estado === "en_cola")) t += " Las demás están en cola.";
-  else if (s.avisos.length) t += ` Revisa ${s.avisos.length === 1 ? "1 sección" : `${s.avisos.length} secciones`} antes de publicarla.`;
-  return t;
+/**
+ * Los bloqueos que muestra el panel: los del servidor, pero el de las fotos de prueba sigue al
+ * BORRADOR (subirlas lo levanta antes de guardar; sin landing todavía, se calcula acá).
+ */
+function bloqueosDelPanel(s: LandingSesion | null | undefined, d: LandingDatos | undefined): LandingBloqueo[] {
+  const otros = (s?.bloqueos ?? []).filter((b) => b.seccion !== "before_after");
+  if (!d || d.fotosPrueba.length) return otros;
+  return [...otros, { seccion: "before_after", motivo: "Faltan tus fotos reales de antes y después.", sugerida: "comparison" }];
 }
 
-function descargarLabel(listas: number, total: number) {
-  if (listas === 1) return "Descargar la sección lista";
-  if (listas === total) return `Descargar las ${listas}`;
-  return `Descargar las ${listas} listas`;
+/** Las secciones elegidas que se pueden generar (las bloqueadas se explican en el panel). */
+const visibles = (s: LandingSesion) => s.secciones.filter((x) => !s.bloqueos.some((b) => b.seccion === x.id));
+
+function subtitulo(s: LandingSesion | null | undefined): string | undefined {
+  if (s === undefined) return undefined;
+  if (!s || s.analisis.estado === "sin_analizar" || s.analisis.estado === "error")
+    return "Completa los datos del panel y analiza tu producto: de ahí sale el sistema visual de toda la landing.";
+  if (s.analisis.estado === "analizando") return "Estamos analizando tu producto y tu investigación.";
+  const lista = visibles(s);
+  const total = lista.length;
+  const aprobadas = lista.filter((x) => x.estado === "aprobada").length;
+  if (!aprobadas && !lista.some((x) => x.versiones.length)) return "Tu sistema visual está listo. Genera la primera sección.";
+  if (!s.actual) return `Tu landing está completa: ${aprobadas} de ${total} secciones aprobadas.`;
+  const actual = lista.find((x) => x.id === s.actual);
+  const que =
+    actual?.estado === "generando" ? `Se está generando ${etiqueta(s.actual)}.` : actual?.estado === "en_revision" ? `Revisa ${etiqueta(s.actual)} para seguir.` : `Sigue ${etiqueta(s.actual)}.`;
+  return `${aprobadas} de ${total} secciones aprobadas. ${que}`;
 }
 
-// ── Una sección en la grilla ──────────────────────────────────────────
+// ── Sistema visual ───────────────────────────────────────────────────
 
-function SeccionCard({
-  n,
-  s,
-  identidad,
-  ficha,
-  fotoProducto,
-  onRegenerar,
-  onDescargar,
-  busy,
-}: {
-  n: number;
-  s: LandingSeccion;
-  identidad: IdentidadLanding | null;
-  ficha: Ficha | null;
-  fotoProducto: string | null;
-  onRegenerar: () => void;
-  onDescargar: () => void;
-  busy: boolean;
-}) {
-  const label = etiqueta(s.id);
-  let visual: React.ReactNode;
-  if (s.estado === "generando") {
-    visual = (
-      <PendingSlot
-        state="generando"
-        title={`Generando ${label}`}
-        progress={s.progreso ?? 0}
-        detail="Tarda alrededor de un minuto."
-        className="aspect-[2/3]"
-      />
-    );
-  } else if (s.estado === "en_cola") {
-    visual = <PendingSlot state="en_cola" title={label} detail={`En cola. ${usara(s.id, ficha)}`} className="aspect-[2/3]" />;
-  } else if (s.estado === "error" || !s.copy || !identidad) {
-    visual = (
-      <PendingSlot
-        state="error"
-        title={`No se pudo generar ${label}`}
-        detail={s.error ?? "No se cobró. Vuelve a intentarlo."}
-        className="aspect-[2/3]"
-      />
-    );
-  } else {
-    visual = (
-      <SectionPreview
-        seccion={s.id}
-        copy={s.copy}
-        identidad={identidad}
-        imagen={s.imagen}
-        fotoProducto={fotoProducto}
-        label={`Sección ${label}`}
-      />
-    );
-  }
-
-  const estado =
-    s.estado === "lista" ? (
-      <StatusLine tone="success">Lista</StatusLine>
-    ) : s.estado === "por_revisar" ? (
-      <StatusLine tone="warning">Por revisar</StatusLine>
-    ) : s.estado === "generando" ? (
-      <p className="text-small text-ink-subtle">Generando</p>
-    ) : s.estado === "en_cola" ? (
-      <p className="text-small text-ink-subtle">En cola</p>
-    ) : (
-      <StatusLine tone="danger">No se generó</StatusLine>
-    );
-
+function Paleta({ sistema }: { sistema: LandingSistemaVisual }) {
   return (
-    <article id={`landing-seccion-${s.id}`} className="flex scroll-mt-24 flex-col gap-3" aria-label={`${n} · ${label}`}>
-      {visual}
-      <div className="flex items-baseline justify-between gap-3">
-        <h3 className="m-0 font-[Lato] text-ui font-bold text-ink tnum">
-          {n} · {label}
-        </h3>
-        {estado}
-      </div>
-      {(generada(s) || s.estado === "error") && (
+    <span className="flex shrink-0 gap-1" aria-hidden>
+      {sistema.paleta.map((c, i) => (
+        <span key={i} className="h-8 w-5 rounded-[4px] border border-line" style={{ background: c.hex }} />
+      ))}
+    </span>
+  );
+}
+
+function SistemaVisual({
+  sistema,
+  testimonios,
+  abierto,
+  onAbrir,
+  onReanalizar,
+  reanalizando,
+}: {
+  sistema: LandingSistemaVisual;
+  testimonios: { texto: string; nombre: string | null; ciudad: string | null }[];
+  abierto: boolean;
+  onAbrir: (v: boolean) => void;
+  onReanalizar: () => void;
+  reanalizando: boolean;
+}) {
+  return (
+    <Card pad="none" className="flex flex-col gap-5 p-5" aria-label="Sistema visual de tu landing">
+      <div className="flex flex-wrap items-center gap-4">
+        <Paleta sistema={sistema} />
+        <div className="flex min-w-0 flex-[1_1_260px] flex-col gap-0.5">
+          <h2 className="m-0 text-h3">Sistema visual de tu landing</h2>
+          <p className="text-small text-ink-muted">
+            {abierto
+              ? "Salió de la foto de tu producto y de tu investigación. Es el mismo para todas las secciones."
+              : [sistema.tipografia, sistema.fotografia].join(" ")}
+          </p>
+        </div>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="secondary" cost={CREDITOS_POR_SECCION} onClick={onRegenerar} disabled={busy} className="max-sm:h-11">
-            {s.estado === "error" ? "Reintentar" : "Regenerar"}
-          </Button>
-          {generada(s) && (
-            <Button size="sm" variant="ghost" onClick={onDescargar} className="max-sm:h-11">
-              Descargar
+          {abierto && (
+            <Button size="sm" variant="ghost" loading={reanalizando} onClick={onReanalizar} className="max-sm:h-11">
+              Volver a analizar
             </Button>
           )}
+          <Button size="sm" variant="ghost" aria-expanded={abierto} onClick={() => onAbrir(!abierto)} className="max-sm:h-11">
+            {abierto ? "Ver menos" : "Ver detalle"}
+          </Button>
         </div>
+      </div>
+      {abierto && (
+        <>
+          <dl className="m-0 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+            {[
+              ["Tipografía", sistema.tipografia],
+              ["Fotografía", sistema.fotografia],
+              ["Dirección de arte", sistema.direccion],
+              ["Personas", sistema.personas ?? "Sin personas: el producto es el protagonista."],
+            ].map(([k, v]) => (
+              <div key={k}>
+                <dt className="text-label font-bold uppercase tracking-[0.14em] text-ink-subtle">{k}</dt>
+                <dd className="m-0 mt-1 text-small text-ink-muted">{v}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="flex flex-col gap-2 border-t border-line pt-4">
+            <p className="text-label font-bold uppercase tracking-[0.14em] text-ink-subtle">Testimonios reales de tu investigación</p>
+            {testimonios.length ? (
+              <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                {testimonios.map((t, i) => (
+                  <li key={i} className="text-ui text-ink">
+                    “{t.texto}”
+                    {(t.nombre || t.ciudad) && <span className="text-ink-subtle"> — {[t.nombre, t.ciudad].filter(Boolean).join(", ")}</span>}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-ui text-ink-muted">No encontramos ninguno escrito tal cual: Testimonios queda fuera.</p>
+            )}
+            <p className="text-small text-ink-subtle">Solo usamos los que aparecen tal cual en tu texto. No se inventa ninguno.</p>
+          </div>
+        </>
       )}
-    </article>
+    </Card>
+  );
+}
+
+// ── La tira de secciones ─────────────────────────────────────────────
+
+function Tira({
+  secciones,
+  actual,
+  vista,
+  sistema,
+  onElegir,
+}: {
+  secciones: LandingSeccion[];
+  actual: LandingSeccionId | null;
+  vista: LandingSeccionId | null;
+  sistema: LandingSistemaVisual | null;
+  onElegir: (id: LandingSeccionId) => void;
+}) {
+  return (
+    <ol className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(76px,92px))] gap-3 p-0" aria-label="Secciones de tu landing">
+      {secciones.map((s, i) => {
+        const img = s.versiones.at(-1)?.imagen;
+        const color = sistema?.paleta[i % Math.max(1, sistema.paleta.length)]?.hex;
+        const estado =
+          s.estado === "aprobada" ? (
+            <span className="inline-flex items-center gap-1 text-success">
+              <Check className="h-3 w-3" aria-hidden />
+              Aprobada
+            </span>
+          ) : s.estado === "en_revision" ? (
+            <span className="text-ink">En revisión</span>
+          ) : s.estado === "generando" ? (
+            <span className="text-info">Generando</span>
+          ) : s.estado === "error" ? (
+            <span className="text-danger">No se generó</span>
+          ) : s.id === actual ? (
+            <span className="text-ink">Sigue</span>
+          ) : (
+            "Sin generar"
+          );
+        return (
+          <li key={s.id}>
+            <button
+              type="button"
+              onClick={() => onElegir(s.id)}
+              aria-current={s.id === vista ? "true" : undefined}
+              className="flex w-full flex-col gap-1.5 text-left"
+            >
+              <span
+                className={cn(
+                  "flex aspect-[9/16] w-full items-center justify-center overflow-hidden rounded-[10px] border bg-panel text-caption text-ink-subtle tnum",
+                  s.id === vista ? "border-2 border-ink" : "border-line-strong",
+                )}
+                style={!esImagen(img) && s.versiones.length && color ? { background: color } : undefined}
+              >
+                {esImagen(img) ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- URL de Storage
+                  <img src={img} alt="" className="h-full w-full object-cover" />
+                ) : s.versiones.length ? null : (
+                  numero(s.id)
+                )}
+              </span>
+              <span className="text-caption font-bold leading-tight text-ink tnum">
+                {numero(s.id)} · {etiqueta(s.id)}
+              </span>
+              <span className="text-caption leading-tight text-ink-subtle">{estado}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
 // ── Vista ─────────────────────────────────────────────────────────────
 
 export function LandingView() {
-  const ports = usePorts();
-  const port = ports.landing;
+  const port = usePorts().landing;
   const { bump, pulse } = useHub();
   const { ficha, loading: fichasLoading, setFichaId, editar } = useFicha();
   const fichaId = ficha?.id ?? null;
@@ -157,17 +231,17 @@ export function LandingView() {
     const s = params.get("s");
     return s ? { kind: "abierta", id: s } : { kind: "actual" };
   });
-  const [nuevas, setNuevas] = useState<LandingSeccionId[]>([]);
-  const [identidadId, setIdentidadId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<LandingDatos | undefined>(undefined);
+  const [vista, setVista] = useState<LandingSeccionId | null>(null);
   const [histOpen, setHistOpen] = useState(false);
+  const [sistemaAbierto, setSistemaAbierto] = useState<boolean | null>(null);
 
-  // Al cambiar de ficha en la barra superior: se descarta lo elegido y una
-  // landing "nueva" vuelve a la más reciente de la ficha.
+  // Al cambiar de ficha en la barra superior, una landing "nueva" vuelve a la más reciente.
   const fichaPrev = useRef(fichaId);
   useEffect(() => {
     if (fichaPrev.current === fichaId) return;
     fichaPrev.current = fichaId;
-    setNuevas([]);
+    setVista(null);
     setModo((m) => (m.kind === "nueva" ? { kind: "actual" } : m));
   }, [fichaId]);
 
@@ -189,32 +263,33 @@ export function LandingView() {
   );
   const s = sesion.data;
 
-  const identidades = useAsync(() => (fichaId ? port.identidades(fichaId) : Promise.resolve([])), [port, fichaId]);
-  const fotos = useAsync(() => (fichaId ? port.fotos(fichaId) : Promise.resolve([])), [port, fichaId]);
+  // Sin landing abierta, el panel arranca del borrador de la ficha.
+  const borrador = useAsync(
+    () => (fichaId && s === null ? port.borrador(fichaId) : Promise.resolve(null)),
+    [port, fichaId, s === null],
+  );
   const historial = useAsync(
     () => (fichaId ? port.history.list("ficha", fichaId).then((l) => l.length) : Promise.resolve(0)),
     [port, fichaId, pulse, s?.id],
   );
 
-  // La identidad elegida: al abrir una landing, la de su última sección; si no, la más reciente.
-  const sesionVista = useRef<string | null>(null);
+  // El borrador del panel: se reinicia al cambiar de landing y sigue a la guardada mientras no se edite.
+  const fuente = s ? s.datos : (borrador.data?.datos ?? undefined);
+  const clave = s ? s.id : `nueva:${fichaId}`;
+  const claveVista = useRef<string | null>(null);
+  const sucio = !!s && !!draft && !igual(draft, s.datos);
   useEffect(() => {
-    const list = identidades.data;
-    if (!list) return;
-    const abierta = s?.id ?? null;
-    const deSesion = s?.secciones.at(-1)?.identidadId;
-    setIdentidadId((prev) => {
-      if (abierta !== sesionVista.current && deSesion && list.some((i) => i.id === deSesion)) return deSesion;
-      return prev && list.some((i) => i.id === prev) ? prev : (list[0]?.id ?? null);
-    });
-    sesionVista.current = abierta;
-  }, [identidades.data, s]);
+    if (!fuente) return;
+    if (claveVista.current !== clave) {
+      claveVista.current = clave;
+      setDraft(fuente);
+      return;
+    }
+    setDraft((d) => (s && d && !igual(d, s.datos) ? d : fuente));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clave, fuente]);
 
-  const identidad = identidades.data?.find((i) => i.id === identidadId) ?? null;
-  const identidadDe = (id: string) => identidades.data?.find((i) => i.id === id) ?? identidad;
-  const fotoProducto = fotos.data?.find((f) => f.url)?.url ?? null;
-
-  // `?s=` refleja la landing abierta, para volver a ella o compartir el enlace.
+  // `?s=` refleja la landing abierta.
   useEffect(() => {
     if (sesion.loading) return;
     const url = new URL(window.location.href);
@@ -223,32 +298,20 @@ export function LandingView() {
     if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
   }, [s, sesion.loading]);
 
-  // Mientras haya secciones generándose o en cola, se relee la landing.
-  const hayPendientes = !!s?.secciones.some(pendiente);
+  // Mientras se analiza o se genera, se relee la landing.
+  const enCurso = !!s && (s.analisis.estado === "analizando" || s.secciones.some((x) => x.estado === "generando"));
   usePoll(
     async () => {
       if (!s) return;
       try {
-        const next = await port.sesion(s.id);
-        sesion.setData(next);
+        sesion.setData(await port.sesion(s.id));
       } catch {
         void sesion.reload();
       }
     },
-    1500,
-    hayPendientes,
+    2000,
+    enCurso,
   );
-
-  // Lo que genera el botón: las elegidas que faltan; si no eligió ninguna, completa la landing.
-  const enSesion = useMemo(() => s?.secciones.map((x) => x.id) ?? [], [s]);
-  const faltantes = CATALOGO.filter((id) => !enSesion.includes(id));
-  const objetivo = nuevas.length ? nuevas : s ? faltantes : [];
-
-  const toggle = (id: LandingSeccionId) => setNuevas((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  const irASeccion = (id: LandingSeccionId) => {
-    const el = document.getElementById(`landing-seccion-${id}`);
-    el?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
 
   const aplicar = (next: LandingSesion) => {
     sesion.setData(next);
@@ -256,157 +319,202 @@ export function LandingView() {
     bump();
   };
 
-  const generar = useAction(async () => {
-    if (!ficha || !identidad || !objetivo.length) return;
-    const next = await port.generar({ fichaId: ficha.id, sesionId: s?.id ?? null, identidadId: identidad.id, secciones: objetivo });
-    setNuevas([]);
-    aplicar(next);
+  /** Guarda el borrador si cambió, antes de una acción que lo usa. */
+  const guardarSiHace = async (): Promise<LandingSesion | null> => {
+    if (!s) return null;
+    if (!sucio || !draft) return s;
+    const next = await port.guardar(s.id, draft);
+    sesion.setData(next);
+    return next;
+  };
+
+  const fotoProducto = s ? s.fotoProducto : (borrador.data?.fotoProducto ?? null);
+  const faltan = draft ? faltanParaAnalizar(draft, fotoProducto) : [];
+  const reanaliza = sucio && !!draft && !!s && s.analisis.estado === "listo" && DEL_ANALISIS.some((k) => !igual(draft[k], s.datos[k]));
+
+  const analizar = useAction(async () => {
+    if (!fichaId || !draft) return;
+    aplicar(await port.analizar({ fichaId, sesionId: s?.id ?? null, datos: draft }));
+    setSistemaAbierto(true);
   });
-  const regenerar = useAction(async (id: LandingSeccionId) => {
-    if (!s) return;
-    aplicar(await port.regenerar(s.id, id));
+  const guardar = useAction(async () => {
+    const next = await guardarSiHace();
+    if (next) aplicar(next);
   });
-  const corregir = useAction(async (id: LandingSeccionId) => {
-    if (!s) return;
-    aplicar(await port.corregir(s.id, id));
+  const generar = useAction(async (id: LandingSeccionId) => {
+    const base = await guardarSiHace();
+    if (!base) return;
+    aplicar(await port.generar(base.id, id));
+    setVista(null);
+  });
+  const aprobar = useAction(async (id: LandingSeccionId, seguir: boolean) => {
+    const base = seguir ? await guardarSiHace() : s;
+    if (!base) return;
+    aplicar(await port.aprobar(base.id, id, { seguir }));
+    setVista(null);
+  });
+  const pedir = useAction(async (id: LandingSeccionId, pedido: string) => {
+    const base = await guardarSiHace();
+    if (!base) return false;
+    aplicar(await port.pedirCambios(base.id, id, pedido));
+    return true;
   });
   const descargar = useAction(async (ids: LandingSeccionId[]) => {
     if (!s) return;
     bajar(await port.descargar(s.id, ids));
   });
-  const subir = useAction(async (files: File[]) => {
+  const leer = useAction(async (file: File) => {
+    const { texto, archivo } = await port.leerInvestigacion(file);
+    setDraft((d) => (d ? { ...d, investigacion: texto, investigacionArchivo: archivo } : d));
+  });
+  const subirPrueba = useAction(async (files: File[]) => {
     if (!fichaId) return;
-    fotos.setData(await port.subirFotos(fichaId, files));
+    const urls = await port.subirFotosPrueba(fichaId, files);
+    setDraft((d) => (d ? { ...d, fotosPrueba: [...d.fotosPrueba, ...urls] } : d));
   });
 
-  const listas = s?.secciones.filter(generada) ?? [];
-  const accionError = regenerar.error ?? corregir.error ?? descargar.error;
+  const estados = useMemo(() => Object.fromEntries((s?.secciones ?? []).map((x) => [x.id, x.estado])), [s]);
+  const aprobadas = s?.secciones.filter((x) => x.estado === "aprobada") ?? [];
+  const sistema = s?.analisis.estado === "listo" ? s.analisis.sistema : null;
 
   // ── Resultados ──
   let results: React.ReactNode;
   if (!fichasLoading && !ficha) {
     results = (
       <EmptyState title="Crea una ficha para empezar" actions={<Button size="lg" onClick={() => editar()}>Crear ficha</Button>}>
-        La landing toma el nombre, el precio, los beneficios y tus datos de pago de la ficha del producto.
+        La landing toma el nombre, la foto, el precio y tus condiciones de compra de la ficha del producto.
       </EmptyState>
     );
   } else if (sesion.error) {
     results = (
-      <EmptyState
-        titleTone="danger"
-        title="No pudimos abrir tu landing"
-        actions={
-          <Button size="lg" onClick={() => void sesion.reload()}>
-            Reintentar
-          </Button>
-        }
-      >
+      <EmptyState titleTone="danger" title="No pudimos abrir tu landing" actions={<Button size="lg" onClick={() => void sesion.reload()}>Reintentar</Button>}>
         Tus secciones no se perdieron. Vuelve a intentarlo en unos segundos.
       </EmptyState>
     );
-  } else if (fichasLoading || s === undefined) {
+  } else if (fichasLoading || s === undefined || !draft) {
     results = (
-      <div className="@container" aria-busy="true" aria-label="Cargando tu landing">
-        <div className="grid grid-cols-1 gap-5 @xl:grid-cols-2 @3xl:grid-cols-3">
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="aspect-[2/3] rounded-card" />
-          ))}
-        </div>
+      <div className="flex flex-col gap-6" aria-busy="true" aria-label="Cargando tu landing">
+        <Skeleton className="h-24 rounded-card" />
+        <Skeleton className="h-[480px] rounded-card" />
       </div>
     );
-  } else if (!s?.secciones.length && !nuevas.length) {
+  } else if (!s || s.analisis.estado === "sin_analizar" || s.analisis.estado === "error") {
     results = (
-      <EmptyState title="Tu landing aparece acá">
-        Toca las secciones en el orden en que quieres que salgan. Cada una cuesta 1 crédito, tarda alrededor de un minuto y se dibuja con
-        la identidad de tu marca.
-      </EmptyState>
+      <Card pad="lg" className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-8">
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <h2 className="m-0 text-h3">{s ? "Vuelve a analizar tu producto" : "Primero, el sistema visual"}</h2>
+          <p className="text-ui text-ink-muted">
+            Leemos la foto de tu producto y tu investigación para fijar la paleta, la tipografía, la fotografía y las personas de toda la landing.
+            Después generamos las secciones de a una.
+          </p>
+          {s?.analisis.estado === "error" && <StatusLine tone="danger">{s.analisis.mensaje}</StatusLine>}
+          {faltan.length > 0 && <StatusLine tone="warning">Falta {enumerar(faltan)}.</StatusLine>}
+          {analizar.error && <StatusLine tone="danger">{analizar.error}</StatusLine>}
+        </div>
+        <div className="flex shrink-0 flex-col gap-2 sm:w-80">
+          <Button variant="primary" size="lg" block disabled={faltan.length > 0} loading={analizar.pending} onClick={() => void analizar.run()}>
+            Analizar mi producto
+          </Button>
+          <p className="text-center text-small text-ink-subtle">No gasta créditos. Tarda menos de un minuto.</p>
+        </div>
+      </Card>
     );
-  } else {
-    const base = s?.secciones.length ?? 0;
+  } else if (s.analisis.estado === "analizando") {
     results = (
-      <div className="flex flex-col gap-6">
-        {s?.avisos.map((a) => (
-          <Notice
-            key={`${a.seccion}-${a.titulo}`}
-            tone="warning"
-            title={a.titulo}
-            action={
-              <Button
-                size="sm"
-                variant="secondary"
-                className="max-sm:h-11"
-                loading={a.accion.tipo === "corregir" && corregir.pending}
-                onClick={() => (a.accion.tipo === "corregir" ? void corregir.run(a.seccion) : editar())}
-              >
-                {a.accion.label}
-              </Button>
-            }
-          >
-            {a.detalle}
-          </Notice>
-        ))}
-        {accionError && <StatusLine tone="danger">{accionError}</StatusLine>}
-        <div className="@container">
-          <div className="grid grid-cols-1 gap-x-5 gap-y-8 @xl:grid-cols-2 @3xl:grid-cols-3">
-            {s?.secciones.map((x, i) => (
-              <SeccionCard
-                key={x.id}
-                n={i + 1}
-                s={x}
-                identidad={identidadDe(x.identidadId)}
-                ficha={ficha}
-                fotoProducto={fotoProducto}
-                busy={regenerar.pending || corregir.pending}
-                onRegenerar={() => void regenerar.run(x.id)}
-                onDescargar={() => void descargar.run([x.id])}
-              />
-            ))}
-            {nuevas.map((id, i) => (
-              <article key={id} className="flex flex-col gap-3" aria-label={`${base + i + 1} · ${etiqueta(id)}`}>
-                <PendingSlot
-                  state="sin_iniciar"
-                  title={etiqueta(id)}
-                  detail="Se genera cuando tocas Generar."
-                  className="aspect-[2/3] border-dashed"
-                />
-                <div className="flex items-baseline justify-between gap-3">
-                  <h3 className="m-0 font-[Lato] text-ui font-bold text-ink tnum">
-                    {base + i + 1} · {etiqueta(id)}
-                  </h3>
-                  <p className="text-small text-ink-subtle">Sin generar</p>
-                </div>
-              </article>
-            ))}
+      <Card pad="lg" role="status" className="flex flex-col gap-4">
+        <div className="flex items-center gap-4">
+          <span aria-hidden className="ds-pulse h-10 w-10 shrink-0 rounded-full bg-ink-faint" />
+          <div className="flex flex-col gap-1">
+            <p className="text-ui font-bold text-ink">Analizando tu producto y tu investigación</p>
+            <p className="text-small text-ink-muted">Suele tardar menos de un minuto. Puedes seguir revisando tus datos.</p>
           </div>
         </div>
+        <Skeleton className="h-8 w-48" />
+        <Skeleton className="h-16" />
+      </Card>
+    );
+  } else {
+    const lista = visibles(s);
+    const mostrada = lista.find((x) => x.id === (vista ?? s.actual)) ?? null;
+    const empezo = lista.some((x) => x.versiones.length);
+    const pos = mostrada ? lista.indexOf(mostrada) : -1;
+    const pendientes = (desde: number) => lista.slice(desde + 1).filter((x) => x.estado !== "aprobada");
+    const despues = mostrada ? pendientes(pos) : [];
+    const accionError = generar.error ?? aprobar.error ?? pedir.error ?? descargar.error;
+    results = (
+      <div className="flex flex-col gap-6">
+        {sistema && (
+          <SistemaVisual
+            sistema={sistema}
+            testimonios={s.analisis.estado === "listo" ? s.analisis.testimonios : []}
+            abierto={sistemaAbierto ?? !empezo}
+            onAbrir={setSistemaAbierto}
+            onReanalizar={() => void analizar.run()}
+            reanalizando={analizar.pending}
+          />
+        )}
+        {analizar.error && <StatusLine tone="danger">{analizar.error}</StatusLine>}
+        {lista.length > 0 && <Tira secciones={lista} actual={s.actual} vista={mostrada?.id ?? null} sistema={sistema} onElegir={setVista} />}
+        {mostrada ? (
+          <Revision
+            seccion={mostrada}
+            posicion={pos + 1}
+            total={lista.length}
+            sistema={sistema}
+            esActual={mostrada.id === s.actual}
+            actual={s.actual}
+            siguiente={despues[0]?.id ?? null}
+            quedan={despues.length}
+            onAprobar={(seguir) => void aprobar.run(mostrada.id, seguir)}
+            aprobando={aprobar.pending}
+            onPedir={async (p) => !!(await pedir.run(mostrada.id, p))}
+            pidiendo={pedir.pending}
+            onGenerar={() => void generar.run(mostrada.id)}
+            generando={generar.pending}
+            onDescargar={() => void descargar.run([mostrada.id])}
+            onIrA={setVista}
+            error={accionError}
+          />
+        ) : lista.length ? (
+          <Card pad="lg" className="flex flex-col gap-2">
+            <h2 className="m-0 text-h3">Tu landing está completa</h2>
+            <p className="text-ui text-ink-muted">
+              Aprobaste {nSecciones(aprobadas.length)}. Toca cualquiera en la tira para verla o pedirle cambios.
+            </p>
+          </Card>
+        ) : (
+          <EmptyState title="Elige al menos una sección">Marca en el panel las secciones que quieres en tu landing.</EmptyState>
+        )}
       </div>
     );
   }
 
   return (
     <ToolLayout
-      panelLabel="Configuración de la landing"
+      panelLabel="Con qué se arma la landing"
       panel={
         <LandingPanel
           ficha={ficha}
-          editarFicha={editar}
-          fotos={fichaId ? fotos.data : []}
-          onUpload={(files) => void subir.run(files)}
-          uploading={subir.pending}
-          uploadError={subir.error}
-          identidades={identidades.data}
-          identidad={identidad}
-          onIdentidad={setIdentidadId}
-          sesion={s}
-          nuevas={nuevas}
-          onToggle={toggle}
-          onIrASeccion={irASeccion}
-          objetivo={objetivo}
-          onGenerar={() => void generar.run()}
-          generando={generar.pending}
-          generarError={generar.error}
+          datos={draft}
+          onDatos={setDraft}
+          fotoProducto={fotoProducto}
+          bloqueos={bloqueosDelPanel(s, draft)}
+          estados={estados}
+          onArchivo={(f) => void leer.run(f)}
+          leyendo={leer.pending}
+          archivoError={leer.error}
+          onSubirPrueba={(f) => void subirPrueba.run(f)}
+          subiendo={subirPrueba.pending}
+          pruebaError={subirPrueba.error}
+          sucio={sucio}
+          onGuardar={() => void guardar.run()}
+          guardando={guardar.pending}
+          guardarError={guardar.error}
+          reanaliza={reanaliza}
+          haySesion={!!s}
           onNueva={() => {
-            setNuevas([]);
+            setVista(null);
+            setSistemaAbierto(null);
             setModo({ kind: "nueva" });
           }}
         />
@@ -414,19 +522,19 @@ export function LandingView() {
     >
       <ToolHeader
         title="Generador de landing pages"
-        subtitle={s === undefined ? undefined : <span className="tnum">{subtitulo(s)}</span>}
+        subtitle={<span className="tnum">{subtitulo(s)}</span>}
         actions={
           <>
             <HistoryButton count={historial.data} expanded={histOpen} onClick={() => setHistOpen(true)} />
-            {s && listas.length > 0 && (
+            {s && aprobadas.length > 0 && (
               <Button
                 variant="prestige"
                 size="lg"
                 icon={<Download className="h-4 w-4" aria-hidden />}
                 loading={descargar.pending}
-                onClick={() => void descargar.run(listas.map((x) => x.id))}
+                onClick={() => void descargar.run(aprobadas.map((x) => x.id))}
               >
-                {descargarLabel(listas.length, s.secciones.length)}
+                {aprobadas.length === 1 ? "Descargar la aprobada" : `Descargar las ${aprobadas.length} aprobadas`}
               </Button>
             )}
           </>
@@ -447,7 +555,8 @@ export function LandingView() {
         activeId={s?.id ?? null}
         onOpenEntry={(e) => {
           if (e.fichaId !== fichaId) setFichaId(e.fichaId);
-          setNuevas([]);
+          setVista(null);
+          setSistemaAbierto(null);
           setModo({ kind: "abierta", id: e.id });
           setHistOpen(false);
         }}

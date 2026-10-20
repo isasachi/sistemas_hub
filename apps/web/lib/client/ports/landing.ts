@@ -1,158 +1,169 @@
-import type { SectionType } from "@/lib/landing/types";
+import type { SectionId } from "@/lib/landing-v2/catalog";
+import type { Niche } from "@/lib/landing-v2/schemas";
 import type { HistoryPort } from "../types";
 
-// Contrato del Generador de landing pages.
+// Contrato del Generador de landing pages (motor v2, `lib/landing-v2`).
 //
-// Una LANDING (sesión) es una lista ordenada de secciones del catálogo de 8
-// (`SECTION_LABELS` en lib/landing/types.ts). Cada sección se genera aparte y
-// cuesta 1 crédito; se pueden agregar secciones a una landing que ya existe.
-// Generar, regenerar y corregir devuelven la sesión con las secciones
-// pendientes, y la vista la relee con `sesion(id)` (polling) mientras alguna
-// esté en `generando` o `en_cola`.
+// Una LANDING es una sesión con los datos de entrada (nombre en el envase,
+// investigación de mercado, packs, nicho, foto del producto, fotos de prueba
+// y qué secciones lleva), un SISTEMA VISUAL que se fija una vez al analizar, y
+// hasta 14 secciones en el orden FIJO del esqueleto CRO (`SECTIONS` en
+// lib/landing-v2/catalog.ts). Las secciones se generan DE A UNA: cada una se
+// revisa y se aprueba o se le piden cambios antes de seguir con la siguiente.
+// Generar y pedir cambios cuestan 1 crédito; analizar no cobra. Lo lento
+// (análisis y render) corre en el servidor: la acción vuelve enseguida y la
+// vista relee `sesion(id)` mientras haya algo en curso.
 
-/** Slug de sección: hero, oferta, beneficios, antes-despues, testimonios, faq, garantia, cta-final. */
-export type LandingSeccionId = SectionType;
+export type LandingSeccionId = SectionId;
+export type LandingNicho = Niche;
 
-/** Rol de un color. Mismo vocabulario que la paleta del kit de branding. */
-export type LandingRolColor = "fondo" | "texto" | "acento" | "apoyo";
-
-/**
- * La identidad visual con la que se dibujan las secciones. Sale del kit de
- * branding de la ficha (`BrandingPort.kits`): ver el mapeo en el adaptador.
- */
-export interface IdentidadLanding {
-  /** El `marcaId` del kit de branding. */
-  id: string;
-  /** "Erguía" */
+export interface LandingPack {
+  /** "2 unidades" */
   nombre: string;
-  /** "Tomada de tu kit de branding" */
-  origen: string;
-  /** #RRGGBB con su rol. Trae al menos un oscuro, un claro y un `acento`. */
-  paleta: { hex: string; rol: LandingRolColor }[];
-  /** Familias tipográficas: titulares ("Josefin Sans") y texto corrido. */
-  tipografia: { titulares: string; texto: string | null };
+  cantidad: number;
+  /** Soles. */
+  precio: number;
+  /** Precio anterior (ancla), o null. */
+  antes: number | null;
+  /** "Más vendido", o null. */
+  etiqueta: string | null;
 }
 
-/** Foto del producto disponible para las secciones. */
-export interface LandingFoto {
-  id: string;
-  /** URL pública. null = marcador (los mocks no tienen imagen). */
-  url: string | null;
-  /** "Foto 1" */
-  label: string;
+/** Lo que el usuario da. La IA no agrega datos que no estén acá. */
+export interface LandingDatos {
+  /** El nombre tal como sale en el envase: "Erguía". */
+  nombreEnvase: string;
+  nicho: LandingNicho;
+  /** Solo con `nicho === "other"`. */
+  nichoOtro: string | null;
+  /** Investigación de mercado y psicología del consumidor. Todo el texto de la landing sale de aquí. */
+  investigacion: string;
+  /** Nombre del archivo del que se extrajo, si vino de un PDF o Word. */
+  investigacionArchivo: string | null;
+  packs: LandingPack[];
+  /** Condiciones de compra (envío, contra entrega, garantía, urgencia). Solo se mencionan las que estén acá. */
+  condiciones: string;
+  /** Fotos REALES de antes y después (URLs). Sin ellas `before_after` no se genera. */
+  fotosPrueba: string[];
+  /** Las secciones que lleva la landing. Se generan siempre en el orden del esqueleto. */
+  secciones: LandingSeccionId[];
 }
 
-/**
- * El texto de una sección. La vista lo usa para dibujar la previsualización
- * cuando todavía no hay `imagen` (mock) y para el chequeo de coherencia.
- */
-export interface LandingCopy {
-  /** Antetítulo corto: "ERGUÍA". */
-  kicker: string | null;
-  titular: string;
-  bajada: string | null;
-  /** Beneficios, preguntas, testimonios o pasos, según la sección. */
-  items: string[];
-  /** Precio en soles, en Oferta y Llamado final. */
-  precio: number | null;
-  cta: string | null;
-  /** Línea chica de cierre: "Entrega en 24/48 horas · Pagas al recibir". */
-  nota: string | null;
-  /** Qué foto pide la sección (marcador): "Foto del producto", "Foto de uso". */
-  fotos: string[];
+/** Lo que define el análisis para TODA la landing. El usuario solo lo ve o pide rehacerlo. */
+export interface LandingSistemaVisual {
+  paleta: { hex: string; rol: string }[];
+  tipografia: string;
+  fotografia: string;
+  direccion: string;
+  /** Qué personas aparecen, o null si la landing va sin personas. */
+  personas: string | null;
 }
 
-/**
- * Estado de una sección. `por_revisar` = está generada pero el chequeo de
- * coherencia encontró algo (hay un aviso con su `seccion`).
- */
-export type LandingSeccionEstado = "lista" | "por_revisar" | "generando" | "en_cola" | "error";
+/** Testimonio que aparece LITERAL en la investigación. Nunca uno inventado. */
+export interface LandingTestimonio {
+  texto: string;
+  nombre: string | null;
+  ciudad: string | null;
+}
+
+export type LandingSeccionEstado = "sin_generar" | "generando" | "en_revision" | "aprobada" | "error";
+
+export interface LandingVersion {
+  /** Imagen 1080x1920. null solo en el adaptador simulado. */
+  imagen: string | null;
+  /** El pedido de cambios que la produjo; null en la primera. */
+  pedido: string | null;
+  creadaEn: string;
+}
 
 export interface LandingSeccion {
   id: LandingSeccionId;
   estado: LandingSeccionEstado;
-  /** 0–1 de la sección que se está generando; null en los demás estados. */
-  progreso: number | null;
-  /** Imagen renderizada de la sección (vertical). null mientras no esté o en el mock. */
-  imagen: string | null;
-  /** null mientras no esté generada. Al regenerar se conserva la anterior hasta que llega la nueva. */
-  copy: LandingCopy | null;
-  /** Con qué identidad se generó. Las secciones viejas conservan la suya si después se cambia. */
-  identidadId: string;
-  /** Qué pasó y qué hacer, solo con estado `error`. */
+  /** La más reciente al final. */
+  versiones: LandingVersion[];
+  /** Todo lo que se lee en la imagen (sin precios ni testimonios, que pone el sistema). null hasta generarla. */
+  textos: { rol: string; texto: string }[] | null;
+  /** Cambios que todavía se pueden pedir en esta sección. */
+  cambiosRestantes: number;
+  /** Qué pasó y qué hacer, con estado `error`. No se cobró. */
   error?: string;
 }
 
-/**
- * Resultado del chequeo de coherencia: el copy de una sección contradice los
- * datos de la ficha (entrega, pagos, garantía, beneficios, testimonios).
- * Lo calcula el backend comparando el copy con `ficha.confianza`, no el modelo.
- */
-export interface LandingAviso {
+/** Por qué una sección no se puede generar sin inventar, y cuál la reemplaza. */
+export interface LandingBloqueo {
   seccion: LandingSeccionId;
-  /** "Revisa la coherencia de la oferta" */
-  titulo: string;
-  /** "La sección Oferta promete entrega en 24 horas y tus datos dicen 24/48 horas." */
-  detalle: string;
-  /**
-   * Qué se ofrece para resolverlo: `corregir` llama a `corregir()`; `editar_ficha`
-   * abre el editor de la ficha (el dato falta del lado del usuario).
-   */
-  accion: { tipo: "corregir" | "editar_ficha"; label: string };
+  motivo: string;
+  sugerida: LandingSeccionId | null;
 }
+
+export type LandingAnalisis =
+  | { estado: "sin_analizar" }
+  | { estado: "analizando" }
+  | { estado: "listo"; sistema: LandingSistemaVisual; testimonios: LandingTestimonio[] }
+  | { estado: "error"; mensaje: string };
 
 export interface LandingSesion {
   id: string;
   fichaId: string;
   /** "Landing de Erguía" */
   titulo: string;
-  /** ISO */
   creadaEn: string;
-  /** En el orden de la landing (el orden en que el usuario tocó las secciones). */
+  actualizadaEn: string;
+  datos: LandingDatos;
+  /** La foto del producto con que se pinta (la principal de la ficha al crear la landing). */
+  fotoProducto: string | null;
+  analisis: LandingAnalisis;
+  /** Las secciones elegidas, en el orden del esqueleto. */
   secciones: LandingSeccion[];
-  /** Solo de secciones ya generadas. Vacío = todo coherente. */
-  avisos: LandingAviso[];
-  /** Créditos gastados en esta landing (incluye regeneraciones). */
+  /** Secciones elegidas que no se pueden generar con los datos que hay. */
+  bloqueos: LandingBloqueo[];
+  /** La que sigue: la que está en revisión o la próxima por generar. null = no queda ninguna. */
+  actual: LandingSeccionId | null;
+  /** Créditos gastados en esta landing (incluye cambios). */
   creditos: number;
 }
 
-export interface LandingGenerarInput {
-  fichaId: string;
-  /** null = landing nueva. Con id, agrega las secciones al final de esa landing. */
-  sesionId: string | null;
-  identidadId: string;
-  /** Secciones NUEVAS, en orden. Lanza si alguna ya está en la landing. */
-  secciones: LandingSeccionId[];
+/** Datos de partida para una landing nueva, sacados de la ficha (y de su última landing). */
+export interface LandingBorrador {
+  datos: LandingDatos;
+  fotoProducto: string | null;
 }
 
 export interface LandingDescarga {
   url: string;
-  /** Nombre de archivo sugerido: "landing-erguia.zip". */
+  /** "landing-erguia.zip" */
   nombre: string;
 }
 
 export interface LandingPort {
-  /** La landing más reciente de la ficha (la que la vista abre por defecto), o null si no tiene. */
+  /** La landing más reciente de la ficha, o null si no tiene. */
   actual(fichaId: string): Promise<LandingSesion | null>;
-  /** Una landing por id (historial, `?s=`, polling mientras genera). Lanza si no existe. */
+  /** Una landing por id (historial, `?s=`, polling). Lanza si no existe. */
   sesion(id: string): Promise<LandingSesion>;
-  /** Identidades disponibles para la ficha: sus kits de branding, el más reciente primero. */
-  identidades(fichaId: string): Promise<IdentidadLanding[]>;
-  /** Fotos del producto de la ficha (la primera es la foto sin fondo). */
-  fotos(fichaId: string): Promise<LandingFoto[]>;
-  /** Sube fotos (image/*) a la ficha y devuelve la lista completa. Lanza con un mensaje legible si alguna no es imagen. */
-  subirFotos(fichaId: string, files: File[]): Promise<LandingFoto[]>;
-  /** Genera secciones nuevas. Cobra 1 crédito por sección y arranca un trabajo (aparece en la barra superior). */
-  generar(input: LandingGenerarInput): Promise<LandingSesion>;
-  /** Vuelve a generar una sección. Cobra 1 crédito. Borra los avisos de esa sección. */
-  regenerar(sesionId: string, seccion: LandingSeccionId): Promise<LandingSesion>;
+  /** Datos de partida para una landing nueva de la ficha. No crea nada. */
+  borrador(fichaId: string): Promise<LandingBorrador>;
+  /** Extrae el texto de un PDF o Word de investigación. No crea nada. Lanza con un mensaje legible. */
+  leerInvestigacion(file: File): Promise<{ texto: string; archivo: string }>;
+  /** Sube fotos reales de antes y después y devuelve sus URLs. */
+  subirFotosPrueba(fichaId: string, files: File[]): Promise<string[]>;
   /**
-   * Reescribe el copy de una sección con los datos de la ficha para resolver su
-   * aviso de coherencia. No cobra: la contradicción la puso la IA.
+   * Guarda los datos y arranca el análisis (sistema visual + testimonios). Sin `sesionId`
+   * crea la landing. No cobra. Lanza si faltan datos.
    */
-  corregir(sesionId: string, seccion: LandingSeccionId): Promise<LandingSesion>;
-  /** URL de descarga de las secciones pedidas (una imagen o un .zip). Solo secciones generadas. */
+  analizar(input: { fichaId: string; sesionId: string | null; datos: LandingDatos }): Promise<LandingSesion>;
+  /**
+   * Guarda los datos. Si cambia algo que mira el análisis (nombre, nicho, investigación),
+   * el sistema visual vuelve a `sin_analizar`.
+   */
+  guardar(sesionId: string, datos: LandingDatos): Promise<LandingSesion>;
+  /** Genera (o reintenta) una sección. Cobra 1 crédito al terminar bien. */
+  generar(sesionId: string, seccion: LandingSeccionId): Promise<LandingSesion>;
+  /** Aprueba la sección; con `seguir`, arranca la siguiente (1 crédito). */
+  aprobar(sesionId: string, seccion: LandingSeccionId, opts: { seguir: boolean }): Promise<LandingSesion>;
+  /** Rehace la sección con el pedido, sobre su imagen actual. Cobra 1 crédito. Le quita la aprobación. */
+  pedirCambios(sesionId: string, seccion: LandingSeccionId, pedido: string): Promise<LandingSesion>;
+  /** Una imagen (una sección) o un .zip (varias). Solo secciones con imagen. */
   descargar(sesionId: string, secciones: LandingSeccionId[]): Promise<LandingDescarga>;
-  /** Entradas = landings (`entry.id` es el `sesionId`). Acciones: abrir, duplicar, descargar, eliminar. */
+  /** Entradas = landings (`entry.id` es el `sesionId`). Acciones: reusar, descargar, eliminar. */
   history: HistoryPort;
 }

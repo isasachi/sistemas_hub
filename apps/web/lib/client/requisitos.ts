@@ -19,7 +19,7 @@ export interface Requisito {
 }
 
 /** Herramientas que muestran el producto en lo que generan: necesitan SU foto. */
-const PIDEN_FOTO: ToolSlug[] = ["generador-video-ads"];
+const PIDEN_FOTO: ToolSlug[] = ["generador-video-ads", "generador-landing"];
 
 /** Lo que le FALTA a la ficha para esta herramienta (vacío = nada). */
 export function requisitosDe(tool: ToolSlug, ficha: Ficha | null): Requisito[] {

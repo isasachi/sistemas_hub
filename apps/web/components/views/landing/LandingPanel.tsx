@@ -1,66 +1,257 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { Upload } from "lucide-react";
-import { Button, Card, Chip, Dialog, RadioCard, Skeleton, StatusLine } from "@/components/ds";
+import { useId, useRef, useState } from "react";
+import { FileText, Paperclip, Pencil, Plus, Trash2, Upload, X } from "lucide-react";
+import { Button, Card, ChipGroup, Field, IconButton, Input, StatusLine, Textarea } from "@/components/ds";
 import { FichaCard, GenerateBar, PanelSection } from "@/components/tool/ToolLayout";
-import type { IdentidadLanding, LandingFoto, LandingSeccionId, LandingSesion } from "@/lib/client/ports";
+import type { LandingBloqueo, LandingDatos, LandingPack, LandingSeccionEstado, LandingSeccionId } from "@/lib/client/ports";
 import type { Ficha } from "@/lib/client/types";
 import { cn } from "@/lib/utils";
-import { CATALOGO, CREDITOS_POR_SECCION, enumerar, etiqueta, lineaConfianza } from "./catalogo";
+import { CATALOGO, esImagen, etiqueta, NICHO_OPCIONES, numero } from "./catalogo";
 
-// Panel de entrada del generador de landing: producto y fotos, identidad,
-// confianza y pagos (de la ficha), y las secciones en el orden en que se tocan.
+// Panel de entrada del generador de landing: producto (de la ficha), nicho,
+// investigación de mercado, packs y condiciones, fotos reales de antes y
+// después, y qué secciones lleva. Edita un BORRADOR local: se guarda con
+// "Guardar cambios" o antes de cualquier acción que lo use.
 
-function Swatches({ ident, size = "md" }: { ident: IdentidadLanding; size?: "sm" | "md" }) {
+const soles = (n: number) => `S/ ${Number.isInteger(n) ? n : n.toFixed(2)}`;
+const num = (v: string) => {
+  const n = Number(v.replace(",", "."));
+  return Number.isFinite(n) && v.trim() !== "" ? n : null;
+};
+
+function PackFila({
+  pack,
+  onChange,
+  onQuitar,
+  puedeQuitar,
+  abierto,
+  onAbrir,
+}: {
+  pack: LandingPack;
+  onChange: (p: LandingPack) => void;
+  onQuitar: () => void;
+  puedeQuitar: boolean;
+  abierto: boolean;
+  onAbrir: (v: boolean) => void;
+}) {
+  const id = useId();
+  if (!abierto) {
+    return (
+      <li className="flex items-center gap-3 rounded-control border border-line bg-panel px-3 py-2.5">
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex flex-wrap items-center gap-2 text-ui font-bold text-ink">
+            {pack.nombre || "Pack sin nombre"}
+            {pack.etiqueta && <span className="rounded-full bg-overlay px-2 py-0.5 text-caption text-ink">{pack.etiqueta}</span>}
+          </span>
+          {pack.antes ? <span className="text-caption text-ink-subtle tnum">Antes {soles(pack.antes)}</span> : null}
+        </span>
+        <span className="text-ui font-bold text-ink tnum">{pack.precio > 0 ? soles(pack.precio) : "Sin precio"}</span>
+        <IconButton label={`Editar ${pack.nombre || "el pack"}`} size="sm" onClick={() => onAbrir(true)}>
+          <Pencil className="h-3.5 w-3.5" aria-hidden />
+        </IconButton>
+      </li>
+    );
+  }
   return (
-    <span className="flex shrink-0 gap-1" aria-hidden>
-      {ident.paleta.slice(0, 3).map((c, i) => (
-        <span
-          key={i}
-          className={cn("rounded-[6px] border border-line", size === "md" ? "h-10 w-6" : "h-6 w-4")}
-          style={{ background: c.hex }}
-        />
-      ))}
-    </span>
+    <li className="flex flex-col gap-3 rounded-control border border-line-strong bg-panel p-3">
+      <Field label="Nombre del pack" htmlFor={`${id}-n`}>
+        <Input id={`${id}-n`} value={pack.nombre} placeholder="2 unidades" onChange={(e) => onChange({ ...pack, nombre: e.target.value })} />
+      </Field>
+      <div className="grid grid-cols-3 gap-2">
+        <Field label="Cantidad" htmlFor={`${id}-c`}>
+          <Input
+            id={`${id}-c`}
+            type="number"
+            min={1}
+            inputMode="numeric"
+            value={pack.cantidad}
+            onChange={(e) => onChange({ ...pack, cantidad: Math.max(1, Math.round(num(e.target.value) ?? 1)) })}
+          />
+        </Field>
+        <Field label="Precio S/" htmlFor={`${id}-p`}>
+          <Input
+            id={`${id}-p`}
+            type="number"
+            min={0}
+            step="0.01"
+            inputMode="decimal"
+            value={pack.precio || ""}
+            onChange={(e) => onChange({ ...pack, precio: num(e.target.value) ?? 0 })}
+          />
+        </Field>
+        <Field label="Antes S/" htmlFor={`${id}-a`}>
+          <Input
+            id={`${id}-a`}
+            type="number"
+            min={0}
+            step="0.01"
+            inputMode="decimal"
+            value={pack.antes ?? ""}
+            onChange={(e) => onChange({ ...pack, antes: num(e.target.value) })}
+          />
+        </Field>
+      </div>
+      <Field label="Etiqueta" optional htmlFor={`${id}-e`}>
+        <Input id={`${id}-e`} value={pack.etiqueta ?? ""} placeholder="Más vendido" onChange={(e) => onChange({ ...pack, etiqueta: e.target.value || null })} />
+      </Field>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="secondary" onClick={() => onAbrir(false)} className="max-sm:h-11">
+          Listo
+        </Button>
+        {puedeQuitar && (
+          <Button size="sm" variant="ghost" icon={<Trash2 className="h-3.5 w-3.5" aria-hidden />} onClick={onQuitar} className="max-sm:h-11">
+            Quitar pack
+          </Button>
+        )}
+      </div>
+    </li>
   );
 }
 
-function Fotos({
-  fotos,
-  onUpload,
-  uploading,
+function Packs({ packs, onChange }: { packs: LandingPack[]; onChange: (p: LandingPack[]) => void }) {
+  const [abierto, setAbierto] = useState<number | null>(packs.length ? null : 0);
+  const lista = packs.length ? packs : [{ nombre: "1 unidad", cantidad: 1, precio: 0, antes: null, etiqueta: null }];
+  return (
+    <div className="flex flex-col gap-2">
+      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+        {lista.map((p, i) => (
+          <PackFila
+            key={i}
+            pack={p}
+            abierto={abierto === i}
+            onAbrir={(v) => setAbierto(v ? i : null)}
+            puedeQuitar={lista.length > 1}
+            onChange={(n) => onChange(lista.map((x, j) => (j === i ? n : x)))}
+            onQuitar={() => {
+              onChange(lista.filter((_, j) => j !== i));
+              setAbierto(null);
+            }}
+          />
+        ))}
+      </ul>
+      {lista.length < 4 && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="self-start max-sm:h-11"
+          icon={<Plus className="h-3.5 w-3.5" aria-hidden />}
+          onClick={() => {
+            const n = lista.length + 1;
+            onChange([...lista, { nombre: `${n} unidades`, cantidad: n, precio: 0, antes: null, etiqueta: null }]);
+            setAbierto(lista.length);
+          }}
+        >
+          Agregar pack
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function Investigacion({
+  datos,
+  onChange,
+  onArchivo,
+  leyendo,
   error,
 }: {
-  fotos: LandingFoto[] | undefined;
-  onUpload: (files: File[]) => void;
-  uploading: boolean;
+  datos: LandingDatos;
+  onChange: (texto: string) => void;
+  onArchivo: (f: File) => void;
+  leyendo: boolean;
+  error: string | null;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const palabras = datos.investigacion.trim() ? datos.investigacion.trim().split(/\s+/).length : 0;
+  return (
+    <Card pad="sm" className="flex flex-col gap-3">
+      {datos.investigacionArchivo && (
+        <div className="flex items-center gap-2.5">
+          <FileText className="h-5 w-5 shrink-0 text-ink-subtle" aria-hidden />
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate text-ui font-bold text-ink">{datos.investigacionArchivo}</span>
+            <span className="text-caption text-ink-subtle tnum">{palabras.toLocaleString("es-PE")} palabras</span>
+          </span>
+        </div>
+      )}
+      <Textarea
+        rows={6}
+        aria-label="Texto de la investigación"
+        value={datos.investigacion}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Pega aquí tu investigación: público, dolores, deseos, objeciones, testimonios reales, ingredientes, cómo se usa…"
+      />
+      <input
+        ref={input}
+        type="file"
+        accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) onArchivo(f);
+        }}
+      />
+      <Button
+        size="sm"
+        variant="ghost"
+        className="self-start max-sm:h-11"
+        loading={leyendo}
+        icon={<Paperclip className="h-3.5 w-3.5" aria-hidden />}
+        onClick={() => input.current?.click()}
+      >
+        {datos.investigacionArchivo ? "Cambiar archivo" : "Adjuntar PDF o Word"}
+      </Button>
+      {error && <StatusLine tone="danger">{error}</StatusLine>}
+    </Card>
+  );
+}
+
+function FotosPrueba({
+  fotos,
+  onSubir,
+  onQuitar,
+  subiendo,
+  error,
+}: {
+  fotos: string[];
+  onSubir: (f: File[]) => void;
+  onQuitar: (url: string) => void;
+  subiendo: boolean;
   error: string | null;
 }) {
   const input = useRef<HTMLInputElement>(null);
   return (
-    <div className="mt-2 flex flex-col gap-3">
-      <ul className="flex flex-wrap gap-2" aria-label="Fotos del producto">
-        {fotos === undefined
-          ? [1, 2, 3].map((n) => <li key={n}><Skeleton className="h-14 w-14" /></li>)
-          : fotos.map((f) => (
-              <li
-                key={f.id}
-                className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-control bg-overlay text-caption text-ink-subtle"
+    <div className="flex flex-col gap-3">
+      {fotos.length > 0 && (
+        <ul className="m-0 flex list-none flex-wrap gap-2 p-0" aria-label="Fotos de antes y después">
+          {fotos.map((u, i) => (
+            <li key={u} className="relative h-16 w-16 overflow-hidden rounded-control border border-line bg-overlay">
+              {esImagen(u) ? (
+                // eslint-disable-next-line @next/next/no-img-element -- URL de Storage
+                <img src={u} alt={`Foto real ${i + 1}`} className="h-full w-full object-cover" />
+              ) : (
+                <span className="flex h-full items-center justify-center text-caption text-ink-subtle">Foto {i + 1}</span>
+              )}
+              <button
+                type="button"
+                aria-label={`Quitar la foto ${i + 1}`}
+                onClick={() => onQuitar(u)}
+                className="absolute right-0.5 top-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-canvas/80 text-ink"
               >
-                {f.url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={f.url} alt={f.label} className="h-full w-full object-cover" />
-                ) : (
-                  f.label
-                )}
-              </li>
-            ))}
-      </ul>
+                <X className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <input
         ref={input}
         type="file"
-        accept="image/*"
+        accept="image/jpeg,image/png,image/webp"
         multiple
         className="sr-only"
         tabIndex={-1}
@@ -68,240 +259,197 @@ function Fotos({
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
           e.target.value = "";
-          if (files.length) onUpload(files);
+          if (files.length) onSubir(files);
         }}
       />
       <Button
         size="sm"
         variant="ghost"
         className="self-start max-sm:h-11"
-        loading={uploading}
+        loading={subiendo}
         icon={<Upload className="h-3.5 w-3.5" aria-hidden />}
         onClick={() => input.current?.click()}
       >
-        Subir más
+        Subir fotos
       </Button>
       {error && <StatusLine tone="danger">{error}</StatusLine>}
     </div>
   );
 }
 
-function Identidad({
-  identidades,
-  identidad,
+function Secciones({
+  elegidas,
   onChange,
-  distintaDeLaSesion,
+  bloqueos,
+  estados,
 }: {
-  identidades: IdentidadLanding[] | undefined;
-  identidad: IdentidadLanding | null;
-  onChange: (id: string) => void;
-  distintaDeLaSesion: boolean;
+  elegidas: LandingSeccionId[];
+  onChange: (ids: LandingSeccionId[]) => void;
+  bloqueos: LandingBloqueo[];
+  estados: Partial<Record<LandingSeccionId, LandingSeccionEstado>>;
 }) {
-  const [open, setOpen] = useState(false);
-  if (identidades === undefined) return <Skeleton className="h-[76px]" />;
-  if (!identidad) {
-    return (
-      <Card pad="sm" className="flex flex-col gap-2">
-        <p className="text-ui font-bold text-ink">Sin identidad todavía</p>
-        <p className="text-small text-ink-muted">La landing se dibuja con la paleta y la tipografía de tu marca. Créala primero en Branding.</p>
-        <Button size="sm" variant="ghost" href="/tools/generador-branding" className="self-start max-sm:h-11">
-          Crear mi marca
-        </Button>
-      </Card>
-    );
-  }
+  const id = useId();
   return (
-    <>
-      <Card pad="sm" className="flex items-center gap-3">
-        <Swatches ident={identidad} />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <p className="text-ui font-bold text-ink">{identidad.nombre}</p>
-          <p className="text-small text-ink-muted">{identidad.origen}</p>
-        </div>
-        <Button size="sm" variant="ghost" className="max-sm:h-11" onClick={() => setOpen(true)} aria-haspopup="dialog">
-          Cambiar
-        </Button>
-      </Card>
-      {distintaDeLaSesion && (
-        <p className="text-small text-ink-subtle">Las secciones nuevas usarán esta identidad. Las que ya generaste conservan la suya.</p>
-      )}
-      <Dialog
-        open={open}
-        onClose={() => setOpen(false)}
-        title="Elige la identidad"
-        description="Las secciones nuevas se dibujan con su paleta y su tipografía."
-        footer={
-          <Button variant="ghost" href="/tools/generador-branding">
-            Crear otra marca
-          </Button>
-        }
-      >
-        <div className="flex flex-col gap-3">
-          {identidades.map((i) => (
-            <RadioCard
-              key={i.id}
-              name="identidad-landing"
-              checked={i.id === identidad.id}
-              onChange={() => {
-                onChange(i.id);
-                setOpen(false);
-              }}
-              title={i.nombre}
-              description={
-                <span className="mt-1 flex items-center gap-3">
-                  <Swatches ident={i} size="sm" />
-                  <span>Titulares en {i.tipografia.titulares}</span>
-                </span>
-              }
+    <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+      {CATALOGO.map((s) => {
+        const b = bloqueos.find((x) => x.seccion === s);
+        const on = elegidas.includes(s) && !b;
+        const estado = estados[s];
+        const fija = estado === "generando";
+        return (
+          <li key={s} className="flex items-start gap-3 rounded-chip px-1 py-1.5">
+            <input
+              id={`${id}-${s}`}
+              type="checkbox"
+              checked={on}
+              disabled={!!b || fija}
+              onChange={(e) => onChange(e.target.checked ? [...elegidas, s] : elegidas.filter((x) => x !== s))}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-action-text"
             />
-          ))}
-        </div>
-      </Dialog>
-    </>
+            <label htmlFor={`${id}-${s}`} className="flex min-w-0 flex-col gap-0.5">
+              <span className={cn("text-ui font-bold tnum", b ? "text-ink-subtle" : "text-ink")}>
+                {numero(s)} · {etiqueta(s)}
+                {estado === "aprobada" && <span className="ml-2 font-normal text-success">Aprobada</span>}
+              </span>
+              {b && (
+                <span className="text-small text-ink-subtle">
+                  {b.motivo}
+                  {b.sugerida && ` ${etiqueta(b.sugerida)} cubre ese ángulo.`}
+                </span>
+              )}
+            </label>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
 export function LandingPanel({
   ficha,
-  editarFicha,
-  fotos,
-  onUpload,
-  uploading,
-  uploadError,
-  identidades,
-  identidad,
-  onIdentidad,
-  sesion,
-  nuevas,
-  onToggle,
-  onIrASeccion,
-  objetivo,
-  onGenerar,
-  generando,
-  generarError,
+  datos,
+  onDatos,
+  fotoProducto,
+  bloqueos,
+  estados,
+  onArchivo,
+  leyendo,
+  archivoError,
+  onSubirPrueba,
+  subiendo,
+  pruebaError,
+  sucio,
+  onGuardar,
+  guardando,
+  guardarError,
+  reanaliza,
   onNueva,
+  haySesion,
 }: {
   ficha: Ficha | null;
-  editarFicha: () => void;
-  fotos: LandingFoto[] | undefined;
-  onUpload: (files: File[]) => void;
-  uploading: boolean;
-  uploadError: string | null;
-  identidades: IdentidadLanding[] | undefined;
-  identidad: IdentidadLanding | null;
-  onIdentidad: (id: string) => void;
-  sesion: LandingSesion | null | undefined;
-  /** Secciones elegidas que todavía no están en la landing, en el orden en que se tocaron. */
-  nuevas: LandingSeccionId[];
-  onToggle: (id: LandingSeccionId) => void;
-  onIrASeccion: (id: LandingSeccionId) => void;
-  /** Lo que genera el botón: las elegidas o, si no hay, las que faltan. */
-  objetivo: LandingSeccionId[];
-  onGenerar: () => void;
-  generando: boolean;
-  generarError: string | null;
+  /** El borrador; undefined mientras carga. */
+  datos: LandingDatos | undefined;
+  onDatos: (d: LandingDatos) => void;
+  fotoProducto: string | null;
+  bloqueos: LandingBloqueo[];
+  estados: Partial<Record<LandingSeccionId, LandingSeccionEstado>>;
+  onArchivo: (f: File) => void;
+  leyendo: boolean;
+  archivoError: string | null;
+  onSubirPrueba: (f: File[]) => void;
+  subiendo: boolean;
+  pruebaError: string | null;
+  /** El borrador difiere de lo guardado en la landing abierta. */
+  sucio: boolean;
+  onGuardar: () => void;
+  guardando: boolean;
+  guardarError: string | null;
+  /** Guardar estos cambios obliga a volver a analizar. */
+  reanaliza: boolean;
   onNueva: () => void;
+  haySesion: boolean;
 }) {
-  const enSesion = sesion?.secciones.map((s) => s.id) ?? [];
-  const n = objetivo.length;
-  const distinta = !!sesion && !!identidad && sesion.secciones.length > 0 && sesion.secciones.some((s) => s.identidadId !== identidad.id);
-
-  const faltan = CATALOGO.filter((id) => !enSesion.includes(id) && !nuevas.includes(id));
-  let label: string;
-  let note: string | null;
-  if (!ficha) {
-    label = "Generar la landing";
-    note = "Crea una ficha para empezar.";
-  } else if (!identidad) {
-    label = "Generar la landing";
-    note = "Crea tu identidad en Branding para generar.";
-  } else if (n === 0) {
-    label = sesion ? "Tu landing tiene las 8 secciones" : "Elige al menos una sección";
-    note = sesion ? null : "Cada sección cuesta 1 crédito.";
-  } else {
-    const secciones = n === 1 ? "1 sección" : `${n} secciones`;
-    label = sesion ? `Generar ${secciones} más` : `Generar ${secciones}`;
-    if (!sesion) note = "Cada sección cuesta 1 crédito y tarda alrededor de un minuto.";
-    else if (!nuevas.length) note = `Faltan ${enumerar(objetivo.map(etiqueta))}.`;
-    else note = faltan.length ? `Faltan ${enumerar(faltan.map(etiqueta))}.` : "Con estas, tu landing tiene las 8 secciones.";
-  }
-  const puede = !!ficha && !!identidad && n > 0;
+  const nombreId = useId();
+  const otroId = useId();
+  const set = (p: Partial<LandingDatos>) => datos && onDatos({ ...datos, ...p });
 
   return (
     <>
-      <PanelSection label="Producto y fotos" id="landing-producto">
-        <FichaCard detalle="Nombre, promesa y público vienen de la ficha activa.">
-          {ficha && <Fotos fotos={fotos} onUpload={onUpload} uploading={uploading} error={uploadError} />}
+      <PanelSection label="Producto" id="landing-producto">
+        <FichaCard tool="generador-landing" detalle="La foto principal de la ficha sale igual en cada sección.">
+          {ficha && datos && (
+            <Field label="Nombre en el envase" htmlFor={nombreId} className="mt-2">
+              <Input id={nombreId} value={datos.nombreEnvase} onChange={(e) => set({ nombreEnvase: e.target.value })} />
+            </Field>
+          )}
+          {ficha && !fotoProducto && <p className="text-small text-ink-subtle">Sin foto propia no se puede analizar el producto.</p>}
         </FichaCard>
       </PanelSection>
 
-      <PanelSection label="Identidad" id="landing-identidad">
-        <Identidad identidades={identidades} identidad={identidad} onChange={onIdentidad} distintaDeLaSesion={distinta} />
-      </PanelSection>
-
-      {ficha && (
-        <PanelSection label="Confianza y pagos" id="landing-confianza" hint="Estos datos son tuyos: la IA no los inventa.">
-          <Card pad="sm" className="flex flex-col gap-3">
-            {lineaConfianza(ficha) ? (
-              <p className="text-ui text-ink">{lineaConfianza(ficha)}</p>
-            ) : (
-              <p className="text-ui text-ink-muted">Sin datos de pago ni de entrega. Agrégalos: la landing no promete lo que no pusiste.</p>
+      {ficha && datos && (
+        <>
+          <PanelSection label="Nicho" id="landing-nicho">
+            <ChipGroup label="Nicho" options={NICHO_OPCIONES} value={datos.nicho} onChange={(v) => set({ nicho: v, nichoOtro: v === "other" ? datos.nichoOtro : null })} />
+            {datos.nicho === "other" && (
+              <Input aria-label="Cuál es tu nicho" id={otroId} value={datos.nichoOtro ?? ""} placeholder="¿Cuál? Mascotas, tecnología…" onChange={(e) => set({ nichoOtro: e.target.value })} />
             )}
-            <Button size="sm" variant="ghost" className="self-start max-sm:h-11" onClick={editarFicha}>
-              Editar datos
+          </PanelSection>
+
+          <PanelSection
+            label="Investigación de mercado"
+            id="landing-investigacion"
+            hint="Todo el texto de la landing sale de aquí. Pega tu investigación o adjunta un PDF o Word."
+          >
+            <Investigacion
+              datos={datos}
+              onChange={(t) => set({ investigacion: t })}
+              onArchivo={onArchivo}
+              leyendo={leyendo}
+              error={archivoError}
+            />
+          </PanelSection>
+
+          <PanelSection label="Precios y packs" id="landing-packs">
+            <Packs packs={datos.packs} onChange={(p) => set({ packs: p })} />
+            <Field
+              label="Condiciones de compra"
+              htmlFor="landing-condiciones"
+              hint="Solo se mencionan las que escribas: envío, contra entrega, garantía, urgencia."
+            >
+              <Textarea id="landing-condiciones" rows={2} value={datos.condiciones} onChange={(e) => set({ condiciones: e.target.value })} />
+            </Field>
+          </PanelSection>
+
+          <PanelSection label="Fotos reales de antes y después" id="landing-prueba" hint="Opcional. Sin ellas, Antes y después no se genera.">
+            <FotosPrueba
+              fotos={datos.fotosPrueba}
+              onSubir={onSubirPrueba}
+              onQuitar={(u) => set({ fotosPrueba: datos.fotosPrueba.filter((x) => x !== u) })}
+              subiendo={subiendo}
+              error={pruebaError}
+            />
+          </PanelSection>
+
+          <PanelSection label="Secciones" id="landing-secciones" hint="Siempre salen en este orden. Cada una cuesta 1 crédito.">
+            <Secciones elegidas={datos.secciones} onChange={(s) => set({ secciones: s })} bloqueos={bloqueos} estados={estados} />
+          </PanelSection>
+
+          {haySesion && (
+            <GenerateBar note={sucio && reanaliza ? "Cambiaste el nombre, el nicho o la investigación: al guardar se vuelve a analizar el producto." : null}>
+              {sucio && (
+                <Button variant="secondary" size="lg" block loading={guardando} onClick={onGuardar}>
+                  Guardar cambios
+                </Button>
+              )}
+              {guardarError && <StatusLine tone="danger">{guardarError}</StatusLine>}
+            </GenerateBar>
+          )}
+          {haySesion && (
+            <Button variant="link" className="self-center" onClick={onNueva}>
+              Empezar otra landing
             </Button>
-          </Card>
-        </PanelSection>
-      )}
-
-      <PanelSection label="Secciones" id="landing-secciones" hint="Salen en el orden en que las tocas.">
-        <div role="group" aria-labelledby="landing-secciones" className="flex flex-wrap gap-2">
-          {CATALOGO.map((id) => {
-            const iSesion = enSesion.indexOf(id);
-            const iNueva = nuevas.indexOf(id);
-            const num = iSesion >= 0 ? iSesion + 1 : iNueva >= 0 ? enSesion.length + iNueva + 1 : null;
-            return (
-              <Chip
-                key={id}
-                selected={num !== null}
-                onClick={() => (iSesion >= 0 ? onIrASeccion(id) : onToggle(id))}
-                leading={
-                  num !== null ? (
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-ink text-caption font-bold text-canvas tnum">
-                      <span className="sr-only">Sección </span>
-                      {num}
-                      <span className="sr-only">: </span>
-                    </span>
-                  ) : undefined
-                }
-              >
-                {etiqueta(id)}
-              </Chip>
-            );
-          })}
-        </div>
-      </PanelSection>
-
-      <GenerateBar note={note}>
-        <Button
-          variant="primary"
-          size="lg"
-          block
-          disabled={!puede}
-          loading={generando}
-          cost={puede ? n * CREDITOS_POR_SECCION : undefined}
-          onClick={onGenerar}
-          className="h-auto min-h-12 whitespace-normal py-3"
-        >
-          {label}
-        </Button>
-        {generarError && <StatusLine tone="danger">{generarError}</StatusLine>}
-      </GenerateBar>
-
-      {sesion && (
-        <Button variant="link" className="-mt-4 self-center" onClick={onNueva}>
-          Empezar otra landing
-        </Button>
+          )}
+        </>
       )}
     </>
   );
