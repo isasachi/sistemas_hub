@@ -85,6 +85,8 @@ export function activeJobs(): Job[] {
       estado: "generando",
       hecho: p.hecho,
       total: p.total,
+      detalle: `${p.hecho} de ${p.total} listos`,
+      href: `/tools/${j.tool}`,
       creadoEn: new Date(j.startedAt).toISOString(),
     });
   }

@@ -15,6 +15,7 @@ import { httpAnuncios } from "./http/anuncios";
 import { httpBranding } from "./http/branding";
 import { httpVideo } from "./http/video";
 import { httpLanding } from "./http/landing";
+import { httpJobs } from "./http/jobs";
 
 /**
  * EL PUNTO DE RECABLEADO.
@@ -22,8 +23,8 @@ import { httpLanding } from "./http/landing";
  * Cada puerto se reemplaza acá por su implementación HTTP (`http/<tool>.ts`),
  * de a uno: las vistas no se tocan.
  *
- *   cableado   → fichas, buscador, créditos, calculadora (2026-10-14), anuncios (2026-10-16), branding y video (2026-10-19), landing (2026-10-20)
- *   simulado   → trabajos
+ *   cableado   → fichas, buscador, créditos, calculadora (2026-10-14), anuncios (2026-10-16), branding y video (2026-10-19), landing y trabajos (2026-10-20)
+ *   simulado   → nada fuera del modo demo
  *
  * `demo` = sin sesión (AUTH_DISABLED): no hay usuario contra quien leer fichas
  * ni guardados, así que todo corre simulado. No es un flag nuevo: es la
@@ -34,7 +35,7 @@ import { httpLanding } from "./http/landing";
 export function createPorts({ tier, demo }: { tier: Tier; demo: boolean }): HubPorts {
   return {
     fichas: demo ? mockFichas : httpFichas,
-    jobs: mockJobs,
+    jobs: demo ? mockJobs : httpJobs,
     credits: demo ? mockCredits : httpCredits,
     buscador: demo ? mockBuscador : createHttpBuscador(tier),
     calculadora: demo ? mockCalculadora : httpCalculadora,

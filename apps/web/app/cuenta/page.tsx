@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { ArrowUpRight, ArrowDownRight, Check } from "lucide-react";
 import { PLANS, TIERS, RAW_BUCKET_LABEL, creditosBajos, precioUSD, type Tier } from "@ph/shared";
@@ -5,13 +6,21 @@ import { getUser } from "@/lib/supabase/server";
 import { getAccess, type Access } from "@/lib/whop";
 import { creditStatus, type CreditStatus } from "@/lib/credits";
 import { getProfile, getKieKey, maskKey } from "@/lib/user-settings";
+import { isAdmin } from "@/lib/roles";
+import { planResumen } from "@/lib/plan-resumen";
+import { AppShell } from "@/components/shell/AppShell";
 import { PerfilForm, AvatarForm, KieKeyForm, CancelarForm } from "./Formularios";
 import { PlanCTA } from "@/components/planes/PlanCTA";
-import { Button } from "@/components/ds";
+import { Button, Meter } from "@/components/ds";
 import { EstadoBadge, Seccion, StandaloneHeader } from "@/components/views/cuenta/StandaloneHeader";
 
+export const metadata: Metadata = { title: "Mi cuenta — Legacy Brand" };
+
 /**
- * "Mi cuenta": perfil, plan, créditos y la API key de KIE.
+ * "Mi cuenta": plan, créditos (y en qué se usaron), perfil y la API key de KIE.
+ *
+ * Con plan activo se ve DENTRO del armazón del hub (menú, ficha, créditos y la píldora "en curso"):
+ * es una página más. Sin plan, sola, con la barra de salida.
  *
  * ⚠️ VIVE FUERA DEL GRUPO `(app)`, igual que el paywall, y por el mismo motivo. Ese
  * layout redirige a `/suscripcion` a quien no tenga suscripción activa — así que
@@ -203,14 +212,33 @@ function AnilloCreditos({ credits }: { credits: CreditStatus }) {
         <p className="text-small text-ink-subtle tnum">
           Usaste {credits.usados} desde el {fecha.dia(credits.desde)}.
         </p>
-        <p className="mt-2 text-small text-ink-subtle">
-          Cada imagen de Anuncios, Branding o Landing consume 1 crédito. El generador de
-          video y la calculadora no gastan créditos.
-        </p>
       </div>
+
+      {credits.porHerramienta && (
+        <div className="flex w-full flex-col gap-3 border-t border-line pt-5">
+          <p className="text-label font-bold uppercase tracking-[0.14em] text-ink-subtle">En qué los usaste este período</p>
+          {USO.map(([k, label]) => (
+            <div key={k} className="grid grid-cols-[110px_minmax(0,1fr)_32px] items-center gap-3 text-small">
+              <span className="text-ink">{label}</span>
+              <Meter value={credits.porHerramienta![k]} max={Math.max(1, credits.usados)} className="h-1.5" />
+              <span className="text-right font-bold text-ink tnum">{credits.porHerramienta![k]}</span>
+            </div>
+          ))}
+          <p className="text-small text-ink-subtle">
+            Cada imagen de Anuncios, Branding o Landing cuesta 1 crédito, también cada cambio. Video ads y la
+            calculadora no gastan créditos.
+          </p>
+        </div>
+      )}
     </div>
   );
 }
+
+const USO: [keyof NonNullable<CreditStatus["porHerramienta"]>, string][] = [
+  ["anuncios", "Anuncios"],
+  ["branding", "Branding"],
+  ["landing", "Landing pages"],
+];
 
 export default async function CuentaPage() {
   const user = await getUser();
@@ -232,31 +260,14 @@ export default async function CuentaPage() {
   // cancelar en Whop.
   const cancelable = !!access && !access.grandfathered && access.cancelable;
 
-  return (
-    <div className="min-h-screen bg-canvas text-ink-muted">
-      {/* Sin plan, "volver al hub" rebota al paywall: el layout de `(app)` lo
-          manda ahí. Se le ofrece el destino que de verdad va a ver. */}
-      <StandaloneHeader
-        href={access ? "/dashboard" : "/suscripcion"}
-        label={access ? "Volver al hub" : "Ver planes"}
-      />
+  const contenido = (
+    <main className="mx-auto flex w-full max-w-[1080px] flex-col gap-6 px-4 py-8 sm:px-6 xl:px-10 xl:py-10">
+      <header className="flex flex-col gap-2">
+        <h1 className="m-0 text-h1 tracking-[-0.02em]">Mi cuenta</h1>
+        <p className="text-body text-ink-muted">{user.email}</p>
+      </header>
 
-      <main className="mx-auto flex w-full max-w-[760px] flex-col gap-5 px-4 py-10 sm:px-6">
-        <header className="mb-2 flex flex-col gap-2">
-          <h1 className="m-0 text-h1 tracking-[-0.02em]">Mi cuenta</h1>
-          <p className="text-body text-ink-muted">{user.email}</p>
-        </header>
-
-        <Seccion
-          title="Tu perfil"
-          description="Tu correo es el que usas para entrar y no se puede cambiar desde acá."
-        >
-          <div className="flex flex-col gap-6">
-            <AvatarForm avatarUrl={perfil.avatarUrl} />
-            <PerfilForm fullName={perfil.fullName} phone={perfil.phone} />
-          </div>
-        </Seccion>
-
+      <div className="grid items-start gap-6 lg:grid-cols-2">
         <Seccion title="Tu plan">
           {access ? (
             <>
@@ -267,7 +278,7 @@ export default async function CuentaPage() {
                   <p className="text-label font-bold uppercase tracking-[0.14em] text-ink-subtle">
                     Cambiar de plan
                   </p>
-                  <div className="flex flex-col gap-3 sm:flex-row">
+                  <div className="flex flex-col gap-3 sm:flex-row lg:flex-col xl:flex-row">
                     {otrosPlanes.map((t) => (
                       <CambiarA key={t} tier={t} actual={access.tier} />
                     ))}
@@ -318,12 +329,45 @@ export default async function CuentaPage() {
         )}
 
         <Seccion
+          title="Tu perfil"
+          description="Tu correo es el que usas para entrar y no se puede cambiar desde acá."
+        >
+          <div className="flex flex-col gap-6">
+            <AvatarForm avatarUrl={perfil.avatarUrl} />
+            <PerfilForm fullName={perfil.fullName} phone={perfil.phone} />
+          </div>
+        </Seccion>
+
+        <Seccion
           title="API key de KIE"
-          description="El render de video lo pagas con tu propia cuenta de KIE, por eso viene incluido en los tres planes. Puedes crear tu key en kie.ai."
+          description="El render de Video ads lo pagas con tu propia cuenta de KIE, por eso viene incluido en los tres planes. Puedes crear tu key en kie.ai."
+          aside={<EstadoBadge tono={kie ? "ok" : "aviso"}>{kie ? "Conectada" : "Sin conectar"}</EstadoBadge>}
         >
           <KieKeyForm guardada={maskKey(kie)} />
         </Seccion>
-      </main>
+      </div>
+    </main>
+  );
+
+  // Con plan, dentro del armazón del hub: Mi cuenta es una página más.
+  if (access) {
+    const admin = await isAdmin(user.id, user.email);
+    return (
+      <AppShell
+        usuario={{ nombre: perfil.fullName ?? user.email ?? "Cuenta", email: user.email, avatarUrl: perfil.avatarUrl, admin }}
+        plan={planResumen(access.tier)}
+      >
+        {contenido}
+      </AppShell>
+    );
+  }
+
+  // Sin plan, "volver al hub" rebota al paywall: el layout de `(app)` lo manda ahí. Se le
+  // ofrece el destino que de verdad va a ver.
+  return (
+    <div className="min-h-screen bg-canvas text-ink-muted">
+      <StandaloneHeader href="/suscripcion" label="Ver planes" />
+      {contenido}
     </div>
   );
 }

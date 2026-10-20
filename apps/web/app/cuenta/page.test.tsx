@@ -20,6 +20,14 @@ vi.mock('@/lib/user-settings', () => ({
 // Los formularios son client components con `useActionState`: se stubean para que
 // el test mida la lógica de la PÁGINA (qué bloques salen y con qué datos), que es
 // lo que decide si un usuario puede o no llegar a sus datos.
+vi.mock('@/lib/roles', () => ({ isAdmin: vi.fn().mockResolvedValue(false) }))
+// El armazón del hub es un client component con su propio contexto (menú, ficha, trabajos): se
+// stubea dejando una marca, porque lo que se mide acá es CUÁNDO la página lo usa.
+vi.mock('@/components/shell/AppShell', () => ({
+  AppShell: ({ children, plan }: { children: React.ReactNode; plan: { nombre: string } }) => (
+    <div data-t="armazon" data-plan={plan.nombre}>{children}</div>
+  ),
+}))
 vi.mock('./Formularios', () => ({
   PerfilForm: () => <div data-t="perfil" />,
   AvatarForm: () => <div data-t="avatar" />,
@@ -147,8 +155,25 @@ describe('/cuenta', () => {
     expect(html).not.toContain('href="/dashboard"')
   })
 
-  it('con plan, el enlace de salida sí va al panel', async () => {
-    expect(await render()).toContain('href="/dashboard"')
+  it('con plan, se ve dentro del armazón del hub y sin la barra de salida', async () => {
+    const html = await render()
+    expect(html).toContain('data-t="armazon"')
+    expect(html).toContain('data-plan="Legacy Scale"')
+    expect(html).not.toContain('Ver planes')
+  })
+
+  it('sin plan, NO usa el armazón (su layout lo mandaría al paywall)', async () => {
+    vi.mocked(getAccess).mockResolvedValue(null)
+    expect(await render()).not.toContain('data-t="armazon"')
+  })
+
+  it('dice en qué herramienta se usaron los créditos', async () => {
+    vi.mocked(creditStatus).mockResolvedValue({
+      tier: 2, limite: 100, usados: 40, restantes: 60, desde: '2026-08-20', porHerramienta: { anuncios: 24, branding: 11, landing: 5 },
+    })
+    const html = await render()
+    expect(html).toContain('En qué los usaste')
+    for (const n of ['>24<', '>11<', '>5<']) expect(html).toContain(n)
   })
 
   it('sin plan activo no inventa un contador de créditos', async () => {

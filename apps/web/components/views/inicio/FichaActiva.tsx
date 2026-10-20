@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Check, Pencil, Plus, Sparkles } from "lucide-react";
+import { ArrowRight, Pencil, Plus, Sparkles } from "lucide-react";
 import { fotoPropia } from "@ph/shared";
 import { Button, EmptyState, Panel, SectionLabel, Skeleton, Spinner, StatusLine } from "@/components/ds";
 import { useHub } from "@/lib/client/HubProvider";
@@ -20,8 +20,9 @@ function Dato({ label, children }: { label: string; children: React.ReactNode })
 }
 
 /**
- * La ficha activa como protagonista del inicio: es lo que todas las
- * herramientas leen, así que se ve completa y se edita desde acá.
+ * La ficha activa en el inicio: qué es, a quién se vende y sus números. El
+ * resto de sus datos (problema, beneficios, confianza) vive en el editor, que
+ * se abre desde acá.
  */
 export function FichaActiva() {
   const { ficha, fichasLoading, abrirEditorFicha } = useHub();
@@ -117,31 +118,6 @@ export function FichaActiva() {
         )}
       </div>
 
-      <div className="grid gap-6 border-t border-line pt-6 md:grid-cols-2">
-        <section className="flex flex-col gap-2" aria-labelledby="ficha-problema">
-          <SectionLabel as="h3" id="ficha-problema">
-            Qué resuelve
-          </SectionLabel>
-          <p className="text-body text-ink">{ficha.problema || <span className="text-ink-subtle">Sin escribir todavía.</span>}</p>
-        </section>
-        <section className="flex flex-col gap-2" aria-labelledby="ficha-beneficios">
-          <SectionLabel as="h3" id="ficha-beneficios">
-            Beneficios
-          </SectionLabel>
-          {ficha.beneficios.length > 0 ? (
-            <ul className="m-0 flex list-none flex-col gap-2 p-0">
-              {ficha.beneficios.map((b) => (
-                <li key={b} className="flex items-start gap-2 text-body text-ink">
-                  <Check className="mt-1 h-4 w-4 shrink-0 text-success" aria-hidden />
-                  {b}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-body text-ink-subtle">Sin beneficios todavía.</p>
-          )}
-        </section>
-      </div>
     </Panel>
   );
 }

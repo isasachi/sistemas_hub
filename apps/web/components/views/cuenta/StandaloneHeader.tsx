@@ -46,16 +46,22 @@ export function Seccion({
   description,
   children,
   className = "",
+  aside,
 }: {
   title: string;
   description?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
+  /** A la derecha del título: un estado ("Conectada"). */
+  aside?: React.ReactNode;
 }) {
   return (
     <section className={`flex flex-col gap-5 rounded-card border border-line bg-raised p-5 sm:p-6 ${className}`}>
       <div className="flex flex-col gap-1.5">
-        <h2 className="m-0 text-h3">{title}</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="m-0 text-h3">{title}</h2>
+          {aside}
+        </div>
         {description && <p className="max-w-[68ch] text-small text-ink-subtle">{description}</p>}
       </div>
       <div>{children}</div>

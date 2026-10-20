@@ -1,10 +1,10 @@
 import { redirect } from "next/navigation";
-import { planOf, type Tier } from "@ph/shared";
 import { getUser } from "@/lib/supabase/server";
 import { getAccess } from "@/lib/whop";
 import { getProfile } from "@/lib/user-settings";
 import { isAdmin } from "@/lib/roles";
 import { AppShell } from "@/components/shell/AppShell";
+import { planResumen } from "@/lib/plan-resumen";
 
 // Gate de autenticación del área privada (/dashboard y /tools/*). El proxy ya
 // redirige a /login, pero esto es defensa en profundidad y nos da el usuario y
@@ -22,11 +22,6 @@ import { AppShell } from "@/components/shell/AppShell";
 // (`lib/client/ports/core.ts`) y los relee solo al generar y cada minuto —
 // este layout NO se vuelve a renderizar al navegar entre herramientas, así
 // que un número pintado desde el servidor se congelaba (medido 2026-09-18).
-
-function planResumen(tier: Tier) {
-  const p = planOf(tier);
-  return { tier, nombre: p.nombre, resumen: `${p.porRango} productos por rango · ${p.creditos} créditos al mes` };
-}
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   // Bypass temporal: AUTH_DISABLED=true entra como invitado, sin sesión.

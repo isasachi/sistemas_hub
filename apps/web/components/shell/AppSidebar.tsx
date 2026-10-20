@@ -78,8 +78,8 @@ export function AppSidebar({ onNavigate }: { onNavigate?: () => void }) {
       <div className="mx-3 mt-6 border-t border-line px-3 pb-6 pt-5">
         <p className="text-ui font-bold text-ink">{plan.nombre}</p>
         <p className="mt-1 text-small text-ink-subtle">{plan.resumen}</p>
-        <Link href="/suscripcion" onClick={onNavigate} className="mt-3 inline-block text-ui font-bold text-action-text no-underline hover:text-ink">
-          Ver planes
+        <Link href="/cuenta" onClick={onNavigate} className="mt-3 inline-block text-ui font-bold text-action-text no-underline hover:text-ink">
+          Mi cuenta
         </Link>
       </div>
     </div>

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronsUpDown, LogOut, Menu as MenuIcon, Pencil, Plus, Settings, ShieldCheck, User } from "lucide-react";
-import { Popover, Spinner, Wordmark } from "@/components/ds";
+import { Meter, Popover, Spinner, Wordmark } from "@/components/ds";
 import { useHub } from "@/lib/client/HubProvider";
 import { useAsync, usePoll } from "@/lib/client/hooks";
 import { pct, soles } from "@/lib/client/format";
@@ -145,25 +145,32 @@ function JobTray() {
         <Spinner className="h-4 w-4 text-info" />
         {n} en curso
       </button>
-      <Popover open={open} onClose={close} anchorRef={anchor} align="end" className="w-[340px]">
-        <p className="px-3 pb-2 pt-1 text-label font-bold uppercase tracking-[0.14em] text-ink-subtle">En curso</p>
+      <Popover open={open} onClose={close} anchorRef={anchor} align="end" className="w-[360px]">
+        <div className="flex items-center justify-between px-3 pb-2 pt-1">
+          <p className="text-label font-bold uppercase tracking-[0.14em] text-ink-subtle">En curso</p>
+          <p className="text-caption text-ink-subtle">Se actualiza solo</p>
+        </div>
         <ul className="flex flex-col">
           {jobs.data?.map((j) => (
             <li key={j.id}>
-              <Link
-                href={`/tools/${j.tool}`}
-                onClick={close}
-                className="flex flex-col gap-0.5 rounded-chip px-3 py-2.5 no-underline hover:bg-veil"
-              >
+              <Link href={j.href} onClick={close} className="flex flex-col gap-1.5 rounded-chip px-3 py-2.5 no-underline hover:bg-veil">
                 <span className="text-ui font-bold text-ink">{j.titulo}</span>
                 <span className="flex items-center gap-1.5 text-small text-info tnum">
                   <Spinner className="h-3.5 w-3.5" />
-                  {getToolBySlug(j.tool)?.navLabel} · {j.hecho} de {j.total} listos
+                  {getToolBySlug(j.tool)?.navLabel} · {j.detalle}
                 </span>
+                {j.total ? <Meter value={j.hecho ?? 0} max={j.total} className="h-1" /> : null}
               </Link>
             </li>
           ))}
         </ul>
+        <Link
+          href="/dashboard"
+          onClick={close}
+          className="mx-1.5 mt-1 block border-t border-line px-1.5 pb-1 pt-2.5 text-small font-bold text-action-text no-underline hover:text-ink"
+        >
+          Ver todo en el inicio
+        </Link>
       </Popover>
     </div>
   );

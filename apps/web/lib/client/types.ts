@@ -74,9 +74,13 @@ export interface Job {
   tool: ToolSlug;
   titulo: string;
   estado: JobEstado;
-  /** Progreso en piezas: 1 de 3 anuncios, 2 de 4 clips. */
+  /** Progreso en piezas: 1 de 3 anuncios, 2 de 4 clips. Sin ellos no hay barra. */
   hecho?: number;
   total?: number;
+  /** Qué está haciendo, para el usuario: "Generando Oferta y precios", "4 de 6 anuncios listos". */
+  detalle: string;
+  /** La sesión donde se ve: `/tools/<slug>?s=<id>`. */
+  href: string;
   creadoEn: string;
 }
 

@@ -131,6 +131,19 @@ export interface CreditStatus {
   restantes: number
   /** Primer día contado, `YYYY-MM-DD`. */
   desde: string
+  /** En qué se gastaron los `usados` del período (Mi cuenta). Sale de la misma lectura. */
+  porHerramienta?: UsoPorHerramienta
+}
+
+export type UsoPorHerramienta = Record<'anuncios' | 'branding' | 'landing', number>
+
+/** De qué herramienta es cada kind que cobra crédito (`CREDIT_KINDS`). */
+export function herramientaDeKind(kind: string): keyof UsoPorHerramienta | null {
+  if (!isCreditKind(kind)) return null
+  if (kind.startsWith('anuncios')) return 'anuncios'
+  if (kind.startsWith('branding')) return 'branding'
+  if (kind.startsWith('landing')) return 'landing'
+  return null
 }
 
 /**
@@ -171,7 +184,12 @@ export async function creditStatus(userId: string, access: Access | null): Promi
   }
 
   const usados = (data ?? []).filter((r) => isCreditKind(r.kind as string)).length
-  return { tier, limite, usados, restantes: Math.max(0, limite - usados), desde }
+  const porHerramienta: UsoPorHerramienta = { anuncios: 0, branding: 0, landing: 0 }
+  for (const r of data ?? []) {
+    const h = herramientaDeKind(r.kind as string)
+    if (h) porHerramienta[h]++
+  }
+  return { tier, limite, usados, restantes: Math.max(0, limite - usados), desde, porHerramienta }
 }
 
 /**

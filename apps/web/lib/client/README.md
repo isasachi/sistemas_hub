@@ -53,7 +53,7 @@ components/views/<tool>  ──usePorts()──▶  lib/client/ports/<tool>.ts  
 | `branding` | `http/branding.ts` | `/api/generador-branding/{marcas,nombres}`, `branding_sessions` con `ficha_id`; dirección, logos (de a 4, hasta 12) y piezas en workflows (`lib/branding/workflows/`); el mockup pasa a ser la foto de la ficha desde el servidor |
 | `video` | `http/video.ts` | `/api/generador-video-ads/videos/*`, `video_sessions` con `ficha_id`; desglose, avatar, adaptación y sondeo de KIE en workflows (`lib/video-ads/workflows/`) sobre el MISMO motor que las rutas de siempre (`lib/video-ads/motor.ts`) |
 | `landing` | `http/landing.ts` | `/api/generador-landing/landings/*`, `landing_v2_sessions` con `ficha_id`; motor v2 (`lib/landing-v2`): análisis y cada sección en workflows (`lib/landing-v2/workflows/`), resultados por funciones SQL atómicas (migración `20261020000001`) |
-| `jobs` | `mock/core.ts` | — |
+| `jobs` | `http/jobs.ts` | `GET /api/trabajos` (`lib/trabajos.ts`): junta lo que cada herramienta ya marca como corriendo (piezas de anuncios, `en_curso` de branding y landing, estados y lotes de video), con el plazo de "colgado" de cada una; píldora "en curso" de la barra y "En curso ahora" del inicio |
 
 - **Modo demo:** con `AUTH_DISABLED=true` no hay usuario, así que `createPorts({ demo: true })` deja
   TODO simulado. Lo decide el layout de `(app)`.
