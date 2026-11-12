@@ -36,16 +36,32 @@ async function main() {
   if (!rows.length) { console.log('Nada que refrescar.'); return }
   console.log(`Refrescando ${rows.length} productos · conc ${CONCURRENCY}`)
 
-  const { browser, pages } = await launchScraperContext(CONCURRENCY)
+  // ⚠️ UN BROWSER FRESCO POR TANDA (2026-11-12). Con un solo browser y las mismas
+  // N pages reusadas para las ~1.000 filas, la SPA de Meta acumula memoria en cada
+  // page: el 11 y el 12-nov el OOM killer mató un chrome-headless de 1,1 GB (pico
+  // 3,2 GB de la unit en un VPS de 3,7 GB) y la corrida no guardó el resumen. Es
+  // el mismo motivo por el que scan-nicho-loop usa un proceso fresco por nicho.
+  // Cada fila se guarda al terminar, así que cortar en tandas no pierde nada.
+  const TANDA = Math.max(10, Number(process.env.PH_REFRESH_TANDA ?? 150))
   const tally = { baja: 0, alta: 0, sigue: 0, sin_dato: 0, error: 0 }
   let reRangeados = 0
-  try {
-    const settled = await runPool(rows, pages, async (row, page) => {
-      const count = await fetchAdCount(page, row.page_id, row.country)
-      noteNavResult(count === null ? 0 : 1)
-      const outcome = await saveRefresh(row.niche, row.page_id, count, row.status === 'inactivo')
-      return { row, count, outcome }
-    })
+  const refrescar = async (row: (typeof rows)[number], page: Parameters<typeof fetchAdCount>[0]) => {
+    const count = await fetchAdCount(page, row.page_id, row.country)
+    noteNavResult(count === null ? 0 : 1)
+    const outcome = await saveRefresh(row.niche, row.page_id, count, row.status === 'inactivo')
+    return { row, count, outcome }
+  }
+  const settled: PromiseSettledResult<Awaited<ReturnType<typeof refrescar>>>[] = []
+  for (let desde = 0; desde < rows.length; desde += TANDA) {
+    const { browser, pages } = await launchScraperContext(CONCURRENCY)
+    try {
+      settled.push(...await runPool(rows.slice(desde, desde + TANDA), pages, refrescar))
+    } finally {
+      await browser.close()
+    }
+    console.log(`· tanda ${Math.min(desde + TANDA, rows.length)}/${rows.length}`)
+  }
+  {
     const rango = (n: number) => (n < 50 ? '0-50' : n < 100 ? '50-100' : '100+')
     for (let i = 0; i < settled.length; i++) {
       const s = settled[i]
@@ -63,8 +79,6 @@ async function main() {
         console.log(`→ rango ${row.niche.padEnd(17)} ${String(row.name).slice(0, 26).padEnd(28)} ${row.ad_count} → ${count} (${rango(row.ad_count)} → ${rango(count)})`)
       }
     }
-  } finally {
-    await browser.close()
   }
 
   console.log(
