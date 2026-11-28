@@ -3,6 +3,8 @@ import { getUser } from "@/lib/supabase/server";
 import { getAccess } from "@/lib/whop";
 import { estadoCodigo } from "@/lib/cortesia-empire";
 import { RegistroEmpireForm } from "./RegistroEmpireForm";
+import { CuentaCreada } from "./CuentaCreada";
+import { leerRecienCreada } from "./recien-creada";
 
 /**
  * `/registro/empire?codigo=X` — alta free directo a Legacy Empire de cortesía.
@@ -33,6 +35,20 @@ export default async function RegistroEmpirePage({
         </Link>
       </Tarjeta>
     );
+  }
+
+  // ⚠️ "Ya usada" es para QUIEN LLEGA DESPUÉS, no para quien la acaba de usar: la página
+  // se refresca sola al terminar el registro, y sin esto le pintaba el error al propio
+  // invitado (ver recien-creada.ts).
+  if (estado === "usada") {
+    const marca = await leerRecienCreada(codigo);
+    if (marca) {
+      return (
+        <Tarjeta titulo="Revisa tu correo">
+          <CuentaCreada email={marca.email} correoEnviado={marca.correoEnviado} />
+        </Tarjeta>
+      );
+    }
   }
 
   if (estado !== "valida") {

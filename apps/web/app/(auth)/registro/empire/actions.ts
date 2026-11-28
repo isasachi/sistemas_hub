@@ -21,6 +21,7 @@ import {
 } from '@/lib/cortesia-empire'
 import { otorgarCortesia } from '@/lib/admin'
 import { enviarEnlaceAcceso, origenDe } from '@/lib/enlace-acceso'
+import { marcarRecienCreada } from './recien-creada'
 
 export type RegistroState = {
   error?: string
@@ -28,6 +29,8 @@ export type RegistroState = {
   existe?: boolean
   /** Cuenta creada; dice a qué correo se mandó el enlace. */
   enviado?: string
+  /** Cuenta creada, pero el correo con el enlace no salió. */
+  sinCorreo?: string
 }
 
 const CODIGO_INVALIDO = 'Este enlace de invitación no es válido o ya no está vigente.'
@@ -53,14 +56,12 @@ export async function registrarEmpire(_prev: RegistroState, fd: FormData): Promi
   // La cuenta y el plan ya existen: si el correo falla, NO es un error de registro. El
   // usuario pide otro enlace desde /login y entra igual.
   const envio = await enviarEnlaceAcceso(email, origenDe(await headers()), '/dashboard')
-  if (!envio.ok) {
-    return {
-      error:
-        'Tu cuenta con Legacy Empire ya está creada, pero no pudimos enviarte el correo ' +
-        'para entrar. Ve a Iniciar sesión y pide un enlace a tu correo en unos minutos.',
-    }
-  }
-  return { enviado: email }
+
+  // ⚠️ Antes de devolver: la página se refresca sola al terminar este action y, con la
+  // invitación ya gastada, pintaría "ya usada" a quien acaba de registrarse. Ver
+  // recien-creada.ts.
+  await marcarRecienCreada(String(fd.get('codigo') ?? ''), { email, correoEnviado: envio.ok })
+  return envio.ok ? { enviado: email } : { sinCorreo: email }
 }
 
 /**

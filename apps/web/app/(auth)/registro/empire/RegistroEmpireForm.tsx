@@ -2,8 +2,9 @@
 
 import { useActionState } from "react";
 import Link from "next/link";
-import { Loader2, MailCheck } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { registrarEmpire, activarEmpire, type RegistroState } from "./actions";
+import { CuentaCreada } from "./CuentaCreada";
 
 const AVISO_ERROR =
   "bg-[rgba(233,61,61,0.08)] border border-[rgba(233,61,61,0.2)] rounded-xl px-3.5 py-2.5 text-[12px] text-[#fca5a5] leading-[1.5]";
@@ -35,21 +36,8 @@ export function RegistroEmpireForm({ codigo, emailSesion }: { codigo: string; em
     );
   }
 
-  if (registro.enviado) {
-    return (
-      <div role="status" className="flex flex-col items-center gap-3 text-center">
-        <MailCheck className="h-8 w-8 text-[#f6f2eb]" aria-hidden />
-        <p className="font-[Lato] text-[14px] leading-[1.5] text-[#e8dcd6]">
-          Listo, tu cuenta con Legacy Empire está creada. Te enviamos un enlace a{" "}
-          <span className="text-[#f6f2eb]">{registro.enviado}</span> para entrar.
-        </p>
-        <p className="font-[Lato] text-[12px] leading-[1.5] text-[#a98c88]">
-          Puedes abrirlo desde cualquier dispositivo; vence en 1 hora. Cuando quieras volver a entrar,
-          usa “Enviarme un enlace” en la pantalla de inicio de sesión — no necesitas contraseña.
-        </p>
-      </div>
-    );
-  }
+  const creada = registro.enviado ?? registro.sinCorreo;
+  if (creada) return <CuentaCreada email={creada} correoEnviado={Boolean(registro.enviado)} />;
 
   const volver = `/registro/empire?codigo=${encodeURIComponent(codigo)}`;
 

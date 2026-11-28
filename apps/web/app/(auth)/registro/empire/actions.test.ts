@@ -23,7 +23,10 @@ vi.mock('@/lib/cortesia-empire', async (orig) => ({
   liberarReserva: vi.fn().mockResolvedValue(undefined),
 }))
 
+vi.mock('./recien-creada', () => ({ marcarRecienCreada: vi.fn().mockResolvedValue(undefined) }))
+
 import { registrarEmpire, activarEmpire } from './actions'
+import { marcarRecienCreada } from './recien-creada'
 import { getUser } from '@/lib/supabase/server'
 import { otorgarCortesia } from '@/lib/admin'
 import { enviarEnlaceAcceso } from '@/lib/enlace-acceso'
@@ -60,6 +63,9 @@ describe('sin canje no se escribe nada', () => {
     expect(crearCuentaEmpire).not.toHaveBeenCalled()
     expect(otorgarCortesia).not.toHaveBeenCalled()
     expect(enviarEnlaceAcceso).not.toHaveBeenCalled()
+    // Sin canje tampoco hay marca: si no, ESTE navegador vería "revisa tu correo" sobre
+    // un link que nunca usó.
+    expect(marcarRecienCreada).not.toHaveBeenCalled()
   })
 })
 
@@ -71,6 +77,8 @@ describe('registrarEmpire', () => {
     expect(confirmarReserva).toHaveBeenCalledWith(RESERVA, 'nuevo-1')
     expect(liberarReserva).not.toHaveBeenCalled()
     expect(enviarEnlaceAcceso).toHaveBeenCalledWith('ana@b.pe', 'https://hub.test', '/dashboard')
+    // La página se refresca sola al terminar: la marca evita que le pinte "ya usada".
+    expect(marcarRecienCreada).toHaveBeenCalledWith('AbCdEfGh12345678', { email: 'ana@b.pe', correoEnviado: true })
   })
 
   it('un email inválido no gasta el link', async () => {
@@ -85,6 +93,7 @@ describe('registrarEmpire', () => {
     expect(liberarReserva).toHaveBeenCalledWith(RESERVA)
     expect(confirmarReserva).not.toHaveBeenCalled()
     expect(enviarEnlaceAcceso).not.toHaveBeenCalled()
+    expect(marcarRecienCreada).not.toHaveBeenCalled()
   })
 
   it('si la cuenta no se pudo crear, devuelve el link para reintentar', async () => {
@@ -97,9 +106,10 @@ describe('registrarEmpire', () => {
   it('si el correo falla, avisa que la cuenta SÍ quedó creada y el link queda gastado', async () => {
     vi.mocked(enviarEnlaceAcceso).mockResolvedValueOnce({ ok: false, motivo: 'limite' })
     const r = await registrarEmpire({}, fd({ codigo: 'X', email: 'a@b.pe' }))
-    expect(r.error).toMatch(/ya está creada/)
+    expect(r).toEqual({ sinCorreo: 'a@b.pe' })
     expect(confirmarReserva).toHaveBeenCalled()
     expect(liberarReserva).not.toHaveBeenCalled()
+    expect(marcarRecienCreada).toHaveBeenCalledWith('X', { email: 'a@b.pe', correoEnviado: false })
   })
 })
 
