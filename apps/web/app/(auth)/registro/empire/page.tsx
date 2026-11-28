@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getUser } from "@/lib/supabase/server";
 import { getAccess } from "@/lib/whop";
-import { codigoEmpireValido } from "@/lib/cortesia-empire";
+import { estadoCodigo } from "@/lib/cortesia-empire";
 import { RegistroEmpireForm } from "./RegistroEmpireForm";
 
 /**
@@ -17,24 +17,11 @@ export default async function RegistroEmpirePage({
   searchParams: Promise<{ codigo?: string }>;
 }) {
   const { codigo = "" } = await searchParams;
+  const [estado, user] = await Promise.all([estadoCodigo(codigo), getUser()]);
+  const access = user && estado !== "invalida" ? await getAccess(user.id, user.email) : null;
 
-  if (!codigoEmpireValido(codigo)) {
-    return (
-      <Tarjeta titulo="Invitación no válida">
-        <p className="font-[Lato] text-[13px] leading-[1.5] text-[#c9b4ae]">
-          Este enlace de invitación no es válido o ya no está vigente. Pídele uno nuevo a quien te lo
-          compartió.
-        </p>
-        <Link href="/login" className="mt-5 inline-block text-[13px] font-semibold text-[#e8467a] no-underline hover:underline">
-          Ir a iniciar sesión
-        </Link>
-      </Tarjeta>
-    );
-  }
-
-  const user = await getUser();
-  const access = user ? await getAccess(user.id, user.email) : null;
-
+  // Quien ya canjeó su invitación y vuelve a abrir el link no tiene que leer "ya fue
+  // usada" como un error: ya tiene lo que el link daba.
   if (user && access?.tier === 3) {
     return (
       <Tarjeta titulo="Ya tienes Legacy Empire">
@@ -43,6 +30,21 @@ export default async function RegistroEmpirePage({
         </p>
         <Link href="/dashboard" className="jr-cta mt-5 block w-full rounded-xl py-3 text-center text-[14px] no-underline">
           Ir al panel
+        </Link>
+      </Tarjeta>
+    );
+  }
+
+  if (estado !== "valida") {
+    return (
+      <Tarjeta titulo={estado === "usada" ? "Invitación ya usada" : "Invitación no válida"}>
+        <p className="font-[Lato] text-[13px] leading-[1.5] text-[#c9b4ae]">
+          {estado === "usada"
+            ? "Este enlace ya se usó para crear una cuenta, y cada enlace sirve para una sola persona. Si la cuenta es tuya, inicia sesión; si no, pídele tu propio enlace a quien te lo compartió."
+            : "Este enlace de invitación no es válido o ya no está vigente. Pídele uno nuevo a quien te lo compartió."}
+        </p>
+        <Link href="/login" className="mt-5 inline-block text-[13px] font-semibold text-[#e8467a] no-underline hover:underline">
+          Ir a iniciar sesión
         </Link>
       </Tarjeta>
     );

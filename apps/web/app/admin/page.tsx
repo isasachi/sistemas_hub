@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, Search, ShieldCheck, Gift } from "lucide-react";
+import { ArrowLeft, Search, ShieldCheck, Gift, Ticket } from "lucide-react";
 import { PLANS } from "@ph/shared";
 import { listUsuarios, consumo, type AdminUser } from "@/lib/admin";
 import { ROLE_LABEL } from "@/lib/roles";
@@ -55,9 +55,18 @@ export default async function AdminPage({
           Volver al panel
         </Link>
         <h1 className="lp-serif mb-1.5 text-[26px] leading-[1.15] text-[#f6f2eb]">Usuarios</h1>
-        <p className="text-[14px] leading-[1.6] text-[#c9b4ae]">
-          {usuarios.length} en total · {conAcceso} con acceso al hub
-        </p>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <p className="text-[14px] leading-[1.6] text-[#c9b4ae]">
+            {usuarios.length} en total · {conAcceso} con acceso al hub
+          </p>
+          <Link
+            href="/admin/invitaciones"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.04] px-4 py-2 text-[13px] text-[#efe7e0] no-underline transition-colors hover:border-[rgba(232,70,122,0.5)]"
+          >
+            <Ticket className="h-3.5 w-3.5" aria-hidden />
+            Invitaciones Empire
+          </Link>
+        </div>
       </header>
 
       {/* ── Consumo: la única visibilidad que existe del costo real ───────────── */}
