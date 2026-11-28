@@ -14,16 +14,20 @@ vi.mock('@/lib/enlace-acceso', async (orig) => ({
   ...(await orig<typeof import('@/lib/enlace-acceso')>()),
   enviarEnlaceAcceso: vi.fn().mockResolvedValue({ ok: true }),
 }))
+const RESERVA = { tipo: 'invitacion', codigo: 'AbCdEfGh12345678' } as const
 vi.mock('@/lib/cortesia-empire', async (orig) => ({
   ...(await orig<typeof import('@/lib/cortesia-empire')>()),
-  crearCuentaEmpire: vi.fn().mockResolvedValue({ ok: true, userId: 'nuevo-1' }),
+  crearCuentaEmpire: vi.fn(),
+  reservarCodigo: vi.fn(),
+  confirmarReserva: vi.fn().mockResolvedValue(undefined),
+  liberarReserva: vi.fn().mockResolvedValue(undefined),
 }))
 
 import { registrarEmpire, activarEmpire } from './actions'
 import { getUser } from '@/lib/supabase/server'
 import { otorgarCortesia } from '@/lib/admin'
 import { enviarEnlaceAcceso } from '@/lib/enlace-acceso'
-import { crearCuentaEmpire } from '@/lib/cortesia-empire'
+import { crearCuentaEmpire, reservarCodigo, confirmarReserva, liberarReserva } from '@/lib/cortesia-empire'
 
 const fd = (campos: Record<string, string>) => {
   const f = new FormData()
@@ -33,22 +37,26 @@ const fd = (campos: Record<string, string>) => {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  process.env.EMPIRE_CORTESIA_CODIGOS = 'BUENO'
+  vi.mocked(reservarCodigo).mockResolvedValue({ ok: true, reserva: RESERVA })
+  vi.mocked(crearCuentaEmpire).mockResolvedValue({ ok: true, userId: 'nuevo-1' })
+  vi.mocked(getUser).mockResolvedValue({ id: 'sesion-1', email: 'a@b.pe' } as never)
 })
 
 /**
- * ⚠️ EL LÍMITE DE SEGURIDAD: un server action es un endpoint público. Sin el código
- * válido no se crea cuenta, no se otorga plan y no se manda correo — aunque la llamada
- * no haya pasado por la página que valida el código.
+ * ⚠️ EL LÍMITE DE SEGURIDAD: un server action es un endpoint público. Si el código no se
+ * puede canjear (inválido o ya usado) no se crea cuenta, no se otorga plan y no se manda
+ * correo — aunque la llamada no haya pasado por la página.
  */
-describe('sin código válido no se escribe nada', () => {
+describe('sin canje no se escribe nada', () => {
   it.each([
-    ['registrar', () => registrarEmpire({}, fd({ codigo: 'MALO', email: 'a@b.pe' }))],
-    ['registrar sin código', () => registrarEmpire({}, fd({ email: 'a@b.pe' }))],
-    ['activar', () => activarEmpire({}, fd({ codigo: 'MALO' }))],
+    ['registrar', () => registrarEmpire({}, fd({ codigo: 'X', email: 'a@b.pe' }))],
+    ['activar', () => activarEmpire({}, fd({ codigo: 'X' }))],
   ])('%s', async (_caso, correr) => {
-    vi.mocked(getUser).mockResolvedValue({ id: 'u', email: 'a@b.pe' } as never)
-    expect((await correr()).error).toMatch(/no es válido/i)
+    for (const motivo of ['invalida', 'usada'] as const) {
+      vi.mocked(reservarCodigo).mockResolvedValueOnce({ ok: false, motivo })
+      const r = await correr()
+      expect(r.error).toMatch(motivo === 'usada' ? /ya fue usada/ : /no es válido/)
+    }
     expect(crearCuentaEmpire).not.toHaveBeenCalled()
     expect(otorgarCortesia).not.toHaveBeenCalled()
     expect(enviarEnlaceAcceso).not.toHaveBeenCalled()
@@ -56,44 +64,65 @@ describe('sin código válido no se escribe nada', () => {
 })
 
 describe('registrarEmpire', () => {
-  it('crea la cuenta y manda el enlace para entrar al dashboard', async () => {
-    const r = await registrarEmpire({}, fd({ codigo: 'BUENO', email: '  Ana@B.pe ' }))
+  it('canjea, crea la cuenta, anota quién usó el link y manda el enlace', async () => {
+    const r = await registrarEmpire({}, fd({ codigo: 'AbCdEfGh12345678', email: '  Ana@B.pe ' }))
     expect(r).toEqual({ enviado: 'ana@b.pe' })
     expect(crearCuentaEmpire).toHaveBeenCalledWith('ana@b.pe')
+    expect(confirmarReserva).toHaveBeenCalledWith(RESERVA, 'nuevo-1')
+    expect(liberarReserva).not.toHaveBeenCalled()
     expect(enviarEnlaceAcceso).toHaveBeenCalledWith('ana@b.pe', 'https://hub.test', '/dashboard')
   })
 
-  it('rechaza un email inválido sin crear nada', async () => {
-    expect((await registrarEmpire({}, fd({ codigo: 'BUENO', email: 'no-es-email' }))).error).toBeTruthy()
-    expect(crearCuentaEmpire).not.toHaveBeenCalled()
+  it('un email inválido no gasta el link', async () => {
+    expect((await registrarEmpire({}, fd({ codigo: 'X', email: 'no-es-email' }))).error).toBeTruthy()
+    expect(reservarCodigo).not.toHaveBeenCalled()
   })
 
-  it('si el correo ya tiene cuenta, lo dice y no manda correo', async () => {
+  // El invitado tiene que poder iniciar sesión y volver al MISMO link a activarlo.
+  it('si el correo ya tiene cuenta, devuelve el link sin gastarlo', async () => {
     vi.mocked(crearCuentaEmpire).mockResolvedValueOnce({ ok: false, motivo: 'existe' })
-    expect(await registrarEmpire({}, fd({ codigo: 'BUENO', email: 'a@b.pe' }))).toEqual({ existe: true })
+    expect(await registrarEmpire({}, fd({ codigo: 'X', email: 'a@b.pe' }))).toEqual({ existe: true })
+    expect(liberarReserva).toHaveBeenCalledWith(RESERVA)
+    expect(confirmarReserva).not.toHaveBeenCalled()
     expect(enviarEnlaceAcceso).not.toHaveBeenCalled()
   })
 
+  it('si la cuenta no se pudo crear, devuelve el link para reintentar', async () => {
+    vi.mocked(crearCuentaEmpire).mockResolvedValueOnce({ ok: false, motivo: 'error' })
+    expect((await registrarEmpire({}, fd({ codigo: 'X', email: 'a@b.pe' }))).error).toMatch(/no pudimos crear/i)
+    expect(liberarReserva).toHaveBeenCalledWith(RESERVA)
+  })
+
   // La cuenta y el plan ya existen: el usuario no tiene que volver a registrarse.
-  it('si el correo falla, avisa que la cuenta SÍ quedó creada', async () => {
+  it('si el correo falla, avisa que la cuenta SÍ quedó creada y el link queda gastado', async () => {
     vi.mocked(enviarEnlaceAcceso).mockResolvedValueOnce({ ok: false, motivo: 'limite' })
-    const r = await registrarEmpire({}, fd({ codigo: 'BUENO', email: 'a@b.pe' }))
+    const r = await registrarEmpire({}, fd({ codigo: 'X', email: 'a@b.pe' }))
     expect(r.error).toMatch(/ya está creada/)
+    expect(confirmarReserva).toHaveBeenCalled()
+    expect(liberarReserva).not.toHaveBeenCalled()
   })
 })
 
 describe('activarEmpire', () => {
   // La identidad sale de la sesión: un userId en el formulario se ignora.
   it('otorga Empire a la cuenta de la SESIÓN, nunca a un id del formulario', async () => {
-    vi.mocked(getUser).mockResolvedValue({ id: 'sesion-1', email: 'a@b.pe' } as never)
-    await expect(activarEmpire({}, fd({ codigo: 'BUENO', userId: 'victima' }))).rejects.toThrow('NEXT_REDIRECT')
+    await expect(activarEmpire({}, fd({ codigo: 'X', userId: 'victima' }))).rejects.toThrow('NEXT_REDIRECT')
     expect(otorgarCortesia).toHaveBeenCalledWith('sesion-1', 3, null)
     expect(otorgarCortesia).toHaveBeenCalledTimes(1)
+    expect(confirmarReserva).toHaveBeenCalledWith(RESERVA, 'sesion-1')
   })
 
-  it('sin sesión no otorga nada', async () => {
+  // Sin sesión no se toca el link: no se puede gastar uno para nadie.
+  it('sin sesión no canjea ni otorga nada', async () => {
     vi.mocked(getUser).mockResolvedValue(null)
-    expect((await activarEmpire({}, fd({ codigo: 'BUENO' }))).error).toMatch(/inicia sesión/i)
+    expect((await activarEmpire({}, fd({ codigo: 'X' }))).error).toMatch(/inicia sesión/i)
+    expect(reservarCodigo).not.toHaveBeenCalled()
     expect(otorgarCortesia).not.toHaveBeenCalled()
+  })
+
+  it('si la cortesía falla, devuelve el link', async () => {
+    vi.mocked(otorgarCortesia).mockRejectedValueOnce(new Error('db'))
+    expect((await activarEmpire({}, fd({ codigo: 'X' }))).error).toMatch(/no pudimos activar/i)
+    expect(liberarReserva).toHaveBeenCalledWith(RESERVA)
   })
 })

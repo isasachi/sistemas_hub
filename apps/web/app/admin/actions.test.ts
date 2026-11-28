@@ -1,6 +1,13 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers({ origin: 'https://hub.test' }),
+}))
+vi.mock('@/lib/cortesia-empire', () => ({
+  crearInvitaciones: vi.fn(async (n: number) => Array.from({ length: n }, (_, i) => `codigo-${i}`)),
+  revocarInvitacion: vi.fn().mockResolvedValue(true),
+}))
 vi.mock('@/lib/supabase/server', () => ({ getUser: vi.fn() }))
 vi.mock('@/lib/roles', async (orig) => ({
   ...(await orig<typeof import('@/lib/roles')>()),
@@ -21,7 +28,10 @@ vi.mock('@/lib/admin', async (orig) => ({
   quitarCortesia: vi.fn().mockResolvedValue(true),
 }))
 
-import { cambiarRol, otorgarAcceso, revocarAcceso, ajustarCreditos } from './actions'
+import {
+  cambiarRol, otorgarAcceso, revocarAcceso, ajustarCreditos, generarInvitaciones, anularInvitacion,
+} from './actions'
+import { crearInvitaciones, revocarInvitacion } from '@/lib/cortesia-empire'
 import { currentStaff, setRole, isBootstrapAdmin, toRole } from '@/lib/roles'
 import { setCreditBonus } from '@/lib/credits'
 import { otorgarCortesia, quitarCortesia, manualMembershipId } from '@/lib/admin'
@@ -32,7 +42,9 @@ const fd = (campos: Record<string, string>) => {
   return f
 }
 
-const escrituras = () => [setRole, setCreditBonus, otorgarCortesia, quitarCortesia]
+const escrituras = () => [
+  setRole, setCreditBonus, otorgarCortesia, quitarCortesia, crearInvitaciones, revocarInvitacion,
+]
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -53,6 +65,9 @@ describe('sin rol de admin no se escribe nada', () => {
     ['acceso', () => otorgarAcceso({}, fd({ userId: 'v', tier: '3' }))],
     ['revocar', () => revocarAcceso({}, fd({ userId: 'v' }))],
     ['créditos', () => ajustarCreditos({}, fd({ userId: 'v', bonus: '999' }))],
+    // Generar un link ES regalar Empire: sin rol, ni uno.
+    ['invitaciones', () => generarInvitaciones({}, fd({ cantidad: '10' }))],
+    ['revocar invitación', () => anularInvitacion({}, fd({ codigo: 'x' }))],
   ])('%s', async (_caso, correr) => {
     expect((await correr()).error).toMatch(/permiso/i)
     for (const escritura of escrituras()) expect(escritura).not.toHaveBeenCalled()
@@ -219,5 +234,32 @@ describe('admin de arranque por env', () => {
     vi.stubEnv('ADMIN_EMAILS', '')
     expect(isBootstrapAdmin('jefe@jrhub.pe')).toBe(false)
     vi.unstubAllEnvs()
+  })
+})
+
+describe('invitaciones Empire', () => {
+  it('genera N links con el origen del request y anota quién los creó', async () => {
+    const r = await generarInvitaciones({}, fd({ cantidad: '3' }))
+    expect(crearInvitaciones).toHaveBeenCalledWith(3, 'admin-1')
+    expect(r.links).toEqual([
+      'https://hub.test/registro/empire?codigo=codigo-0',
+      'https://hub.test/registro/empire?codigo=codigo-1',
+      'https://hub.test/registro/empire?codigo=codigo-2',
+    ])
+  })
+
+  it.each(['0', '51', '2.5', 'diez', ''])('rechaza la cantidad %s sin generar', async (cantidad) => {
+    expect((await generarInvitaciones({}, fd({ cantidad }))).error).toBeTruthy()
+    expect(crearInvitaciones).not.toHaveBeenCalled()
+  })
+
+  it('el gestor también genera (ya otorga cortesías)', async () => {
+    vi.mocked(currentStaff).mockResolvedValue({ id: 'gestor-1', email: 'g@jrhub.pe', role: 'gestor' })
+    expect((await generarInvitaciones({}, fd({ cantidad: '1' }))).links).toHaveLength(1)
+  })
+
+  it('no dice que revocó cuando el link ya estaba usado', async () => {
+    vi.mocked(revocarInvitacion).mockResolvedValueOnce(false)
+    expect((await anularInvitacion({}, fd({ codigo: 'x' }))).error).toMatch(/ya se usó/)
   })
 })

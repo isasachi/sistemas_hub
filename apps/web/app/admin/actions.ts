@@ -23,6 +23,10 @@ import { isTier, toTier } from '@ph/shared'
 import { currentStaff, puedeCambiarRoles, setRole, toRole, ROLE_LABEL, type PanelRole } from '@/lib/roles'
 import { setCreditBonus } from '@/lib/credits'
 import { otorgarCortesia, quitarCortesia } from '@/lib/admin'
+import { headers } from 'next/headers'
+import { crearInvitaciones, revocarInvitacion } from '@/lib/cortesia-empire'
+import { origenDe } from '@/lib/enlace-acceso'
+import { linkDeInvitacion, MAX_POR_LOTE } from '@/lib/invitacion-link'
 
 export type FormState = { error?: string; ok?: string }
 
@@ -158,4 +162,59 @@ export async function ajustarCreditos(_prev: FormState, fd: FormData): Promise<F
   }
   refrescar(q.userId)
   return { ok: bonus > 0 ? `${bonus} créditos de cortesía activos.` : 'Cortesía de créditos quitada.' }
+}
+
+// ─── Invitaciones Empire de un solo uso (/admin/invitaciones) ─────────────────
+
+export type InvitacionesState = FormState & { links?: string[] }
+
+/**
+ * Genera N links personales a Legacy Empire de cortesía. Cada uno sirve para UNA cuenta
+ * (lib/cortesia-empire.ts). Admin y gestor: generar un link es otorgar una cortesía, y
+ * el gestor ya otorga cortesías.
+ *
+ * Los links se arman con el origen del request para que un link generado en local o en
+ * un preview no apunte a producción (ni al revés).
+ */
+export async function generarInvitaciones(_prev: InvitacionesState, fd: FormData): Promise<InvitacionesState> {
+  const staff = await currentStaff()
+  if (!staff) return { error: SIN_PERMISO }
+
+  const n = Number(texto(fd, 'cantidad'))
+  if (!Number.isInteger(n) || n < 1 || n > MAX_POR_LOTE)
+    return { error: `Pon una cantidad entre 1 y ${MAX_POR_LOTE}.` }
+
+  let codigos: string[]
+  try {
+    codigos = await crearInvitaciones(n, staff.id)
+  } catch (err) {
+    console.error('[admin] invitaciones:', err instanceof Error ? err.message : String(err))
+    return { error: 'No pudimos generar los links.' }
+  }
+  const origen = origenDe(await headers())
+  revalidatePath('/admin/invitaciones')
+  return {
+    ok: n === 1 ? 'Link generado.' : `${n} links generados.`,
+    links: codigos.map((c) => linkDeInvitacion(origen, c)),
+  }
+}
+
+/** Anula una invitación que todavía no se usó (p. ej. se filtró antes de llegar). */
+export async function anularInvitacion(_prev: FormState, fd: FormData): Promise<FormState> {
+  const staff = await currentStaff()
+  if (!staff) return { error: SIN_PERMISO }
+  const codigo = texto(fd, 'codigo')
+  if (!codigo) return { error: 'Falta la invitación.' }
+
+  let habia: boolean
+  try {
+    habia = await revocarInvitacion(codigo)
+  } catch (err) {
+    console.error('[admin] revocar invitación:', err instanceof Error ? err.message : String(err))
+    return { error: 'No pudimos revocar el link.' }
+  }
+  revalidatePath('/admin/invitaciones')
+  // Una ya usada no se revoca: su cuenta conserva Empire hasta quitarlo desde la ficha.
+  if (!habia) return { error: 'Ese link ya se usó o ya estaba revocado: no se cambió nada.' }
+  return { ok: 'Link revocado. Ya no sirve para registrarse.' }
 }
