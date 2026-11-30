@@ -130,9 +130,16 @@ export function AuthForm({ mode, action, next, initialError, linkAction }: AuthF
 
         {/* Contraseña */}
         <div>
-          <label htmlFor="password" className="block text-[12px] font-semibold text-[#c9b4ae] mb-1.5">
-            Contraseña
-          </label>
+          <div className="mb-1.5 flex items-baseline justify-between gap-3">
+            <label htmlFor="password" className="block text-[12px] font-semibold text-[#c9b4ae]">
+              Contraseña
+            </label>
+            {mode === "login" && (
+              <Link href="/recuperar" className="text-[12px] text-[#e8467a] no-underline hover:underline">
+                ¿Olvidaste tu contraseña?
+              </Link>
+            )}
+          </div>
           <div className="relative">
             <input
               id="password"
