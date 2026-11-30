@@ -54,3 +54,33 @@ export async function enviarEnlaceAcceso(email: string, origen: string, next: st
   console.error('[enlace-acceso]', error.message)
   return { ok: false, motivo: 'error' }
 }
+
+/** Adónde lleva el correo de "Olvidé mi contraseña" una vez verificado. */
+export const RUTA_NUEVA_CONTRASENA = '/nueva-contrasena'
+
+/**
+ * "Olvidé mi contraseña": manda el correo de recuperación de Supabase. Al abrirlo, el
+ * usuario queda con sesión y aterriza en `/nueva-contrasena`, donde elige la nueva.
+ *
+ * Mismo criterio que el enlace de acceso: el link real lo arma la plantilla **"Reset
+ * Password"** de Supabase, que debe apuntar a
+ * `/auth/confirm?token_hash={{ .TokenHash }}&type=recovery&next=/nueva-contrasena`
+ * (sirve en otro dispositivo). El `redirectTo` de abajo solo se usa con la plantilla de
+ * fábrica, y entonces funciona en el MISMO navegador que lo pidió (PKCE).
+ *
+ * ⚠️ Supabase responde OK también para un correo SIN cuenta (no lo revela), así que acá
+ * no existe el motivo 'sin-cuenta'. Una cuenta sin contraseña (Empire de cortesía) SÍ
+ * recibe el correo, y así puede crearse una.
+ */
+export async function enviarRecuperacion(email: string, origen: string): Promise<EnvioEnlace> {
+  const supabase = await createClient()
+  const vuelta = `${origen}/auth/callback?next=${encodeURIComponent(RUTA_NUEVA_CONTRASENA)}`
+  const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: vuelta })
+  if (!error) return { ok: true }
+
+  const m = error.message.toLowerCase()
+  if (m.includes('rate limit') || m.includes('too many') || error.status === 429)
+    return { ok: false, motivo: 'limite' }
+  console.error('[recuperacion]', error.message)
+  return { ok: false, motivo: 'error' }
+}

@@ -4,11 +4,11 @@ import { z } from 'zod'
 import { redirect } from 'next/navigation'
 import { headers } from 'next/headers'
 import { createClient } from '@/lib/supabase/server'
-import { enviarEnlaceAcceso, origenDe } from '@/lib/enlace-acceso'
+import { enviarEnlaceAcceso, enviarRecuperacion, origenDe } from '@/lib/enlace-acceso'
 
 export type AuthState = {
   error?: string
-  fieldErrors?: { email?: string; password?: string }
+  fieldErrors?: { email?: string; password?: string; confirm?: string }
   notice?: string
 }
 
@@ -112,6 +112,71 @@ export async function sendLoginLink(_prev: AuthState, formData: FormData): Promi
   if (envio.motivo === 'limite')
     return { error: 'Ya pediste varios enlaces seguidos. Espera unos minutos y vuelve a probar.' }
   return { error: 'No pudimos enviar el enlace. Inténtalo de nuevo en un momento.' }
+}
+
+/**
+ * "Olvidé mi contraseña", paso 1: manda el correo de recuperación
+ * (lib/enlace-acceso.ts → `enviarRecuperacion`).
+ *
+ * ⚠️ Responde lo MISMO haya cuenta o no (Supabase tampoco lo distingue): este formulario
+ * no puede servir para preguntar qué correos están registrados.
+ */
+export async function requestPasswordReset(_prev: AuthState, formData: FormData): Promise<AuthState> {
+  const email = String(formData.get('email') ?? '').trim().toLowerCase()
+  const emailCheck = emailSchema.safeParse(email)
+  if (!emailCheck.success) return { fieldErrors: { email: emailCheck.error.issues[0].message } }
+
+  const envio = await enviarRecuperacion(email, origenDe(await headers()))
+  if (envio.ok) {
+    return {
+      notice: `Si ${email} tiene una cuenta, te llegará un correo para crear una contraseña nueva. Vence en 1 hora.`,
+    }
+  }
+  if (envio.motivo === 'limite')
+    return { error: 'Ya pediste varios correos seguidos. Espera unos minutos y vuelve a probar.' }
+  return { error: 'No pudimos enviar el correo. Inténtalo de nuevo en un momento.' }
+}
+
+/** Traduce el error de `updateUser` (en inglés) al español del hub. */
+function passwordError(message: string): string {
+  const m = message.toLowerCase()
+  if (m.includes('different from the old') || m.includes('same'))
+    return 'La contraseña nueva tiene que ser distinta de la anterior.'
+  if (m.includes('reauthentic') || m.includes('session') || m.includes('jwt'))
+    return 'Tu enlace venció. Pide un correo nuevo para cambiar la contraseña.'
+  if (m.includes('weak') || m.includes('characters') || m.includes('password'))
+    return 'La contraseña no cumple los requisitos. Usa al menos 8 caracteres.'
+  return 'No pudimos guardar la contraseña. Inténtalo de nuevo en un momento.'
+}
+
+/**
+ * "Olvidé mi contraseña", paso 2: guarda la contraseña nueva de la cuenta CON SESIÓN.
+ *
+ * La sesión la da el propio enlace del correo (`/auth/confirm` con `type=recovery`), así
+ * que abrirlo ES la prueba de que el correo es suyo. La cuenta sale de la sesión, nunca
+ * del formulario: un action es un endpoint público.
+ *
+ * ⚠️ No pide la contraseña actual, a propósito: quien llega acá la olvidó, y las cuentas
+ * Empire de cortesía nacieron sin una. Corre igual para cualquier sesión, así que también
+ * sirve para que una cuenta sin contraseña se cree una.
+ */
+export async function updatePassword(_prev: AuthState, formData: FormData): Promise<AuthState> {
+  const password = String(formData.get('password') ?? '')
+  const confirm = String(formData.get('confirm') ?? '')
+  const pwCheck = passwordSchema.safeParse(password)
+  if (!pwCheck.success) return { fieldErrors: { password: pwCheck.error.issues[0].message } }
+  if (password !== confirm) return { fieldErrors: { confirm: 'Las contraseñas no coinciden.' } }
+
+  const supabase = await createClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+  if (!user) return { error: 'Tu enlace venció. Pide un correo nuevo para cambiar la contraseña.' }
+
+  const { error } = await supabase.auth.updateUser({ password })
+  if (error) return { error: passwordError(error.message) }
+
+  redirect('/dashboard')
 }
 
 export async function signOut() {

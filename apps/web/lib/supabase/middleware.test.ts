@@ -39,6 +39,18 @@ beforeEach(() => {
   usuario = { id: 'u1', email: 'quien@jrhub.pe' }
 })
 
+/**
+ * ⚠️ El enlace de "Olvidé mi contraseña" deja al usuario CON SESIÓN y lo manda a
+ * /nueva-contrasena. Si esa ruta se tratara como página de auth (como /login), el
+ * middleware lo rebotaría al dashboard y nunca podría elegir la contraseña.
+ */
+it.each(['/nueva-contrasena', '/recuperar', '/registro/empire?codigo=X'])(
+  'con sesión, %s no rebota al dashboard',
+  async (path) => {
+    expect(await destino(path)).toBeNull()
+  },
+)
+
 describe('con sesión iniciada (el plan lo decide el layout, no acá)', () => {
   // ⚠️ EL PUNTO DEL ARCHIVO. El middleware NO consulta la suscripción, así que un
   // usuario con el plan vencido conserva su sesión y llega a estas dos pantallas.
