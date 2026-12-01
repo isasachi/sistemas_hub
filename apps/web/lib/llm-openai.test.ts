@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest'
 import { sizeFor, toChatContent, splitImageParts, stripNulls, toStrictSchema, isPermanentOpenAiError } from './llm-openai'
 import { z } from 'zod'
 import type { Part } from '@google/genai'
+import { APIConnectionTimeoutError } from 'openai'
+import { readFileSync } from 'fs'
 
 describe('llm-openai (motor primario)', () => {
 
@@ -108,5 +110,21 @@ describe('isPermanentOpenAiError', () => {
     expect(isPermanentOpenAiError({ status: 429, code: 'rate_limit_exceeded' })).toBe(false)
     expect(isPermanentOpenAiError(new Error('socket hang up'))).toBe(false)
     expect(isPermanentOpenAiError(undefined)).toBe(false)
+  })
+
+  // 2026-12-01: `generate-image` murió en el timeout de 300 s de Vercel sin llegar al respaldo.
+  // Un timeout ya es ~4x el peor caso medido: repetirlo contra el mismo modelo es quemar el
+  // presupuesto de la ruta que el respaldo necesita.
+  it('un TIMEOUT va de una al respaldo, no se reintenta', () => {
+    expect(isPermanentOpenAiError(new APIConnectionTimeoutError())).toBe(true)
+  })
+})
+
+describe('el cliente de OpenAI', () => {
+  // El SDK reintenta los timeouts 2 veces por su cuenta: con eso, el tope de 90 s de la imagen
+  // eran 270 s por intento. Los reintentos son de NUESTROS bucles.
+  it('no reintenta por su cuenta', () => {
+    const src = readFileSync(`${process.cwd()}/lib/llm-openai.ts`, 'utf-8')
+    expect(src).toMatch(/new OpenAI\(\{[^}]*maxRetries: 0/)
   })
 })
