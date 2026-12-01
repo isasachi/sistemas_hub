@@ -25,16 +25,41 @@ export async function POST(
   if (blocked) return blocked
   const userId = await readUserId()
 
+  // Fuera de `start` para que `cancel` (el usuario cerró la pestaña) también apague el latido.
+  let cerrado = false
+  let latido: ReturnType<typeof setInterval> | undefined
+
   const stream = new ReadableStream({
+    cancel() {
+      cerrado = true
+      clearInterval(latido)
+    },
     async start(controller) {
-      const send = (data: Record<string, unknown>) =>
-        controller.enqueue(`data: ${JSON.stringify(data)}\n\n`)
+      const send = (data: Record<string, unknown>) => {
+        if (!cerrado) controller.enqueue(`data: ${JSON.stringify(data)}\n\n`)
+      }
+      const close = () => {
+        if (cerrado) return
+        cerrado = true
+        clearInterval(latido)
+        try { controller.close() } catch { /* el cliente ya canceló */ }
+      }
+      // ⚠️ LATIDO: entre `building_prompt` y `done` el stream puede quedar callado más de un minuto
+      // (instructivo + render), y una conexión muda es la que cortan las redes móviles y el
+      // navegador con la pestaña de fondo — el usuario veía "se perdió la conexión" con el render
+      // todavía en curso. Va como COMENTARIO SSE (`: …`), no como `data:`: `readSSEStream` solo
+      // lee líneas `data:`, así que no toca la tabla de etapas de `Section5Generate`.
+      // El `try` importa: un throw dentro de un timer no lo atrapa nadie y tumba el proceso.
+      latido = setInterval(() => {
+        if (cerrado) return
+        try { controller.enqueue(`: latido\n\n`) } catch { cerrado = true; clearInterval(latido) }
+      }, 15_000)
 
       try {
         const session = await getSession(id, userId)
         if (!session || !session.reference_url || !session.product_url || !session.confirmed_copy) {
           send({ status: 'error', message: 'Session incomplete' })
-          return controller.close()
+          return close()
         }
 
         const refAnalysis = ReferenceAnalysisSchema.parse(session.reference_analysis)
@@ -107,7 +132,7 @@ export async function POST(
 
         if (!b64) {
           send({ status: 'error', message: 'Image generation returned empty result' })
-          return controller.close()
+          return close()
         }
 
         // Step 4: upload
@@ -121,7 +146,7 @@ export async function POST(
       } catch (err) {
         send({ status: 'error', message: String(err), retryable: true })
       } finally {
-        controller.close()
+        close()
       }
     },
   })

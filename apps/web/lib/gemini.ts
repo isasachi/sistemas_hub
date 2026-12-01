@@ -14,6 +14,28 @@ function getAI() {
   return new GoogleGenAI({ apiKey: process.env.GOOGLE_API_KEY! })
 }
 
+// ⚠️ EL SDK DE GOOGLE NO TIENE TIMEOUT POR DEFAULT: sin `httpOptions.timeout` es un `fetch` pelado,
+// y un Gemini que no contesta se come la ruta entera — el respaldo de OpenAI nunca entra y el
+// request muere en `Task timed out after 300 seconds` (medido en producción el 2026-12-01 sobre
+// `generate-image` de anuncios). Es la misma ley que el `AbortSignal.timeout` de `fetch`.
+//
+// El tope viaja por llamada, como en `llm-openai.ts`, porque texto e imagen no se parecen. Son
+// topes de CUELGUE, no de lentitud — el peor caso medido más lento del texto es el forense de
+// video (28,6 s) y el de imagen `gemini-3-pro-image` (22 s) —, y por eso un timeout NO se
+// reintenta contra el mismo modelo: se cae al respaldo, o se tira si no hay.
+//
+// ⚠️ Los números no son libres: sumados tienen que caber en los 300 s de `generate-image`, que es
+// la ruta que encadena más llamadas (descargas 20 + Gemini texto 90 + OpenAI texto 30 + OpenAI
+// imagen 90 + Gemini imagen 60 = 290 s en el peor caso, con todo colgado). Subir uno es bajar otro.
+const TIMEOUT_GEMINI_TEXTO_MS = 90_000
+const TIMEOUT_GEMINI_IMAGEN_MS = 60_000
+
+/** El SDK aborta el `fetch` al vencer `httpOptions.timeout`: llega como un `AbortError` crudo. */
+export function esTimeoutGemini(e: unknown): boolean {
+  const err = e as { name?: string } | undefined
+  return err?.name === 'AbortError' || err?.name === 'TimeoutError'
+}
+
 // ─── Motor de IA: los DOS SDK directos, sin KIE (2026-09-17) ─────────────────
 // KIE queda reducido a UN recurso en todo el hub: el render de video con Grok
 // (`lib/video-ads/kie.ts`, y con la key del USUARIO). Todo lo demás —texto, visión e imagen—
@@ -86,6 +108,7 @@ export async function geminiCallStructured<T>(
           systemInstruction,
           responseMimeType: 'application/json',
           responseSchema: z.toJSONSchema(schema) as Schema,
+          httpOptions: { timeout: TIMEOUT_GEMINI_TEXTO_MS },
         },
       })
       const obj = JSON.parse(res.text ?? '')
@@ -106,6 +129,7 @@ export async function geminiCallStructured<T>(
       lastError = parsed.error
       correccion = correccionDeLargo(parsed.error)
     } catch (e) {
+      if (esTimeoutGemini(e)) throw e // colgado, no lento: ver TIMEOUT_GEMINI_TEXTO_MS
       lastError = e
     }
   }
@@ -140,7 +164,7 @@ async function geminiCallReasoning(systemPrompt: string, userMessage: string): P
   const res = await getAI().models.generateContent({
     model: GEMINI_TEXTO,
     contents: [{ role: 'user', parts: [{ text: userMessage }] }],
-    config: { systemInstruction: systemPrompt },
+    config: { systemInstruction: systemPrompt, httpOptions: { timeout: TIMEOUT_GEMINI_TEXTO_MS } },
   })
   return res.text ?? ''
 }
@@ -199,12 +223,14 @@ export async function geminiGenerateImage(
           ...(opts?.aspectRatio
             ? { imageConfig: { aspectRatio: opts.aspectRatio, imageSize: opts.imageSize ?? '2K' } }
             : {}),
+          httpOptions: { timeout: TIMEOUT_GEMINI_IMAGEN_MS },
         },
       })
       const imagePart = res.candidates?.[0]?.content?.parts?.find((p: Part) => p.inlineData)
       const data = imagePart?.inlineData?.data
       if (data) return data
     } catch (e) {
+      if (esTimeoutGemini(e)) throw e // colgado, no lento: ver TIMEOUT_GEMINI_IMAGEN_MS
       lastError = e
     }
   }

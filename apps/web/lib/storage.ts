@@ -2,6 +2,12 @@ import { createClient } from '@supabase/supabase-js'
 
 const BUCKET = 'ad-uploads'
 
+// `fetch` en Node no tiene timeout (ley del repo). Sin esto, una descarga que Supabase deja
+// abierta cuelga la ruta hasta su `maxDuration`. 20 s sobran para el tope de 14 MB del video
+// (Vercel↔Supabase) y caben en el presupuesto de `generate-image` (ver `lib/gemini.ts`).
+const TIMEOUT_DESCARGA_MS = 20_000
+const TIMEOUT_HEAD_MS = 10_000
+
 function getStorage() {
   return createClient(
     process.env.SUPABASE_URL!,
@@ -85,7 +91,7 @@ export async function fetchAsBuffer(url: string): Promise<{ buffer: Buffer; mime
   let host: string
   try { host = new URL(url).host } catch { throw new Error('Invalid URL') }
   if (!allowedHosts().has(host)) throw new Error(`Refused to fetch non-storage URL: ${host}`)
-  const res = await fetch(url)
+  const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_DESCARGA_MS) })
   if (!res.ok) throw new Error(`Failed to fetch file: ${res.status}`)
   return {
     buffer: Buffer.from(await res.arrayBuffer()),
@@ -118,7 +124,7 @@ export async function headStorageFile(url: string, maxBytes: number): Promise<{ 
   let host: string
   try { host = new URL(url).host } catch { throw new Error('Invalid file URL') }
   if (!allowedHosts().has(host)) throw new Error(`Refused to fetch non-storage URL: ${host}`)
-  const res = await fetch(url, { method: 'HEAD' })
+  const res = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(TIMEOUT_HEAD_MS) })
   if (!res.ok) throw new Error(`Failed to head file: ${res.status}`)
   const len = Number(res.headers.get('content-length'))
   if (len > 0 && len > maxBytes) {
@@ -146,7 +152,8 @@ export async function fetchAsBase64(
   let host: string
   try { host = new URL(url).host } catch { throw new Error('Invalid image URL') }
   if (!allowedHosts().has(host)) throw new Error(`Refused to fetch non-storage URL: ${host}`)
-  const res = await fetch(url)
+  // La señal sigue viva mientras se lee el cuerpo: el tope cubre también el `arrayBuffer()`.
+  const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_DESCARGA_MS) })
   if (!res.ok) throw new Error(`Failed to fetch image: ${res.status}`)
   if (maxBytes) {
     const len = Number(res.headers.get('content-length'))
