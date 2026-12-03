@@ -1,5 +1,5 @@
 import { AuthForm } from "@/components/auth/AuthForm";
-import { signIn, sendLoginLink } from "@/app/actions/auth";
+import { signIn } from "@/app/actions/auth";
 
 const ERRORS: Record<string, string> = {
   restricted: "El acceso está limitado temporalmente. Pide tus credenciales al administrador.",
@@ -19,7 +19,6 @@ export default async function LoginPage({
     <AuthForm
       mode="login"
       action={signIn}
-      linkAction={sendLoginLink}
       next={next}
       initialError={error ? ERRORS[error] : undefined}
     />

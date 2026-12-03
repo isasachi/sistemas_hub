@@ -3,12 +3,13 @@
 import { useActionState, useState } from "react";
 import Link from "next/link";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
-import { requestPasswordReset, updatePassword, type AuthState } from "@/app/actions/auth";
+import { requestPasswordReset, sendLoginLink, updatePassword, type AuthState } from "@/app/actions/auth";
 
 /**
- * "Olvidé mi contraseña": pedir el correo (/recuperar) y elegir la nueva
- * (/nueva-contrasena). Mismo lenguaje visual que `AuthForm`; un solo objeto carmesí
- * por pantalla (el botón de enviar).
+ * Las pantallas de auth que no son el login: pedir el enlace para entrar sin
+ * contraseña (/entrar-con-enlace), "Olvidé mi contraseña" (/recuperar) y elegir la
+ * nueva (/nueva-contrasena). Mismo lenguaje visual que `AuthForm`; un solo objeto
+ * carmesí por pantalla (el botón de enviar).
  */
 
 const ERROR =
@@ -55,31 +56,63 @@ function Enviar({ pending, children }: { pending: boolean; children: string }) {
   );
 }
 
+function CampoCorreo({ error }: { error?: string }) {
+  return (
+    <div>
+      <label htmlFor="email" className={LABEL}>Email de tu cuenta</label>
+      <input
+        id="email"
+        name="email"
+        type="email"
+        inputMode="email"
+        autoComplete="email"
+        placeholder="tu@email.com"
+        required
+        autoFocus
+        className="jr-field w-full rounded-xl px-3.5 py-2.5 text-[14px]"
+      />
+      {error && <p className={CAMPO_ERROR}>{error}</p>}
+    </div>
+  );
+}
+
+function VolverAlLogin({ next }: { next?: string }) {
+  const href = next ? `/login?next=${encodeURIComponent(next)}` : "/login";
+  return (
+    <p className="text-center text-[13px] text-[#a98c88]">
+      <Link href={href} className="font-semibold text-[#e8467a] no-underline hover:underline">
+        Volver a iniciar sesión
+      </Link>
+    </p>
+  );
+}
+
 export function PedirCorreoForm() {
   const [state, action, pending] = useActionState<AuthState, FormData>(requestPasswordReset, {});
   return (
     <form action={action} className="flex flex-col gap-4">
-      <div>
-        <label htmlFor="email" className={LABEL}>Email de tu cuenta</label>
-        <input
-          id="email"
-          name="email"
-          type="email"
-          inputMode="email"
-          autoComplete="email"
-          placeholder="tu@email.com"
-          required
-          className="jr-field w-full rounded-xl px-3.5 py-2.5 text-[14px]"
-        />
-        {state.fieldErrors?.email && <p className={CAMPO_ERROR}>{state.fieldErrors.email}</p>}
-      </div>
+      <CampoCorreo error={state.fieldErrors?.email} />
       <Mensajes state={state} />
       <Enviar pending={pending}>Enviarme el correo</Enviar>
-      <p className="text-center text-[13px] text-[#a98c88]">
-        <Link href="/login" className="font-semibold text-[#e8467a] no-underline hover:underline">
-          Volver a iniciar sesión
-        </Link>
-      </p>
+      <VolverAlLogin />
+    </form>
+  );
+}
+
+/**
+ * Entrar sin contraseña (magic link). `next` viaja oculto hasta `sendLoginLink`, que
+ * lo sanea: así quien viene de un link de invitación vuelve a él (si la plantilla de
+ * Supabase respeta el `next`, ver suscripcion-whop.md).
+ */
+export function EnlaceAccesoForm({ next }: { next?: string }) {
+  const [state, action, pending] = useActionState<AuthState, FormData>(sendLoginLink, {});
+  return (
+    <form action={action} className="flex flex-col gap-4">
+      {next && <input type="hidden" name="next" value={next} />}
+      <CampoCorreo error={state.fieldErrors?.email} />
+      <Mensajes state={state} />
+      <Enviar pending={pending}>Enviarme el enlace</Enviar>
+      <VolverAlLogin next={next} />
     </form>
   );
 }
