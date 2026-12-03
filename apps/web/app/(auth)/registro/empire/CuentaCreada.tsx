@@ -18,8 +18,7 @@ export function CuentaCreada({ email, correoEnviado }: { email: string; correoEn
           </p>
           <p className="font-[Lato] text-[12px] leading-[1.5] text-[#a98c88]">
             Puedes abrirlo desde cualquier dispositivo; vence en 1 hora. Cuando quieras volver a
-            entrar, usa “Enviarme un enlace” en la pantalla de inicio de sesión — no necesitas
-            contraseña.
+            entrar, usa “Entrar sin contraseña” en la pantalla de inicio de sesión.
           </p>
         </>
       ) : (
@@ -29,11 +28,10 @@ export function CuentaCreada({ email, correoEnviado }: { email: string; correoEn
             creada, pero no pudimos enviarte el correo para entrar.
           </p>
           <p className="font-[Lato] text-[12px] leading-[1.5] text-[#a98c88]">
-            Espera unos minutos y pide un enlace desde la pantalla de inicio de sesión con
-            “Enviarme un enlace”.
+            Espera unos minutos y pide un enlace para entrar con tu correo.
           </p>
-          <Link href="/login" className="mt-1 text-[13px] font-semibold text-[#e8467a] no-underline hover:underline">
-            Ir a iniciar sesión
+          <Link href="/entrar-con-enlace" className="mt-1 text-[13px] font-semibold text-[#e8467a] no-underline hover:underline">
+            Pedir un enlace para entrar
           </Link>
         </>
       )}

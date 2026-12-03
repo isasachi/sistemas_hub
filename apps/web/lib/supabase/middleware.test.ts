@@ -44,7 +44,7 @@ beforeEach(() => {
  * /nueva-contrasena. Si esa ruta se tratara como página de auth (como /login), el
  * middleware lo rebotaría al dashboard y nunca podría elegir la contraseña.
  */
-it.each(['/nueva-contrasena', '/recuperar', '/registro/empire?codigo=X'])(
+it.each(['/nueva-contrasena', '/recuperar', '/entrar-con-enlace', '/registro/empire?codigo=X'])(
   'con sesión, %s no rebota al dashboard',
   async (path) => {
     expect(await destino(path)).toBeNull()
