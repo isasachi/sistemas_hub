@@ -8,9 +8,12 @@ export default defineConfig({
     globals: true,
   },
   resolve: {
-    alias: {
-      '@ph/shared': path.resolve(__dirname, '../../packages/shared/index.ts'),
-      '@': path.resolve(__dirname, '.'),
-    },
+    // Los módulos de shared que NO van en el barrel (p. ej. `@ph/shared/tienda`, con node:https) se
+    // importan por su ruta: el alias exacto del barrel no puede comerse esas rutas.
+    alias: [
+      { find: /^@ph\/shared$/, replacement: path.resolve(__dirname, '../../packages/shared/index.ts') },
+      { find: /^@ph\/shared\/(.*)$/, replacement: path.resolve(__dirname, '../../packages/shared') + '/$1' },
+      { find: /^@\//, replacement: path.resolve(__dirname, '.') + '/' },
+    ],
   },
 })

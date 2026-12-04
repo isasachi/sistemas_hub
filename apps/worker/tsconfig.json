@@ -5,7 +5,8 @@
     "types": ["node"],
     "paths": {
       "@/*": ["./*"],
-      "@ph/shared": ["../../packages/shared/index.ts"]
+      "@ph/shared": ["../../packages/shared/index.ts"],
+      "@ph/shared/*": ["../../packages/shared/*"]
     }
   },
   "include": ["**/*.ts"],
