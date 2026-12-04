@@ -33,8 +33,9 @@ type HubContextValue = {
   /** Relee las fichas (p. ej. tras guardar un análisis que cambia el margen). */
   recargarFichas: () => Promise<void>;
   /** Abre el editor de la ficha activa ("Editar ficha") o uno vacío. */
-  editorFicha: { open: boolean; mode: "edit" | "new" };
-  abrirEditorFicha: (mode?: "edit" | "new") => void;
+  /** `inicial`: solo con `new`, los datos con que abre una ficha nueva (p. ej. desde un rebranding). */
+  editorFicha: { open: boolean; mode: "edit" | "new"; inicial?: Partial<FichaInput> };
+  abrirEditorFicha: (mode?: "edit" | "new", inicial?: Partial<FichaInput>) => void;
   cerrarEditorFicha: () => void;
   /** Contador que sube cuando una herramienta gasta créditos o lanza un trabajo. */
   pulse: number;
@@ -75,7 +76,7 @@ export function HubProvider({
   const [fichas, setFichas] = useState<Ficha[]>([]);
   const [fichaId, setFichaIdState] = useState<string | null>(null);
   const [fichasLoading, setFichasLoading] = useState(true);
-  const [editorFicha, setEditorFicha] = useState<{ open: boolean; mode: "edit" | "new" }>({ open: false, mode: "edit" });
+  const [editorFicha, setEditorFicha] = useState<{ open: boolean; mode: "edit" | "new"; inicial?: Partial<FichaInput> }>({ open: false, mode: "edit" });
   const [pulse, setPulse] = useState(0);
 
   useEffect(() => {
@@ -152,7 +153,7 @@ export function HubProvider({
     subirFoto: (file) => ports.fichas.subirFoto(file),
     recargarFichas,
     editorFicha,
-    abrirEditorFicha: (mode = "edit") => setEditorFicha({ open: true, mode }),
+    abrirEditorFicha: (mode = "edit", inicial) => setEditorFicha({ open: true, mode, inicial: mode === "new" ? inicial : undefined }),
     cerrarEditorFicha: () => setEditorFicha((s) => ({ ...s, open: false })),
     pulse,
     bump: () => setPulse((p) => p + 1),

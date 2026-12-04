@@ -15,6 +15,9 @@ export const ESTILOS = [
 
 export const COSTOS: Record<EtapaMarca, number> = { direccion: 1, logos: 4, piezas: 2 }
 
+/** Un rebranding son tres imágenes (logo, etiqueta y mockup): un crédito cada una. */
+export const COSTO_REBRANDING = 3
+
 /** Logos por tanda y el máximo por marca (3 tandas, decisión del dueño 2026-10-19). */
 export const LOGOS_POR_TANDA = 4
 export const MAX_LOGOS = 12
@@ -28,4 +31,5 @@ export const CATALOGO_MARCA: BrandingCatalogo = {
   nombreMin: BRAND_NAME_MIN,
   nombreMax: BRAND_NAME_MAX,
   costos: COSTOS,
+  costoRebranding: COSTO_REBRANDING,
 }

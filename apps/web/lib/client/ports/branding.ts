@@ -65,10 +65,16 @@ export interface PiezaMarca {
   /** Con qué logo se generó (para avisar si después se eligió otro). */
   logoId: string | null;
   /**
-   * Solo el mockup: la foto del producto con la que se dibujó la FORMA (una que
-   * subió el usuario o la de la tienda). null = se dibujó desde la descripción.
+   * Solo el mockup: la imagen con la que se dibujó la FORMA. null = se dibujó
+   * desde la descripción.
    */
   referenciaUrl?: string | null;
+  /**
+   * De dónde salió esa forma: `envase` = el envase que el usuario subió en
+   * Branding (solo el formato; su etiqueta y su marca se ignoran); `producto` =
+   * una foto de la ficha (subida o de la tienda).
+   */
+  referenciaTipo?: "envase" | "producto" | null;
   /** Qué pasó y qué hacer, solo con estado `error`. */
   error?: string;
 }
@@ -83,6 +89,56 @@ export interface BriefMarca {
 }
 
 export type EtapaMarca = "direccion" | "logos" | "piezas";
+
+/** Una fila de la composición: ingrediente, componente o material, y su cantidad ("" = sin cantidad). */
+export interface ComponenteRebranding {
+  nombre: string;
+  cantidad: string;
+}
+
+/**
+ * Lo que pide el modo rebranding: la foto de un producto que ya tiene marca, el
+ * nombre nuevo y, si cambia, la composición. Todo lo demás —envase, etiqueta,
+ * colores, sistema de diseño— se toma de la foto y no cambia.
+ */
+export interface RebrandingInput {
+  /** La foto del producto con su marca actual, de `subirImagen`. */
+  referenciaUrl: string;
+  nuevaMarca: string;
+  /** Lo que dice hoy el envase. Opcional: ayuda a que el cambio sea exacto. */
+  marcaActual: string | null;
+  /**
+   * La composición nueva, en el orden en que va impresa. null = se conserva la
+   * de la foto (el usuario no la cambió).
+   */
+  composicion: ComponenteRebranding[] | null;
+}
+
+/** Lo que se leyó de la foto para prellenar el panel. */
+export interface LecturaRebranding {
+  /** La marca que se ve en el envase. null = no se lee. */
+  marcaActual: string | null;
+  /** La composición impresa, en orden. Vacía si la foto no la muestra. */
+  composicion: ComponenteRebranding[];
+  /** Se ve un bloque de composición pero no se puede leer bien. */
+  ilegible: boolean;
+  /** La etiqueta tenía más componentes que el tope: van los primeros. */
+  recortada: boolean;
+}
+
+export interface Rebranding extends RebrandingInput {
+  id: string;
+  /** ISO */
+  creadoEn: string;
+  /** El mismo logo, la misma etiqueta y el mismo producto, con el nombre nuevo. */
+  logo: PiezaMarca;
+  etiqueta: PiezaMarca;
+  mockup: PiezaMarca;
+  /** Créditos gastados en este rebranding. */
+  creditos: number;
+  /** La generación en curso, o null. `jobId` es el que lista la barra superior. */
+  enCurso: { jobId: string; hecho: number; total: number } | null;
+}
 
 export interface Marca {
   id: string;
@@ -117,6 +173,8 @@ export interface BrandingCatalogo {
   nombreMax: number;
   /** Créditos de cada paso, para el `cost` de los botones. */
   costos: Record<EtapaMarca, number>;
+  /** Créditos de un rebranding: sus tres imágenes. */
+  costoRebranding: number;
 }
 
 /**
@@ -170,11 +228,47 @@ export interface BrandingPort {
    * —el usuario vende el mismo producto con marca propia—. null = se dibuja
    * desde la descripción.
    *
+   * `envaseUrl` (opcional, de `subirImagen`): el envase que el usuario va a usar.
+   * MANDA sobre `fotoReferencia`. Puede ser genérico o de otra marca: del mockup
+   * sale solo su formato (forma, proporciones, cierre, material), nunca lo impreso.
+   *
    * ⚠️ Cuando el mockup queda listo, la VISTA lo fija como foto principal de la
    * ficha (`conFotoDeMarca`). Al cablear el backend real, que lo haga la ruta al
    * terminar (el usuario puede cerrar la pestaña antes) y la vista queda como red.
    */
-  generarPiezas(marcaId: string, opts?: { fotoReferencia?: string | null }): Promise<Marca>;
+  generarPiezas(marcaId: string, opts?: { fotoReferencia?: string | null; envaseUrl?: string | null }): Promise<Marca>;
+  /**
+   * Sube una imagen de Branding (el envase del modo marca nueva o la foto de
+   * referencia del rebranding) y devuelve su URL. No cobra ni toca la ficha:
+   * anuncios y video usan las fotos de la ficha como "tu producto", y un envase
+   * o un producto con la marca de otro no puede terminar ahí.
+   */
+  subirImagen(file: File): Promise<string>;
+
+  // ── Rebranding ──
+  /**
+   * Lee de la foto la marca actual y la composición, para prellenar el panel.
+   * NO gasta créditos.
+   */
+  leerRebranding(referenciaUrl: string): Promise<LecturaRebranding>;
+  /**
+   * Nombres propuestos a partir de la foto del producto. NO gasta créditos.
+   * `nuevaMarca` (si ya escribió uno) no se vuelve a proponer.
+   */
+  sugerirNombresRebranding(input: RebrandingInput): Promise<string[]>;
+  /**
+   * Crea un rebranding y arranca sus tres piezas (logo, etiqueta y mockup).
+   * Cobra `costoRebranding`. NO usa la ficha.
+   */
+  crearRebranding(input: RebrandingInput): Promise<Rebranding>;
+  /** Un rebranding por id (`?r=`). Lanza si no existe. */
+  obtenerRebranding(id: string): Promise<Rebranding>;
+  /** Vuelve a generar las tres piezas con los mismos datos. Cobra `costoRebranding`. */
+  rehacerRebranding(id: string): Promise<Rebranding>;
+  /** URL de descarga de una pieza o del kit (.zip con las tres). */
+  descargarRebranding(id: string, que: "logo" | "etiqueta" | "mockup" | "kit"): Promise<DescargaMarca>;
+  /** Entradas = rebrandings (`entry.id`). No dependen de la ficha. */
+  historialRebranding: HistoryPort;
   /** URL de descarga de una pieza o del kit entero (.zip). */
   descargar(marcaId: string, que: "logo" | "etiqueta" | "mockup" | "kit"): Promise<DescargaMarca>;
   /** Marcas de la ficha que ya tienen dirección, la más reciente primero. Para la landing y los anuncios. */

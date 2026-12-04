@@ -19,7 +19,9 @@ import { fetchAsBase64, uploadToStorage } from '@/lib/storage'
 import { recortarProducto } from '@/lib/anuncios/recorte'
 import { aspectFor, RESPALDO_POR_ETAPA } from '../generation'
 import { escribirConcepto, leerSistemaDeMarca } from '../direccion'
-import { getMarcaInterna, logoAvance, piezaAvance, updateMarca, type ClavePieza, type MarcaRow } from '../marcas-db'
+import { getMarcaInterna, getRebrandingInterno, logoAvance, piezaAvance, updateMarca, type ClavePieza, type ClaveRebranding, type MarcaRow } from '../marcas-db'
+import { promptRebranding } from '../prompts-rebranding'
+import { referenciaDe, type FotoMockup } from '../marcas'
 import { promptEtiqueta, promptIdentidad, promptLogo, promptMockup } from '../prompts-marca'
 
 const MAX_FOTO = 10 * 1024 * 1024
@@ -141,13 +143,14 @@ const COLUMNA: Record<ClavePieza, 'label_url' | 'container_url'> = { etiqueta: '
 
 /**
  * Etiqueta o mockup con el logo elegido. Imágenes, en este orden (los prompts las nombran así):
- * [el board, el logo elegido, la foto del producto (solo el mockup, si hay)]. Nunca tira.
+ * [el board, el logo elegido, la forma (solo el mockup, si hay): el envase que subió el usuario o una
+ * foto del producto]. Nunca tira.
  */
 export async function generarPieza(
-  marcaId: string, clave: ClavePieza, logoId: string, foto: { url: string; origen: 'subida' | 'tienda' } | null, owner: CreditOwner | null,
+  marcaId: string, clave: ClavePieza, logoId: string, foto: FotoMockup | null, owner: CreditOwner | null,
 ): Promise<'listo' | 'error'> {
   'use step'
-  const base: PiezaMarca = { estado: 'generando', imagenUrl: null, logoId, ...(clave === 'mockup' ? { referenciaUrl: foto?.url ?? null } : {}) }
+  const base: PiezaMarca = { estado: 'generando', imagenUrl: null, logoId, ...(clave === 'mockup' ? referenciaDe(foto) : {}) }
   try {
     const row = await cargar(marcaId)
     // La ruta la pasó a `generando` antes de lanzar: si ya está lista, la hizo un intento anterior
@@ -164,12 +167,14 @@ export async function generarPieza(
     const imagenes: ImagenEntrada[] = [await bajar(row.mockup_url), await bajar(logo.url)]
     if (clave === 'mockup' && foto) {
       const f = await bajar(foto.url)
-      // La foto de la tienda es una infografía del anunciante: se recorta el producto para que el
-      // modelo no copie sus sellos ni su etiqueta (mismo criterio que anuncios, `recorte.ts`).
-      const recorte = foto.origen === 'tienda' ? await recortarProducto(f.data, f.mediaType) : null
+      // La foto de la tienda es una infografía del anunciante y el envase puede venir en cualquier
+      // escena: se recorta el objeto para que el modelo tome su forma y no el fondo, los sellos ni la
+      // etiqueta (mismo criterio que anuncios, `recorte.ts`). Si no hay caja, va la foto entera.
+      const recorte = foto.origen !== 'subida' ? await recortarProducto(f.data, f.mediaType) : null
       imagenes.push(recorte ? { data: recorte, mediaType: 'image/png' } : f)
     }
-    const texto = clave === 'etiqueta' ? promptEtiqueta(row.brand_name ?? '') : promptMockup(row.brand_name ?? '', imagenes.length === 3)
+    const forma = imagenes.length === 3 && foto ? (foto.origen === 'envase' ? 'envase' : 'producto') : null
+    const texto = clave === 'etiqueta' ? promptEtiqueta(row.brand_name ?? '') : promptMockup(row.brand_name ?? '', forma)
     const out = await imagen({
       name: `branding_${clave}`, imagenes, texto,
       aspectRatio: aspectFor(clave) as `${number}:${number}`, respaldo: RESPALDO_POR_ETAPA[clave],
@@ -200,6 +205,51 @@ export async function fijarFotoDeFicha(marcaId: string): Promise<void> {
   const ficha = await fichaDe(row)
   if (ficha.fotos[0]?.url === url) return
   await patchFichaRow(row.ficha_id, row.user_id, { fotos: conFotoDeMarca(ficha.fotos, url) })
+}
+
+// ─── Rebranding ──────────────────────────────────────────────────────────────
+
+const FALLO_REBRANDING = 'No salió y no se cobró. Vuelve a generarla.'
+/** La columna del flujo viejo de cada pieza (la landing y el kit viejo las leen). */
+const COLUMNA_REB: Record<ClaveRebranding, 'logo_url' | 'label_url' | 'container_url'> = { logo: 'logo_url', etiqueta: 'label_url', mockup: 'container_url' }
+
+/**
+ * Una pieza del rebranding: la foto del producto con su marca actual → la misma pieza con el nombre
+ * nuevo. Una sola imagen de entrada, sin recortar: la etiqueta entera es lo que se reproduce. Va SIN
+ * la regla de idioma: el texto de la etiqueta se queda en su idioma (ver `prompts-rebranding.ts`).
+ * Nunca tira.
+ */
+export async function generarPiezaRebranding(id: string, clave: ClaveRebranding, owner: CreditOwner | null): Promise<'listo' | 'error'> {
+  'use step'
+  const base: PiezaMarca = { estado: 'generando', imagenUrl: null, logoId: null }
+  try {
+    const row = await getRebrandingInterno(id)
+    if (!row) throw new FatalError(`rebranding ${id} no existe (¿se eliminó?)`)
+    if (!row.uploaded_image_url || !row.brand_name) throw new Error('faltan la foto o el nombre nuevo')
+    const q = await checkGenQuota(id, `branding-${clave}`, owner)
+    if (q.blocked) {
+      await piezaAvance(id, clave, { ...base, estado: 'error', error: await motivoBloqueo(q.blocked, FALLO_REBRANDING) }, true)
+      return 'error'
+    }
+    const out = await imagen({
+      name: `branding_rebranding_${clave}`,
+      imagenes: [await bajar(row.uploaded_image_url)],
+      texto: promptRebranding(clave, row.brand_name, row.image_analysis?.marcaActual ?? null, row.image_analysis?.composicion ?? null),
+      aspectRatio: aspectFor(clave) as `${number}:${number}`,
+      respaldo: RESPALDO_POR_ETAPA[clave],
+      reglaIdioma: false,
+    })
+    const url = await uploadToStorage(id, out.data, out.mediaType, `rebranding-${clave}`)
+    await piezaAvance(id, clave, { ...base, estado: 'listo', imagenUrl: url }, true)
+    await updateMarca(id, { [COLUMNA_REB[clave]]: url })
+    await recordGenQuota(id, `branding-${clave}`, row.user_id)
+    console.log(`[branding] rebranding ${id}: ${clave} por ${out.model}`)
+    return 'listo'
+  } catch (e) {
+    console.error(`[branding] rebranding ${clave} de ${id} falló`, e)
+    await piezaAvance(id, clave, { ...base, estado: 'error', error: FALLO_REBRANDING }, true).catch(() => {})
+    return 'error'
+  }
 }
 
 /** Cierra la generación en curso (la vista deja de esperar). */

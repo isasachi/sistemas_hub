@@ -12,6 +12,7 @@ import {
   MultiChipGroup,
   Notice,
   SectionHeader,
+  Segmented,
   SectionLabel,
   Skeleton,
   Spinner,
@@ -22,6 +23,8 @@ import { HistoryDrawer } from "@/components/tool/HistoryDrawer";
 import { useFicha, useHub, usePorts } from "@/lib/client/HubProvider";
 import { useAction, useAsync, usePoll } from "@/lib/client/hooks";
 import type { BrandingCatalogo, BriefMarca, Marca } from "@/lib/client/ports";
+import { EnvaseSlot } from "./Envase";
+import { RebrandingView } from "./RebrandingView";
 import { descargarArchivo } from "./Muestras";
 import { DireccionView, GuiaVacia, LogoGrid, PiezasGrid } from "./Resultados";
 
@@ -106,7 +109,33 @@ function AvanceKit({ marca }: { marca: Marca | null }) {
 
 // ── Vista ─────────────────────────────────────────────────────────────
 
+type ModoBranding = "nueva" | "rebranding";
+
+/**
+ * Branding tiene dos modos, en pestañas arriba del panel (como los modos de
+ * Anuncios): crear una marca nueva para la ficha, o rebrandear un producto que
+ * ya tiene marca (`?modo=rebranding`, sin ficha). Cada modo es su propia vista.
+ */
 export function BrandingView() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const modo: ModoBranding = useSearchParams().get("modo") === "rebranding" ? "rebranding" : "nueva";
+  const tabs = (
+    <Segmented
+      bar
+      label="Modo de branding"
+      value={modo}
+      onChange={(m) => router.push(m === "rebranding" ? `${pathname}?modo=rebranding` : pathname, { scroll: false })}
+      options={[
+        { value: "nueva", label: "Marca nueva" },
+        { value: "rebranding", label: "Rebranding" },
+      ]}
+    />
+  );
+  return modo === "rebranding" ? <RebrandingView tabs={tabs} /> : <MarcaNuevaView tabs={tabs} />;
+}
+
+function MarcaNuevaView({ tabs }: { tabs: ReactNode }) {
   const ports = usePorts();
   const { bump, pulse, abrirEditorFicha, actualizarFicha } = useHub();
   const { ficha, loading: fichaLoading, setFichaId } = useFicha();
@@ -205,12 +234,28 @@ export function BrandingView() {
     marcaQ.setData(await ports.branding.elegirLogo(marca.id, logoId));
   });
 
-  // La forma del producto: la foto que subió el usuario o, si no, la de la tienda.
+  // La forma del producto: el envase que el usuario sube acá (opcional) o, si no, la foto que subió
+  // en la ficha o la de la tienda. El envase NO va a la ficha: anuncios y video usan esas fotos como
+  // "tu producto", y puede ser el envase de otra marca (ver `lib/branding/subidas.ts`).
   const referencia = ficha ? fotoReferencia(ficha.fotos) : null;
+  const [envase, setEnvase] = useState<string | null>(null);
+  // El envase con el que se dibujó el mockup actual (para rehacerlo con el mismo, o avisar si cambió).
+  const envaseDelMockup = marca?.mockup.referenciaTipo === "envase" ? (marca.mockup.referenciaUrl ?? null) : null;
+  useEffect(() => {
+    setEnvase(null);
+  }, [fichaId]);
+  useEffect(() => {
+    if (envaseDelMockup) setEnvase(envaseDelMockup);
+  }, [envaseDelMockup]);
+  const envaseCambio = !!marca && completo(marca) && (envase ?? null) !== envaseDelMockup;
+
+  const subirEnvase = useAction(async (file: File) => {
+    setEnvase(await ports.branding.subirImagen(file));
+  });
 
   const piezas = useAction(async () => {
     if (!marca) return;
-    const m = await ports.branding.generarPiezas(marca.id, { fotoReferencia: referencia?.url ?? null });
+    const m = await ports.branding.generarPiezas(marca.id, { fotoReferencia: referencia?.url ?? null, envaseUrl: envase });
     bump();
     marcaQ.setData(m);
   });
@@ -298,7 +343,7 @@ export function BrandingView() {
         </Button>
       </GenerateBar>
     );
-  } else if (completo(marca) && nPiezas === nElegido) {
+  } else if (completo(marca) && nPiezas === nElegido && !envaseCambio) {
     accion = (
       <GenerateBar
         note={
@@ -326,9 +371,17 @@ export function BrandingView() {
         note={
           !nElegido
             ? "Elige un logo para seguir."
-            : otraVez
+            : otraVez && nPiezas !== nElegido
               ? `Las actuales usan el logo ${nPiezas}. Se rehacen con el logo ${nElegido}.`
-              : referencia
+              : otraVez
+                ? envase
+                  ? "Se rehacen con la forma del envase que subiste."
+                  : referencia
+                    ? "Se rehacen sin el envase, con la forma de la foto de tu producto."
+                    : "Se rehacen sin el envase."
+                : envase
+                  ? "Usa el logo elegido, la paleta y la forma de tu envase. El mockup queda como la foto de tu producto."
+                  : referencia
                 ? `Usa el logo elegido, la paleta y la forma de ${referencia.origen === "subida" ? "tu foto" : "la foto de la tienda"}. El mockup queda como la foto de tu producto.`
                 : "Usa el logo elegido y la paleta. Sube una foto del producto en la ficha para que el mockup tenga su forma real."
         }
@@ -353,6 +406,7 @@ export function BrandingView() {
   // ── Panel ──
   const panel = (
     <>
+      {tabs}
       <div className="flex flex-col gap-2">
         <SectionLabel as="label" htmlFor="branding-nombre">
           Nombre de la marca
@@ -437,6 +491,17 @@ export function BrandingView() {
         {briefCambiado && marca?.direccion && (
           <p className="text-small text-ink-subtle">Estos cambios se usan al proponer otra dirección. La actual no cambia.</p>
         )}
+      </PanelSection>
+
+      <PanelSection label="Envase de tu producto" id="branding-envase" hint="Opcional.">
+        <EnvaseSlot
+          url={envase}
+          onSubir={(f) => void subirEnvase.run(f)}
+          onQuitar={() => setEnvase(null)}
+          subiendo={subirEnvase.pending}
+          disabled={!fichaId || !!job}
+          error={subirEnvase.error}
+        />
       </PanelSection>
 
       <PanelSection label="Avance del kit" id="branding-avance">

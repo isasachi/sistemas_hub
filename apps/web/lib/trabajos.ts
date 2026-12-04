@@ -9,6 +9,7 @@ import type { Job } from '@/lib/client/types'
 import { SECTION_BY_ID, type SectionId } from '@/lib/landing-v2/catalog'
 import { VENCE_ANALISIS_MS, VENCE_SECCION_MS } from '@/lib/landing-v2/landings-vista'
 import { VENCE_MS as VENCE_MARCA_MS } from '@/lib/branding/marcas'
+import { MODO_REBRANDING } from '@/lib/branding/marcas-db'
 import { VENCE_MS as VENCE_VIDEO_MS } from '@/lib/video-ads/sesion-vista'
 import { isInFlight } from '@/lib/video-ads/lote-ui'
 import type { Lote } from '@/lib/video-ads/lotes'
@@ -72,6 +73,23 @@ const branding: Fuente = async (userId, ahora) => {
     })
 }
 
+/** Los rebrandings (sin ficha, `source_mode = 'rebranding'`): la fuente de marcas exige `ficha_id`. */
+const rebranding: Fuente = async (userId, ahora) => {
+  const { data, error } = await getDb().from('branding_sessions').select('id, brand_name, en_curso')
+    .eq('user_id', userId).eq('source_mode', MODO_REBRANDING).is('ficha_id', null).not('en_curso', 'is', null)
+  if (error) throw new Error(`branding_sessions (rebranding): ${error.message}`)
+  return (data ?? [])
+    .filter((r) => vivo(r.en_curso?.desde, VENCE_MARCA_MS, ahora))
+    .map((r): Job => {
+      const e = r.en_curso as { hecho: number; total: number; desde: string }
+      return {
+        id: `rebranding:${r.id}`, tool: 'generador-branding', titulo: r.brand_name?.trim() || 'Tu rebranding', estado: 'generando',
+        hecho: e.hecho, total: e.total, detalle: `Rebranding · ${e.hecho} de ${e.total}`,
+        href: `/tools/generador-branding?modo=rebranding&r=${encodeURIComponent(r.id)}`, creadoEn: e.desde,
+      }
+    })
+}
+
 const video: Fuente = async (userId, ahora) => {
   const { data, error } = await getDb().from('video_sessions')
     .select('id, angle, reference_name, lotes, analisis_estado, analisis_desde, adaptacion_estado, adaptacion_desde, avatar_estado, actualizada_en')
@@ -123,7 +141,7 @@ const landing: Fuente = async (userId, ahora) => {
   return out
 }
 
-const FUENTES: Fuente[] = [anuncios, branding, video, landing]
+const FUENTES: Fuente[] = [anuncios, branding, rebranding, video, landing]
 
 /** Lo que está corriendo ahora, el más reciente primero. Una fuente que falla no tumba a las otras. */
 export async function trabajosEnCurso(userId: string, ahora = Date.now()): Promise<Job[]> {

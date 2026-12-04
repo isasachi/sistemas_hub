@@ -98,11 +98,48 @@ export function promptEtiqueta(nombre: string): string {
 }
 
 /**
- * Con foto del producto (la que subió el usuario o la de la tienda, recortada): la TERCERA imagen
- * da la forma; el arte sale de la marca. La foto es la del competidor o una casera: de ella se toma
- * el objeto, nunca su etiqueta, sus textos ni su fondo.
+ * Qué objeto dibuja el mockup cuando no hay envase: el producto mismo, o su envase solo si el producto
+ * no existe sin él (ver la nota del mockup en `generation.ts`). Con un envase subido se REEMPLAZA en su
+ * lugar: dejarlo y agregar "usa este envase" al final serían dos órdenes opuestas —"un sólido va sin
+ * envase" contra "ponlo en este envase"— y gana la primera (ley del repo).
  */
-export function promptMockup(nombre: string, conFoto: boolean): string {
+const QUE_OBJETO = [
+  'Output ONE photorealistic product shot of the product ITSELF, as the buyer holds it after unboxing:',
+  'clean, out of any packaging, with the same artwork and the same copy.',
+  'If the product only exists inside a container (a liquid, a cream, a powder), that container IS the',
+  'product — show the one it is used from, the one carrying the printed artwork.',
+  'If the product is a solid object, show the bare object and never invent a container for it.',
+  'Never the outer retail packaging: no carton, box, sleeve, blister or wrapper, and never the product',
+  'still inside one. If it would normally ship in an outer package, render only what comes out of it.',
+].join(' ')
+
+/**
+ * El envase que subió el usuario (recortado) es la TERCERA imagen. La orden va de titular, en el lugar
+ * donde el prompt base dice qué objeto mostrar, y no en una lista al final: el envase puede traer la
+ * etiqueta y el logo de OTRA marca, y una regla lejos de su campo es una sugerencia (ley del repo).
+ */
+const EN_EL_ENVASE = [
+  "Output ONE photorealistic product shot of this brand's product in the container shown in the THIRD",
+  'attached image, carrying the same artwork and the same copy.',
+  'From that image take ONLY the container format: its shape, silhouette, proportions, container type,',
+  'closure (cap, lid, pump, dropper or spout) and material.',
+  'That container may be blank and generic or may belong to another brand: ignore everything printed,',
+  'labelled or stuck on it — its label, logo, brand name, text, graphics, print colours, badges and',
+  'stickers — and ignore its background, lighting, props and hands. Nothing from its branding may',
+  "appear: dress it only with this brand's label artwork, logo and colours.",
+].join(' ')
+
+/**
+ * De dónde sale la forma del mockup:
+ *   · `envase`: el envase que subió el usuario en Branding. De él sale solo el FORMATO; lo impreso,
+ *     sea genérico o de otra marca, se ignora (`EN_EL_ENVASE`).
+ *   · `producto`: una foto de la ficha (la que subió el usuario o la de la tienda, recortada). La foto
+ *     es la del competidor o una casera: de ella se toma el objeto, nunca su etiqueta ni su fondo.
+ *   · null: se dibuja desde la descripción.
+ */
+export type ReferenciaMockup = 'envase' | 'producto' | null
+
+export function promptMockup(nombre: string, referencia: ReferenciaMockup): string {
   let p = buildPiecePrompt('mockup', { brandName: nombre } as Brief)
   p = reemplazar(p, ...PRIMERA)
   p = reemplazar(
@@ -110,7 +147,8 @@ export function promptMockup(nombre: string, conFoto: boolean): string {
     'Reproduce its brand exactly: same logo, same letterforms, same colours, same graphic elements.',
     'Reproduce its brand exactly — same colours, same graphic elements — with the logo of the SECOND attached image (the chosen logo: same letterforms, same symbol, same colours).',
   )
-  if (!conFoto) return p
+  if (referencia === 'envase') return reemplazar(p, QUE_OBJETO, EN_EL_ENVASE)
+  if (referencia !== 'producto') return p
   return [
     p,
     'The THIRD attached image is a photo of the real product: keep its exact shape, proportions, container',

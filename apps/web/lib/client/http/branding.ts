@@ -1,9 +1,10 @@
-import type { BrandKitResumen, BrandingPort, DescargaMarca, Marca, RolColorMarca } from "../ports/branding";
+import type { BrandKitResumen, BrandingPort, DescargaMarca, LecturaRebranding, Marca, Rebranding, RolColorMarca } from "../ports/branding";
 import type { HistoryEntry } from "../types";
 import { plural } from "../format";
 import { brandSlug } from "@/lib/branding/brief";
 import { CATALOGO_MARCA } from "@/lib/branding/catalogo-marca";
-import { api } from "./fetch";
+import { api, HttpError } from "./fetch";
+import { MAX_FOTO_MB } from "./fichas";
 
 // El generador de branding contra `/api/generador-branding/{marcas,nombres}` (`branding_sessions` con
 // `ficha_id`). Cada paso lanza un workflow en el servidor y vuelve enseguida con la marca `enCurso`;
@@ -90,6 +91,43 @@ async function filas(fichaId: string | null): Promise<MarcaFila[]> {
   return (await api<{ marcas: MarcaFila[] }>(`${BASE}/marcas?${q}`)).marcas;
 }
 
+// ── Rebranding ──
+
+type RebrandingFila = Rebranding & { actualizadaEn: string };
+type QueRebranding = "logo" | "etiqueta" | "mockup" | "kit";
+const PIEZAS_REB = ["logo", "etiqueta", "mockup"] as const;
+
+const reb = (r: { rebranding: Rebranding }) => r.rebranding;
+const urlReb = (id: string, sub = "") => `${BASE}/rebrandings/${encodeURIComponent(id)}${sub}`;
+const listoReb = (r: Rebranding) => PIEZAS_REB.every((k) => r[k].estado === "listo");
+
+function descargaReb(r: Rebranding, que: QueRebranding): DescargaMarca {
+  const slug = brandSlug(r.nuevaMarca);
+  return { url: `${urlReb(r.id, "/archivo")}?que=${que}`, nombre: que === "kit" ? `${slug}-rebranding.zip` : `${slug}-${que}.png` };
+}
+
+function entradaReb(r: RebrandingFila): HistoryEntry {
+  const listas = PIEZAS_REB.filter((k) => r[k].estado === "listo").length;
+  const estado: HistoryEntry["estado"] = r.enCurso
+    ? { tone: "info", texto: "Generando" }
+    : listoReb(r)
+      ? { tone: "success", texto: "Listo" }
+      : listas
+        ? { tone: "warning", texto: `${listas} de 3 piezas` }
+        : { tone: "danger", texto: "No salió" };
+  return {
+    id: r.id,
+    tool: "generador-branding",
+    fichaId: "",
+    titulo: r.marcaActual ? `${r.marcaActual} → ${r.nuevaMarca}` : r.nuevaMarca,
+    detalle: ["Rebranding", plural(r.creditos, "crédito", "créditos")].join(" · "),
+    at: r.actualizadaEn,
+    estado,
+    thumb: r.mockup.estado === "listo" && r.mockup.imagenUrl ? { kind: "image", src: r.mockup.imagenUrl, alt: "" } : r.referenciaUrl ? { kind: "image", src: r.referenciaUrl, alt: "" } : undefined,
+    cta: listas ? { id: "descargar-kit", label: listoReb(r) ? "Descargar el kit" : "Descargar lo generado" } : undefined,
+  };
+}
+
 export const httpBranding: BrandingPort = {
   async catalogo() {
     return structuredClone(CATALOGO_MARCA);
@@ -120,7 +158,27 @@ export const httpBranding: BrandingPort = {
   },
 
   async generarPiezas(marcaId, opts) {
-    return marca(await api<{ marca: Marca }>(url(marcaId, "/piezas"), { method: "POST", body: { fotoReferencia: opts?.fotoReferencia ?? null } }));
+    return marca(
+      await api<{ marca: Marca }>(url(marcaId, "/piezas"), {
+        method: "POST",
+        body: { fotoReferencia: opts?.fotoReferencia ?? null, envaseUrl: opts?.envaseUrl ?? null },
+      }),
+    );
+  },
+
+  async subirImagen(file) {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw new HttpError("Sube la imagen en JPG, PNG o WebP.", 400);
+    if (file.size > MAX_FOTO_MB * 1024 * 1024) throw new HttpError(`La foto pesa más de ${MAX_FOTO_MB} MB. Usa una más liviana.`, 400);
+    // La ruta solo firma: el archivo va directo al bucket (el body de una ruta de Vercel no pasa de 4.5 MB).
+    const { subida, url } = await api<{ subida: string; url: string }>(`${BASE}/subidas`, { method: "POST", body: { tipo: file.type } });
+    let put: Response;
+    try {
+      put = await fetch(subida, { method: "PUT", headers: { "content-type": file.type }, body: file, signal: AbortSignal.timeout(60_000) });
+    } catch {
+      throw new HttpError("La imagen no terminó de subir. Revisa tu conexión y vuelve a intentarlo.", 0);
+    }
+    if (!put.ok) throw new HttpError("No pudimos subir la imagen. Vuelve a intentarlo.", put.status);
+    return url;
   },
 
   async descargar(marcaId, que) {
@@ -134,6 +192,47 @@ export const httpBranding: BrandingPort = {
 
   async kits(fichaId) {
     return (await api<{ kits: BrandKitResumen[] }>(`${BASE}/marcas?${new URLSearchParams({ fichaId, kits: "1" })}`)).kits;
+  },
+
+  async leerRebranding(referenciaUrl) {
+    return (await api<{ lectura: LecturaRebranding }>(`${BASE}/rebrandings/leer`, { method: "POST", body: { referenciaUrl }, timeoutMs: LENTO_MS })).lectura;
+  },
+
+  async sugerirNombresRebranding(input) {
+    return (await api<{ nombres: string[] }>(`${BASE}/rebrandings/nombres`, { method: "POST", body: input, timeoutMs: LENTO_MS })).nombres;
+  },
+
+  async crearRebranding(input) {
+    return reb(await api<{ rebranding: Rebranding }>(`${BASE}/rebrandings`, { method: "POST", body: input, timeoutMs: LENTO_MS }));
+  },
+
+  async obtenerRebranding(id) {
+    return reb(await api<{ rebranding: Rebranding }>(urlReb(id)));
+  },
+
+  async rehacerRebranding(id) {
+    return reb(await api<{ rebranding: Rebranding }>(urlReb(id, "/rehacer"), { method: "POST" }));
+  },
+
+  async descargarRebranding(id, que) {
+    const r = await httpBranding.obtenerRebranding(id);
+    if (que === "kit" && !PIEZAS_REB.some((k) => r[k].estado === "listo")) throw new Error("Todavía no hay nada para descargar. Espera a que termine de generarse.");
+    if (que !== "kit" && r[que].estado !== "listo") throw new Error("Esa pieza todavía no está lista. Espera a que termine de generarse.");
+    return descargaReb(r, que);
+  },
+
+  historialRebranding: {
+    async list() {
+      return (await api<{ rebrandings: RebrandingFila[] }>(`${BASE}/rebrandings`)).rebrandings.map(entradaReb);
+    },
+    async run(entryId, actionId) {
+      if (actionId !== "descargar-kit") throw new Error("Esa acción no existe. Recarga el historial.");
+      bajar(descargaReb(await httpBranding.obtenerRebranding(entryId), "kit"));
+    },
+    async summary() {
+      const n = (await api<{ rebrandings: RebrandingFila[] }>(`${BASE}/rebrandings`)).rebrandings.length;
+      return n ? `${plural(n, "rebranding", "rebrandings")}. No dependen de la ficha activa.` : "Todavía no hiciste ningún rebranding.";
+    },
   },
 
   history: {

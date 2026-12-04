@@ -59,7 +59,7 @@ export function FichaEditor() {
     if (!editorFicha.open) return;
     save.clearError();
     setConfirmar(new Set());
-    const base = nueva || !ficha ? VACIA : aInput(ficha);
+    const base = nueva || !ficha ? { ...VACIA, ...editorFicha.inicial } : aInput(ficha);
     inicial.current = base;
     setForm(base);
     // eslint-disable-next-line react-hooks/exhaustive-deps

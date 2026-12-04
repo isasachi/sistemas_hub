@@ -5,7 +5,8 @@
 //   proponerDireccion → una marca NUEVA: board de identidad + su lectura (paleta, tipografía, concepto)
 //   generarLogos      → 4 más, hasta MAX_LOGOS
 //   elegirLogo        → sin costo
-//   generarPiezas     → etiqueta + mockup con el logo elegido (y la forma de la foto del producto)
+//   generarPiezas     → etiqueta + mockup con el logo elegido (y la forma del envase que subió el usuario
+//                       o, si no, de la foto del producto)
 //
 // ⚠️ El crédito se cobra por imagen TERMINADA (`recordGenQuota` dentro de cada paso): acá solo se
 // comprueba que alcance. Una imagen que falla no se cobra.
@@ -15,6 +16,7 @@ import type { BrandKitResumen, BriefMarca, ColorMarca, DireccionMarca, Marca, Pi
 import { getFichaRow, toFicha } from '@/lib/fichas/db'
 import { fetchAsBuffer } from '@/lib/storage'
 import { brandSlug } from './brief'
+import { esSubidaDe } from './subidas'
 import type { BrandSystem } from './brand-system'
 import { CATALOGO_MARCA, COSTOS, ESTILOS, LOGOS_POR_TANDA, MAX_LOGOS } from './catalogo-marca'
 import { buildKit } from './kit'
@@ -32,10 +34,17 @@ export class BrandingError extends Error {
   }
 }
 
+/**
+ * La imagen de la que sale la FORMA del mockup: `envase` = el que subió el usuario en Branding (solo
+ * el formato); `subida` / `tienda` = una foto de la ficha.
+ */
+export type FotoMockup = { url: string; origen: 'subida' | 'tienda' | 'envase' }
+
 export type LanzamientoMarca =
   | { tipo: 'direccion'; marcaId: string; owner: CreditOwner | null }
   | { tipo: 'logos'; marcaId: string; logos: { id: string; opcion: number }[]; ronda: number; owner: CreditOwner | null }
-  | { tipo: 'piezas'; marcaId: string; logoId: string; foto: { url: string; origen: 'subida' | 'tienda' } | null; owner: CreditOwner | null }
+  | { tipo: 'piezas'; marcaId: string; logoId: string; foto: FotoMockup | null; owner: CreditOwner | null }
+  | { tipo: 'rebranding'; id: string; owner: CreditOwner | null }
 
 export interface Ctx {
   userId: string
@@ -51,7 +60,7 @@ export interface Ctx {
  */
 export const VENCE_MS = 15 * 60_000
 
-const vencido = (e: EnCursoGuardado | null, ahora: number) => !!e && ahora - Date.parse(e.desde) > VENCE_MS
+export const vencido = (e: EnCursoGuardado | null, ahora: number) => !!e && ahora - Date.parse(e.desde) > VENCE_MS
 
 // ─── La fila → `Marca` ───────────────────────────────────────────────────────
 
@@ -150,7 +159,7 @@ export async function kitsDe(userId: string, fichaId: string): Promise<BrandKitR
 // ─── Créditos ────────────────────────────────────────────────────────────────
 
 /** Lanza si no alcanzan `n` créditos. Solo COMPRUEBA: el cobro es por imagen terminada. */
-async function exigirCreditos(owner: CreditOwner | null, n: number): Promise<void> {
+export async function exigirCreditos(owner: CreditOwner | null, n: number): Promise<void> {
   if (!owner) {
     if (process.env.AUTH_DISABLED === 'true') return
     throw new BrandingError('Inicia sesión para generar tu marca.', 401)
@@ -170,11 +179,11 @@ function sinTrabajoEnCurso(row: MarcaRow) {
     throw new BrandingError('Ya hay una generación en curso para esta marca. Espera a que termine.', 409)
 }
 
-const enCurso = (etapa: EnCursoGuardado['etapa'], total: number, extra: Partial<EnCursoGuardado> = {}): EnCursoGuardado =>
+export const enCurso = (etapa: EnCursoGuardado['etapa'], total: number, extra: Partial<EnCursoGuardado> = {}): EnCursoGuardado =>
   ({ etapa, runId: '', hecho: 0, total, desde: new Date().toISOString(), ...extra })
 
 /** Guarda el runId apenas el workflow quedó encolado (la barra de trabajos lo lista por ese id). */
-async function arrancar(ctx: Ctx, row: Pick<MarcaRow, 'id'>, e: EnCursoGuardado, l: LanzamientoMarca): Promise<void> {
+export async function arrancar(ctx: Ctx, row: Pick<MarcaRow, 'id'>, e: EnCursoGuardado, l: LanzamientoMarca): Promise<void> {
   try {
     const runId = await ctx.lanzar(l)
     await updateMarca(row.id, { en_curso: { ...e, runId } })
@@ -245,28 +254,44 @@ export async function elegirLogo(userId: string, marcaId: string, logoId: string
 }
 
 /**
- * Etiqueta y mockup con el logo elegido. `fotoReferencia` tiene que ser una foto de la ficha (subida
- * o de la tienda): de ella sale la FORMA del producto. Otra URL se ignora.
+ * Etiqueta y mockup con el logo elegido. La FORMA del mockup sale, en este orden:
+ *   1. `envaseUrl`: el envase que el usuario subió en Branding (`subidas.ts`). Solo se acepta si está
+ *      en SU carpeta del bucket; de él se toma el formato, nunca lo impreso.
+ *   2. `fotoReferencia`: una foto de la ficha (subida o de la tienda). Otra URL se ignora.
  */
-export async function generarPiezas(ctx: Ctx, marcaId: string, fotoReferencia: string | null): Promise<Marca> {
+export async function generarPiezas(ctx: Ctx, marcaId: string, fotoReferencia: string | null, envaseUrl: string | null = null): Promise<Marca> {
   const row = await filaDe(ctx.userId, marcaId)
   if (!row.logo_elegido || !(row.logos ?? []).some((l) => l.id === row.logo_elegido))
     throw new BrandingError('Falta elegir un logo. Elige una de las opciones y vuelve a intentarlo.', 409)
   sinTrabajoEnCurso(row)
   await exigirCreditos(ctx.owner, COSTOS.piezas)
-  const fichaRow = row.ficha_id ? await getFichaRow(row.ficha_id, ctx.userId) : null
-  const foto = fotoReferencia && fichaRow
-    ? toFicha(fichaRow).fotos.find((f) => f.url === fotoReferencia && f.origen !== 'branding') ?? null
-    : null
+  if (envaseUrl && !esSubidaDe(envaseUrl, ctx.userId))
+    throw new BrandingError('No encontramos la foto del envase. Vuelve a subirla.', 400)
+  const foto = envaseUrl ? { url: envaseUrl, origen: 'envase' as const } : await fotoDeFicha(ctx.userId, row, fotoReferencia)
   const logoId = row.logo_elegido
-  const generando = (referenciaUrl?: string | null): PiezaMarca => ({ estado: 'generando', imagenUrl: null, logoId, ...(referenciaUrl !== undefined ? { referenciaUrl } : {}) })
   const e = enCurso('piezas', 2)
-  await updateMarca(marcaId, { en_curso: e, piezas: { etiqueta: generando(), mockup: generando(foto?.url ?? null) } })
-  await arrancar(ctx, row, e, {
-    tipo: 'piezas', marcaId, logoId, owner: ctx.owner,
-    foto: foto ? { url: foto.url, origen: foto.origen === 'tienda' ? 'tienda' : 'subida' } : null,
+  await updateMarca(marcaId, {
+    en_curso: e,
+    piezas: {
+      etiqueta: { estado: 'generando', imagenUrl: null, logoId },
+      mockup: { estado: 'generando', imagenUrl: null, logoId, ...referenciaDe(foto) },
+    },
   })
+  await arrancar(ctx, row, e, { tipo: 'piezas', marcaId, logoId, owner: ctx.owner, foto })
   return obtenerMarca(ctx.userId, marcaId)
+}
+
+/** La foto de la ficha que pidió la vista, si de verdad es de esa ficha y no es el mockup de marca. */
+async function fotoDeFicha(userId: string, row: MarcaRow, url: string | null): Promise<FotoMockup | null> {
+  if (!url || !row.ficha_id) return null
+  const fichaRow = await getFichaRow(row.ficha_id, userId)
+  const f = fichaRow ? toFicha(fichaRow).fotos.find((x) => x.url === url && x.origen !== 'branding') : null
+  return f ? { url: f.url, origen: f.origen === 'tienda' ? 'tienda' : 'subida' } : null
+}
+
+/** Lo que el mockup guarda de su forma: la URL y si fue un envase o una foto del producto. */
+export function referenciaDe(foto: FotoMockup | null): Pick<PiezaMarca, 'referenciaUrl' | 'referenciaTipo'> {
+  return { referenciaUrl: foto?.url ?? null, referenciaTipo: foto ? (foto.origen === 'envase' ? 'envase' : 'producto') : null }
 }
 
 // ─── Descargas ───────────────────────────────────────────────────────────────

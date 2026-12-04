@@ -6,7 +6,8 @@
 // función: si la pestaña se cerraba o la función se caía, el kit quedaba a medias y cobrado. El run
 // es durable y la vista no lo espera.
 import type { CreditOwner } from '@/lib/credits'
-import { fallarDireccion, fijarFotoDeFicha, generarIdentidad, generarLogo, generarPieza, leerDireccion, terminar } from './pasos'
+import type { FotoMockup } from '../marcas'
+import { fallarDireccion, fijarFotoDeFicha, generarIdentidad, generarLogo, generarPieza, generarPiezaRebranding, leerDireccion, terminar } from './pasos'
 
 /** Board de identidad → su lectura (paleta, tipografía, concepto). */
 export async function direccionWorkflow(marcaId: string, owner: CreditOwner | null) {
@@ -32,7 +33,7 @@ export async function logosWorkflow(marcaId: string, logos: { id: string; opcion
 }
 
 /** Etiqueta y mockup en paralelo; si el mockup salió, pasa a ser la foto de la ficha. */
-export async function piezasWorkflow(marcaId: string, logoId: string, foto: { url: string; origen: 'subida' | 'tienda' } | null, owner: CreditOwner | null) {
+export async function piezasWorkflow(marcaId: string, logoId: string, foto: FotoMockup | null, owner: CreditOwner | null) {
   'use workflow'
   const [etiqueta, mockup] = await Promise.all([
     generarPieza(marcaId, 'etiqueta', logoId, null, owner),
@@ -41,4 +42,19 @@ export async function piezasWorkflow(marcaId: string, logoId: string, foto: { ur
   if (mockup === 'listo') await fijarFotoDeFicha(marcaId)
   await terminar(marcaId)
   return { etiqueta, mockup }
+}
+
+/**
+ * Rebranding: logo, etiqueta y mockup en paralelo, cada uno su paso (uno que falla no frena a los
+ * otros). No hay ficha: el mockup no pasa a ser la foto de nada.
+ */
+export async function rebrandingWorkflow(id: string, owner: CreditOwner | null) {
+  'use workflow'
+  const [logo, etiqueta, mockup] = await Promise.all([
+    generarPiezaRebranding(id, 'logo', owner),
+    generarPiezaRebranding(id, 'etiqueta', owner),
+    generarPiezaRebranding(id, 'mockup', owner),
+  ])
+  await terminar(id)
+  return { logo, etiqueta, mockup }
 }

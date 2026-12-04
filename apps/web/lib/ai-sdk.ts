@@ -162,9 +162,15 @@ export async function imagen(opts: {
   aspectRatio: `${number}:${number}`
   respaldo: RespaldoImagen
   timeoutMs?: number
+  /**
+   * `false` SOLO cuando el texto de la imagen de referencia tiene que quedar como está: el rebranding
+   * cambia el nombre de la marca y nada más, y la `SPANISH_RULE` (que manda traducir todo texto de las
+   * referencias y se impone a lo demás) le traduciría la etiqueta. Por defecto se agrega.
+   */
+  reglaIdioma?: boolean
 }): Promise<{ data: Buffer; mediaType: string; model: string }> {
-  const { imagenes, aspectRatio, respaldo, timeoutMs = TIMEOUT_IMAGEN_MS } = opts
-  const text = `${opts.texto}\n\n${SPANISH_RULE}`
+  const { imagenes, aspectRatio, respaldo, timeoutMs = TIMEOUT_IMAGEN_MS, reglaIdioma = true } = opts
+  const text = reglaIdioma ? `${opts.texto}\n\n${SPANISH_RULE}` : opts.texto
   const prompt = imagenes.length ? { text, images: imagenes.map((i) => i.data) } : text
   const intentos = [
     { model: openai.image(IMAGEN_PRIMARIO), modelId: IMAGEN_PRIMARIO, size: sizeFor(aspectRatio) },

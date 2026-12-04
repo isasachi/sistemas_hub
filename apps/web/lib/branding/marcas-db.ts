@@ -2,7 +2,7 @@
 // 20261019000001_branding_marcas.sql). Solo lectura y escritura de filas: las reglas viven en
 // `marcas.ts` y la generación en `workflows/`.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import type { EtapaMarca, PiezaMarca } from '@/lib/client/ports/branding'
+import type { ComponenteRebranding, EtapaMarca, PiezaMarca } from '@/lib/client/ports/branding'
 import type { BrandSystem } from './brand-system'
 
 let _db: SupabaseClient | null = null
@@ -32,6 +32,8 @@ export interface EnCursoGuardado {
 }
 
 export type ClavePieza = 'etiqueta' | 'mockup'
+/** Las piezas del modo rebranding: el logo también es una pieza (no hay tanda de logos). */
+export type ClaveRebranding = ClavePieza | 'logo'
 
 export interface MarcaRow {
   id: string
@@ -92,6 +94,67 @@ export async function listarMarcaRows(userId: string, fichaId: string | null, li
   return (data ?? []) as MarcaRow[]
 }
 
+// ─── Rebranding ──────────────────────────────────────────────────────────────
+//
+// Un rebranding es una fila de `branding_sessions` SIN ficha, con `source_mode = 'rebranding'`. Usa
+// columnas que ya existían del flujo viejo para no necesitar migración: `uploaded_image_url` = la foto
+// del producto de referencia, `image_analysis` = `{ marcaActual, composicion }`, `brand_name` = la marca nueva. Las
+// tres piezas van en `piezas` como las de una marca, con `logo` como pieza más. Al no tener ficha, no
+// salen en `listarMarcaRows` (que exige `ficha_id`).
+
+export const MODO_REBRANDING = 'rebranding'
+
+export interface RebrandingRow {
+  id: string
+  user_id: string
+  created_at: string
+  actualizada_en: string
+  /** La marca nueva. */
+  brand_name: string | null
+  /** La foto del producto con su marca actual. */
+  uploaded_image_url: string | null
+  /** `composicion` null o ausente = se conserva la de la foto (las filas de antes no la traen). */
+  image_analysis: { marcaActual: string | null; composicion?: ComponenteRebranding[] | null } | null
+  piezas: Partial<Record<ClaveRebranding, PiezaMarca>>
+  en_curso: EnCursoGuardado | null
+}
+
+const COLS_REB = 'id,user_id,created_at,actualizada_en,brand_name,uploaded_image_url,image_analysis,piezas,en_curso'
+
+export async function crearRebrandingRow(row: Pick<RebrandingRow, 'user_id' | 'brand_name' | 'uploaded_image_url' | 'image_analysis' | 'en_curso' | 'piezas'>): Promise<RebrandingRow> {
+  const { data, error } = await getDb()
+    .from('branding_sessions')
+    .insert({ ...row, ficha_id: null, source_mode: MODO_REBRANDING, step: 1, generation_status: 'running' })
+    .select(COLS_REB)
+    .single()
+  if (error) throw new Error(error.message)
+  return data as RebrandingRow
+}
+
+/** Un rebranding del usuario (null si no existe, es de otro o es una marca). */
+export async function getRebrandingRow(id: string, userId: string): Promise<RebrandingRow | null> {
+  const { data, error } = await getDb().from('branding_sessions').select(COLS_REB)
+    .eq('id', id).eq('user_id', userId).eq('source_mode', MODO_REBRANDING).maybeSingle()
+  if (error) throw new Error(error.message)
+  return (data as RebrandingRow | null) ?? null
+}
+
+/** Sin dueño: la usan los pasos del workflow, que ya recibieron un id validado por la ruta. */
+export async function getRebrandingInterno(id: string): Promise<RebrandingRow | null> {
+  const { data, error } = await getDb().from('branding_sessions').select(COLS_REB).eq('id', id).eq('source_mode', MODO_REBRANDING).maybeSingle()
+  if (error) throw new Error(error.message)
+  return (data as RebrandingRow | null) ?? null
+}
+
+/** Los rebrandings del usuario, el último tocado primero. */
+export async function listarRebrandingRows(userId: string, limit: number): Promise<RebrandingRow[]> {
+  const { data, error } = await getDb().from('branding_sessions').select(COLS_REB)
+    .eq('user_id', userId).eq('source_mode', MODO_REBRANDING).is('ficha_id', null)
+    .order('actualizada_en', { ascending: false }).limit(limit)
+  if (error) throw new Error(error.message)
+  return (data ?? []) as RebrandingRow[]
+}
+
 export async function updateMarca(id: string, patch: Record<string, unknown>): Promise<void> {
   const { error } = await getDb().from('branding_sessions').update({ ...patch, actualizada_en: new Date().toISOString() }).eq('id', id)
   if (error) throw new Error(error.message)
@@ -104,7 +167,7 @@ export async function logoAvance(id: string, logo: LogoGuardado | null): Promise
 }
 
 /** Una pieza cambió de estado; `avanza` = terminó (bien o mal). Atómico (función SQL). */
-export async function piezaAvance(id: string, clave: ClavePieza, pieza: PiezaMarca, avanza: boolean): Promise<void> {
+export async function piezaAvance(id: string, clave: ClaveRebranding, pieza: PiezaMarca, avanza: boolean): Promise<void> {
   const { error } = await getDb().rpc('branding_pieza_avance', { p_id: id, p_clave: clave, p_pieza: pieza, p_avanza: avanza })
   if (error) throw new Error(error.message)
 }

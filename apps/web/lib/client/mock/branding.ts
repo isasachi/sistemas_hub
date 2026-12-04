@@ -10,6 +10,8 @@ import type {
   LogoMarca,
   Marca,
   MuestraLogo,
+  PiezaMarca,
+  Rebranding,
   RolColorMarca,
 } from "../ports/branding";
 import type { HistoryEntry } from "../types";
@@ -174,7 +176,8 @@ function sync(r: Registro) {
   }
   if (etapa === "piezas") {
     if (p.hecho >= 1) m.etiqueta = { estado: "listo", imagenUrl: null, logoId: m.logoElegido };
-    if (p.hecho >= 2) m.mockup = { estado: "listo", imagenUrl: null, logoId: m.logoElegido };
+    // Conserva de dónde salió la forma (envase o foto), como el backend real.
+    if (p.hecho >= 2) m.mockup = { ...m.mockup, estado: "listo", imagenUrl: null, logoId: m.logoElegido };
   }
   if (p.listo) {
     m.enCurso = null;
@@ -328,6 +331,85 @@ let nombresIdx = 0;
 
 // ── Puerto ─────────────────────────────────────────────────────────────
 
+// ── Rebranding simulado ─────────────────────────────────────────────────
+// Las piezas son SVG con el nombre nuevo: alcanzan para ver el flujo sin generar imágenes.
+
+type RegistroReb = { r: Rebranding; at: string };
+const rebrandings: RegistroReb[] = [];
+const PIEZAS_REB = ["logo", "etiqueta", "mockup"] as const;
+
+function svgReb(nombre: string, que: (typeof PIEZAS_REB)[number]): string {
+  const n = esc(nombre.toUpperCase());
+  if (que === "logo")
+    return svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000" viewBox="0 0 1000 1000"><rect width="100%" height="100%" fill="#ffffff"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" font-family="'Cormorant Garamond'" font-weight="600" font-size="120" letter-spacing="12" fill="#12403f">${n}</text></svg>`);
+  if (que === "etiqueta")
+    return svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1000" viewBox="0 0 1500 1000"><rect width="100%" height="100%" fill="#efe9df"/><rect x="100" y="200" width="1300" height="600" fill="#12403f"/><text x="50%" y="52%" dominant-baseline="middle" text-anchor="middle" font-family="'Cormorant Garamond'" font-weight="600" font-size="110" letter-spacing="10" fill="#f3ead9">${n}</text></svg>`);
+  return svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1500" viewBox="0 0 1200 1500"><rect width="100%" height="100%" fill="#efe9df"/><rect x="480" y="170" width="240" height="170" rx="30" fill="#1b1b1b"/><rect x="330" y="400" width="540" height="930" rx="110" fill="#8a4a1c"/><rect x="330" y="660" width="540" height="470" fill="#12403f"/><text x="50%" y="62%" dominant-baseline="middle" text-anchor="middle" font-family="'Cormorant Garamond'" font-weight="600" font-size="96" letter-spacing="8" fill="#f3ead9">${n}</text></svg>`);
+}
+
+function registroReb(id: string): RegistroReb {
+  const x = rebrandings.find((y) => y.r.id === id);
+  if (!x) throw new Error("No encontramos ese rebranding. Ábrelo otra vez desde el historial.");
+  return x;
+}
+
+function syncReb(x: RegistroReb) {
+  const r = x.r;
+  if (!r.enCurso) return;
+  const p = jobProgress(r.enCurso.jobId);
+  if (!p) return;
+  r.enCurso = { ...r.enCurso, hecho: p.hecho };
+  PIEZAS_REB.forEach((k, i) => {
+    if (p.hecho > i) r[k] = { estado: "listo", imagenUrl: svgReb(r.nuevaMarca, k), logoId: null };
+  });
+  if (p.listo) {
+    r.enCurso = null;
+    x.at = new Date().toISOString();
+  }
+}
+
+function leerReb(id: string): Rebranding {
+  const x = registroReb(id);
+  syncReb(x);
+  return structuredClone(x.r);
+}
+
+function arrancarReb(x: RegistroReb) {
+  charge(CATALOGO.costoRebranding);
+  const generando: PiezaMarca = { estado: "generando", imagenUrl: null, logoId: null };
+  x.r.logo = { ...generando };
+  x.r.etiqueta = { ...generando };
+  x.r.mockup = { ...generando };
+  x.r.creditos += CATALOGO.costoRebranding;
+  x.r.enCurso = { jobId: startJob({ tool: "generador-branding", titulo: `${x.r.nuevaMarca} · rebranding`, total: 3, msPerPiece: 1800 }), hecho: 0, total: 3 };
+  x.at = new Date().toISOString();
+}
+
+function entradaReb(x: RegistroReb): HistoryEntry {
+  const r = x.r;
+  const listas = PIEZAS_REB.filter((k) => r[k].estado === "listo").length;
+  return {
+    id: r.id,
+    tool: "generador-branding",
+    fichaId: "",
+    titulo: r.marcaActual ? `${r.marcaActual} → ${r.nuevaMarca}` : r.nuevaMarca,
+    detalle: ["Rebranding", plural(r.creditos, "crédito", "créditos")].join(" · "),
+    at: x.at,
+    estado: r.enCurso ? { tone: "info", texto: "Generando" } : listas === 3 ? { tone: "success", texto: "Listo" } : { tone: "warning", texto: `${listas} de 3 piezas` },
+    thumb: r.mockup.imagenUrl ? { kind: "image", src: r.mockup.imagenUrl, alt: "" } : undefined,
+    cta: listas ? { id: "descargar-kit", label: "Descargar el kit" } : undefined,
+  };
+}
+
+function descargaReb(r: Rebranding, que: "logo" | "etiqueta" | "mockup" | "kit"): DescargaMarca {
+  const slug = brandSlug(r.nuevaMarca);
+  if (que === "kit") {
+    const txt = [r.nuevaMarca, "", "Kit simulado: con el backend real se descarga un .zip con logo, etiqueta y mockup."].join("\n");
+    return { url: `data:text/plain;charset=utf-8,${encodeURIComponent(txt)}`, nombre: `${slug}-rebranding.txt` };
+  }
+  return { url: r[que].imagenUrl ?? svgReb(r.nuevaMarca, que), nombre: `${slug}-${que}.svg` };
+}
+
 export const mockBranding: BrandingPort = {
   async catalogo() {
     await delay(80);
@@ -413,8 +495,106 @@ export const mockBranding: BrandingPort = {
     if (!m.logoElegido) throw new Error("Falta elegir un logo. Elige una de las opciones y vuelve a intentarlo.");
     arrancar(r, "piezas", 2, 4500, `${m.brief.nombre} · etiqueta y mockup`);
     m.etiqueta = { estado: "generando", imagenUrl: null, logoId: m.logoElegido };
-    m.mockup = { estado: "generando", imagenUrl: null, logoId: m.logoElegido, referenciaUrl: opts?.fotoReferencia ?? null };
+    const envase = opts?.envaseUrl ?? null;
+    const referencia = envase ?? opts?.fotoReferencia ?? null;
+    m.mockup = {
+      estado: "generando",
+      imagenUrl: null,
+      logoId: m.logoElegido,
+      referenciaUrl: referencia,
+      referenciaTipo: envase ? "envase" : referencia ? "producto" : null,
+    };
     return copia(m);
+  },
+
+  async leerRebranding() {
+    await delay(900);
+    return {
+      marcaActual: "Vitalis",
+      composicion: [
+        { nombre: "Colágeno hidrolizado", cantidad: "10 g" },
+        { nombre: "Vitamina C", cantidad: "80 mg" },
+        { nombre: "Ácido hialurónico", cantidad: "120 mg" },
+        { nombre: "Biotina", cantidad: "" },
+      ],
+      ilegible: false,
+      recortada: false,
+    };
+  },
+
+  async sugerirNombresRebranding(input) {
+    await delay(700);
+    const fuera = new Set([input.marcaActual, input.nuevaMarca].map((x) => x?.trim().toLowerCase()).filter(Boolean));
+    return ["Erguía", "Alba", "Raíz", "Calma", "Verana"].filter((n) => !fuera.has(n.toLowerCase())).slice(0, 4);
+  },
+
+  async crearRebranding(input) {
+    await delay();
+    if (input.nuevaMarca.trim().length < CATALOGO.nombreMin) throw new Error("Falta el nombre de la nueva marca. Escríbelo o pide una sugerencia.");
+    const sin: PiezaMarca = { estado: "sin_iniciar", imagenUrl: null, logoId: null };
+    const x: RegistroReb = {
+      r: {
+        id: uid(),
+        creadoEn: new Date().toISOString(),
+        referenciaUrl: input.referenciaUrl,
+        nuevaMarca: input.nuevaMarca.trim(),
+        marcaActual: input.marcaActual?.trim() || null,
+        composicion: input.composicion?.filter((c) => c.nombre.trim()).length ? input.composicion.filter((c) => c.nombre.trim()) : null,
+        logo: sin,
+        etiqueta: sin,
+        mockup: sin,
+        creditos: 0,
+        enCurso: null,
+      },
+      at: new Date().toISOString(),
+    };
+    rebrandings.unshift(x);
+    arrancarReb(x);
+    return structuredClone(x.r);
+  },
+
+  async obtenerRebranding(id) {
+    await delay(150);
+    return leerReb(id);
+  },
+
+  async rehacerRebranding(id) {
+    await delay();
+    const x = registroReb(id);
+    syncReb(x);
+    if (x.r.enCurso) throw new Error("Ya hay una generación en curso para este rebranding. Espera a que termine.");
+    arrancarReb(x);
+    return structuredClone(x.r);
+  },
+
+  async descargarRebranding(id, que) {
+    await delay(200);
+    return descargaReb(leerReb(id), que);
+  },
+
+  historialRebranding: {
+    async list() {
+      await delay(200);
+      rebrandings.forEach(syncReb);
+      return rebrandings.map(entradaReb);
+    },
+    async run(entryId, actionId) {
+      if (actionId !== "descargar-kit") throw new Error("Esa acción no existe. Recarga el historial.");
+      const d = descargaReb(leerReb(entryId), "kit");
+      const a = document.createElement("a");
+      a.href = d.url;
+      a.download = d.nombre;
+      a.click();
+    },
+    async summary() {
+      return rebrandings.length ? `${plural(rebrandings.length, "rebranding", "rebrandings")}. No dependen de la ficha activa.` : "Todavía no hiciste ningún rebranding.";
+    },
+  },
+
+  async subirImagen(file) {
+    await delay(300);
+    // Sin bucket: la vista previa del navegador alcanza para ver el flujo.
+    return URL.createObjectURL(file);
   },
 
   async descargar(marcaId, que) {

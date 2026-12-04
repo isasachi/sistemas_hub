@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aMarca, direccionDe, VENCE_MS } from './marcas'
+import { aMarca, direccionDe, referenciaDe, VENCE_MS } from './marcas'
 import type { MarcaRow } from './marcas-db'
 import { briefDeMarca, promptEtiqueta, promptLogo, promptMockup } from './prompts-marca'
 import type { BrandSystem } from './brand-system'
@@ -66,11 +66,31 @@ describe('prompts de la herramienta nueva', () => {
     const e = promptEtiqueta('Erguía')
     expect(e).not.toContain('same brand lockup')
     expect(e).toContain('SECOND attached image')
-    const m = promptMockup('Erguía', false)
+    const m = promptMockup('Erguía', null)
     expect(m).not.toContain('same logo, same letterforms')
     expect(m).toContain('SECOND attached image')
     expect(m).not.toContain('THIRD')
-    expect(promptMockup('Erguía', true)).toContain('THIRD attached image is a photo of the real product')
+    expect(promptMockup('Erguía', 'producto')).toContain('THIRD attached image is a photo of the real product')
+  })
+  it('con el envase del usuario, la orden de qué objeto mostrar se REEMPLAZA en su lugar', () => {
+    const m = promptMockup('Erguía', 'envase')
+    // Toma solo el formato y descarta lo impreso: puede ser genérico o de otra marca.
+    expect(m).toContain('in the container shown in the THIRD')
+    expect(m).toContain('take ONLY the container format')
+    expect(m).toContain('may belong to another brand')
+    expect(m).toMatch(/ignore everything printed/)
+    // Las órdenes del prompt base que la contradirían ya no están (dos órdenes opuestas: gana la primera).
+    expect(m).not.toContain('never invent a container for it')
+    expect(m).not.toContain('product ITSELF')
+    // Y no se le suma la del modo "foto del producto" al final.
+    expect(m).not.toContain('photo of the real product')
+    // La orden va donde el prompt base dice qué mostrar, no al final.
+    expect(m.indexOf('THIRD')).toBeLessThan(m.indexOf('Single product, centred'))
+  })
+  it('el mockup guarda de dónde salió su forma', () => {
+    expect(referenciaDe({ url: 'https://x/e.png', origen: 'envase' })).toEqual({ referenciaUrl: 'https://x/e.png', referenciaTipo: 'envase' })
+    expect(referenciaDe({ url: 'https://x/f.png', origen: 'tienda' })).toEqual({ referenciaUrl: 'https://x/f.png', referenciaTipo: 'producto' })
+    expect(referenciaDe(null)).toEqual({ referenciaUrl: null, referenciaTipo: null })
   })
   it('la opción 1 es el logo del board; las demás, otro lockup con el nombre exacto', () => {
     expect(promptLogo('Erguía', 0)).toContain('Output ONLY the primary logo')
