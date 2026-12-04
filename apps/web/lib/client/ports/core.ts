@@ -1,4 +1,4 @@
-import type { CampoSugerible, Creditos, Ficha, FichaInput, Job } from "../types";
+import type { CampoSugerible, Creditos, Ficha, FichaInput, FotoFicha, Job } from "../types";
 
 /** Lo que guarda el editor: los campos que cambian y los sugeridos que el usuario confirma. */
 export type FichaPatch = Partial<FichaInput> & { confirmar?: CampoSugerible[] };
@@ -24,6 +24,33 @@ export interface FichasPort {
   restaurar(id: string): Promise<Ficha>;
   /** Las eliminadas (archivadas), la última primero. */
   archivadas(): Promise<Ficha[]>;
+  /**
+   * Lee la página de un producto (su URL) y devuelve con qué rellenar la
+   * ficha: nombre, problema, beneficios, público y fotos (copiadas a nuestro
+   * Storage, con origen `tienda`). No gasta créditos y no guarda nada.
+   */
+  leerPagina(url: string): Promise<PaginaLeida>;
+  /**
+   * Sin producto del buscador ni enlace: redacta la ficha a partir de una foto
+   * del producto (de `subirFoto`), una descripción corta, o las dos. La foto
+   * vuelve en `fotos` con origen `subida`. No gasta créditos y no guarda nada.
+   */
+  redactar(input: { fotoUrl: string | null; descripcion: string | null; nicho: string | null }): Promise<RellenoFicha>;
+}
+
+/** Con qué rellenar los campos del editor. null = la fuente no lo dio. */
+export interface RellenoFicha {
+  nombre: string | null;
+  problema: string | null;
+  beneficios: string[];
+  publico: string | null;
+  fotos: FotoFicha[];
+}
+
+/** Lo que se sacó de la página de un producto, para el editor de la ficha. */
+export interface PaginaLeida extends RellenoFicha {
+  /** La URL que de verdad se leyó (después de redirects). */
+  url: string;
 }
 
 /** Trabajos largos en curso de todas las herramientas (barra superior). */

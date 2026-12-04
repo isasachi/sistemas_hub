@@ -1,13 +1,26 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Sparkles } from "lucide-react";
-import { CATEGORIES, CAMPOS_SUGERIBLES, type CategoryId } from "@ph/shared";
-import { Button, Dialog, Field, Input, Notice, Select, Spinner, Textarea } from "@/components/ds";
+import { ImagePlus, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { CATEGORIES, CAMPOS_SUGERIBLES, MAX_FOTOS_FICHA, type CategoryId } from "@ph/shared";
+import { Button, Dialog, Field, Input, Notice, Segmented, Select, Spinner, Textarea } from "@/components/ds";
 import { useHub } from "@/lib/client/HubProvider";
 import { useAction } from "@/lib/client/hooks";
+import type { RellenoFicha } from "@/lib/client/ports/core";
 import type { CampoSugerible, Ficha, FichaInput } from "@/lib/client/types";
 import { FotosFicha } from "./FotosFicha";
+
+const NOMBRE_CAMPO: Record<CampoSugerible, string> = { nombre: "el nombre", problema: "el problema", beneficios: "los beneficios", publico: "el público" };
+const enLista = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} y ${xs[xs.length - 1]}`);
+const vacio = (v: string | string[]) => (Array.isArray(v) ? v.length === 0 : !v.trim());
+
+/** Lo que trae la página para cada campo. null = la página no lo dio. */
+function valorDe(p: RellenoFicha, k: CampoSugerible): string | string[] | null {
+  if (k === "beneficios") return p.beneficios.length ? p.beneficios : null;
+  return p[k];
+}
+
+type Relleno = { campos: CampoSugerible[]; omitidos: CampoSugerible[]; fotos: number; fuente: RellenoFicha };
 
 const VACIA: FichaInput = {
   nombre: "",
@@ -38,12 +51,28 @@ function aInput(f: Ficha): FichaInput {
  * Los campos que llenó la tienda del competidor llegan SUGERIDOS: se marcan
  * hasta que el usuario los cambia o los confirma, y mientras tanto la tienda
  * todavía puede reescribirlos.
+ *
+ * "Rellenar desde la página" lee la URL que pega el usuario y llena los campos
+ * vacíos (y los que siguen sugeridos); los que ya tienen texto no se tocan a
+ * menos que pida reemplazarlos. Los testimonios NO: son de clientes reales.
+ *
+ * "Eliminar ficha" la archiva: sale de la lista y se restaura desde el selector.
  */
 export function FichaEditor() {
-  const { editorFicha, cerrarEditorFicha, ficha, crearFicha, actualizarFicha } = useHub();
+  const { editorFicha, cerrarEditorFicha, ficha, crearFicha, actualizarFicha, archivarFicha, subirFoto, ports } = useHub();
   const nueva = editorFicha.mode === "new" || !ficha;
   const [form, setForm] = useState<FichaInput>(VACIA);
   const [confirmar, setConfirmar] = useState<Set<CampoSugerible>>(new Set());
+  // Con qué se rellena: el enlace de una página o, sin enlace, una foto y/o una descripción.
+  const [modo, setModo] = useState<"enlace" | "producto">("enlace");
+  const [url, setUrl] = useState("");
+  const [fotoProducto, setFotoProducto] = useState<string | null>(null);
+  const [descripcion, setDescripcion] = useState("");
+  const inputFoto = useRef<HTMLInputElement>(null);
+  const [relleno, setRelleno] = useState<Relleno | null>(null);
+  // Lo que puso la página en cada campo: mientras siga igual, el campo se marca para revisar.
+  const [rellenados, setRellenados] = useState<Map<CampoSugerible, unknown>>(new Map());
+  const [confirmandoEliminar, setConfirmandoEliminar] = useState(false);
   // Lo que había al abrir: para saber qué tocó el usuario si la tienda llega
   // con el editor abierto.
   const inicial = useRef<FichaInput>(VACIA);
@@ -55,10 +84,81 @@ export function FichaEditor() {
     cerrarEditorFicha();
   });
 
+  /**
+   * Pasa la página a los campos. Sin `reemplazar`, solo los vacíos, los que
+   * siguen como los dejó un relleno anterior y los que siguen sugeridos por la
+   * tienda; con `reemplazar`, también los que ya tenían texto.
+   */
+  const aplicar = (p: RellenoFicha, reemplazar: boolean) => {
+    const campos: CampoSugerible[] = [];
+    const omitidos: CampoSugerible[] = [];
+    const next: FichaInput = { ...form };
+    const marcas = new Map(rellenados);
+    for (const k of CAMPOS_SUGERIBLES) {
+      const v = valorDe(p, k);
+      if (v === null) continue;
+      const libre =
+        vacio(form[k]) ||
+        (marcas.has(k) && igual(form[k], marcas.get(k))) ||
+        (!nueva && !!ficha?.sugeridos.includes(k) && igual(form[k], inicial.current[k]));
+      if (!libre && !reemplazar) {
+        if (!igual(form[k], v)) omitidos.push(k);
+        continue;
+      }
+      (next as Record<string, unknown>)[k] = v;
+      marcas.set(k, v);
+      campos.push(k);
+    }
+    const tiene = new Set(form.fotos.map((f) => f.url));
+    const nuevas = p.fotos.filter((f) => !tiene.has(f.url)).slice(0, Math.max(0, MAX_FOTOS_FICHA - form.fotos.length));
+    next.fotos = [...form.fotos, ...nuevas];
+    setForm(next);
+    setRellenados(marcas);
+    setRelleno((r) => ({
+      campos: reemplazar && r ? [...new Set([...r.campos, ...campos])] : campos,
+      omitidos,
+      fotos: (reemplazar && r ? r.fotos : 0) + nuevas.length,
+      fuente: p,
+    }));
+  };
+
+  const leer = useAction(async () => {
+    if (!url.trim()) throw new Error("Pega el enlace de la página del producto.");
+    setRelleno(null);
+    aplicar(await ports.fichas.leerPagina(url.trim()), false);
+  });
+
+  const subirFotoProducto = useAction(async (file: File) => {
+    setFotoProducto(await subirFoto(file));
+  });
+
+  const redactar = useAction(async () => {
+    if (!fotoProducto && !descripcion.trim()) throw new Error("Sube una foto del producto o escribe qué es.");
+    setRelleno(null);
+    aplicar(await ports.fichas.redactar({ fotoUrl: fotoProducto, descripcion: descripcion.trim() || null, nicho: form.nicho }), false);
+  });
+
+  const eliminar = useAction(async () => {
+    if (!ficha) return;
+    await archivarFicha(ficha.id);
+    cerrarEditorFicha();
+  });
+
   useEffect(() => {
     if (!editorFicha.open) return;
     save.clearError();
+    leer.clearError();
+    redactar.clearError();
+    subirFotoProducto.clearError();
+    eliminar.clearError();
     setConfirmar(new Set());
+    setModo("enlace");
+    setUrl("");
+    setFotoProducto(null);
+    setDescripcion("");
+    setRelleno(null);
+    setRellenados(new Map());
+    setConfirmandoEliminar(false);
     const base = nueva || !ficha ? { ...VACIA, ...editorFicha.inicial } : aInput(ficha);
     inicial.current = base;
     setForm(base);
@@ -89,6 +189,13 @@ export function FichaEditor() {
 
   /** Ayuda del campo: si sigue sugerido, lo dice y deja confirmarlo. */
   const sugerido = (k: CampoSugerible, hint?: string) => {
+    if (rellenados.has(k) && igual(form[k], rellenados.get(k)))
+      return (
+        <span className="inline-flex items-center gap-1 text-action-text">
+          <Sparkles className="h-3.5 w-3.5" aria-hidden />
+          Rellenado automáticamente: revísalo antes de guardar.
+        </span>
+      );
     if (nueva || !ficha?.sugeridos.includes(k) || !igual(form[k], inicial.current[k])) return hint;
     if (confirmar.has(k)) return "Confirmado. Ya no se reemplaza.";
     return (
@@ -112,15 +219,42 @@ export function FichaEditor() {
       description="Lo que pongas acá lo usan todas las herramientas. No lo volvemos a pedir."
       width={640}
       footer={
-        <>
-          {save.error && <p className="mr-auto self-center text-small text-danger">{save.error}</p>}
-          <Button variant="ghost" onClick={cerrarEditorFicha}>
-            Cancelar
-          </Button>
-          <Button variant="primary" loading={save.pending} onClick={() => save.run()}>
-            {nueva ? "Crear ficha" : "Guardar ficha"}
-          </Button>
-        </>
+        confirmandoEliminar && ficha ? (
+          <>
+            <p className="mr-auto self-center text-small text-ink" role="alert">
+              {eliminar.error ? (
+                <span className="text-danger">{eliminar.error}</span>
+              ) : (
+                <>
+                  ¿Eliminar <b>{ficha.nombre}</b>? Sale de tu lista. Sus anuncios, marcas, videos y landings se conservan, y puedes restaurarla desde el selector de fichas.
+                </>
+              )}
+            </p>
+            <Button variant="ghost" onClick={() => setConfirmandoEliminar(false)}>
+              Cancelar
+            </Button>
+            <Button variant="secondary" className="text-danger" loading={eliminar.pending} onClick={() => void eliminar.run()}>
+              Sí, eliminar
+            </Button>
+          </>
+        ) : (
+          <>
+            <div className="mr-auto flex min-w-0 items-center gap-3 self-center">
+              {!nueva && (
+                <Button variant="ghost" className="text-danger" icon={<Trash2 className="h-4 w-4" aria-hidden />} onClick={() => setConfirmandoEliminar(true)}>
+                  Eliminar ficha
+                </Button>
+              )}
+              {save.error && <p className="text-small text-danger">{save.error}</p>}
+            </div>
+            <Button variant="ghost" onClick={cerrarEditorFicha}>
+              Cancelar
+            </Button>
+            <Button variant="primary" loading={save.pending} onClick={() => save.run()}>
+              {nueva ? "Crear ficha" : "Guardar ficha"}
+            </Button>
+          </>
+        )
       }
     >
       <form
@@ -130,6 +264,140 @@ export function FichaEditor() {
           void save.run();
         }}
       >
+        <section aria-labelledby="ficha-rellenar" className="flex flex-col gap-3 rounded-card border border-line bg-raised p-4">
+          <div className="flex flex-col gap-3">
+            <h3 id="ficha-rellenar" className="m-0 text-ui font-bold text-ink">
+              Rellenar la ficha
+            </h3>
+            <Segmented
+              size="sm"
+              label="Con qué rellenar la ficha"
+              value={modo}
+              onChange={(v) => setModo(v)}
+              options={[
+                { value: "enlace", label: "Enlace" },
+                { value: "producto", label: "Foto o descripción" },
+              ]}
+            />
+          </div>
+          {modo === "enlace" ? (
+            <>
+              <p className="text-small text-ink-subtle">
+                Pega el enlace de la página donde se vende. Traemos el nombre, las fotos, el problema, los beneficios y el público para que los revises. No gasta
+                créditos.
+              </p>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  type="url"
+                  inputMode="url"
+                  aria-label="Enlace de la página del producto"
+                  value={url}
+                  placeholder="https://tienda.com/products/…"
+                  autoComplete="off"
+                  className="min-w-0 flex-1"
+                  onChange={(e) => setUrl(e.target.value)}
+                  onKeyDown={(e) => {
+                    // Enter acá rellena; no guarda la ficha.
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void leer.run();
+                    }
+                  }}
+                />
+                <Button variant="secondary" icon={<Wand2 className="h-4 w-4" aria-hidden />} loading={leer.pending} disabled={!url.trim()} onClick={() => void leer.run()}>
+                  {leer.pending ? "Leyendo…" : "Rellenar"}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="text-small text-ink-subtle">
+                ¿No tienes un enlace? Sube una foto de tu producto, cuéntanos qué es en una frase, o las dos. Redactamos el nombre, el problema, los beneficios y
+                el público para que los revises, y la foto queda como foto tuya. No gasta créditos.
+              </p>
+              <div className="flex items-start gap-3">
+                {fotoProducto && (
+                  // eslint-disable-next-line @next/next/no-img-element -- la foto está en Storage
+                  <img src={fotoProducto} alt="La foto de tu producto" className="h-20 w-20 shrink-0 rounded-control border border-line-strong bg-panel object-contain" />
+                )}
+                <div className="flex flex-col gap-1">
+                  <input
+                    ref={inputFoto}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    hidden
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) void subirFotoProducto.run(file);
+                      e.target.value = "";
+                    }}
+                  />
+                  <span className="flex flex-wrap items-center gap-x-3">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon={<ImagePlus className="h-4 w-4" aria-hidden />}
+                      loading={subirFotoProducto.pending}
+                      onClick={() => inputFoto.current?.click()}
+                    >
+                      {subirFotoProducto.pending ? "Subiendo…" : fotoProducto ? "Cambiar la foto" : "Subir una foto"}
+                    </Button>
+                    {fotoProducto && !subirFotoProducto.pending && (
+                      <Button variant="link" size="sm" onClick={() => setFotoProducto(null)}>
+                        Quitar
+                      </Button>
+                    )}
+                  </span>
+                  <span className="text-caption text-ink-subtle">JPG, PNG o WebP, hasta 10 MB. Opcional si escribes qué es.</span>
+                </div>
+              </div>
+              <Textarea
+                aria-label="Qué es tu producto, en una frase"
+                value={descripcion}
+                maxLength={300}
+                rows={2}
+                placeholder="Qué es, para qué sirve y a quién se lo vendes"
+                onChange={(e) => setDescripcion(e.target.value)}
+              />
+              <Button
+                variant="secondary"
+                className="self-start"
+                icon={<Wand2 className="h-4 w-4" aria-hidden />}
+                loading={redactar.pending}
+                disabled={subirFotoProducto.pending || (!fotoProducto && !descripcion.trim())}
+                onClick={() => void redactar.run()}
+              >
+                {redactar.pending ? "Redactando…" : "Rellenar"}
+              </Button>
+            </>
+          )}
+          <div aria-live="polite" className="flex flex-col gap-1">
+            {leer.pending && <p className="text-small text-ink-muted">Leyendo la página y copiando las fotos. Tarda unos segundos.</p>}
+            {redactar.pending && <p className="text-small text-ink-muted">Redactando a partir de lo que nos diste. Tarda unos segundos.</p>}
+            {modo === "enlace" && leer.error && <p className="text-small text-danger">{leer.error}</p>}
+            {modo === "producto" && (subirFotoProducto.error ?? redactar.error) && <p className="text-small text-danger">{subirFotoProducto.error ?? redactar.error}</p>}
+            {relleno && !leer.pending && !redactar.pending && (
+              <>
+                {relleno.campos.length || relleno.fotos ? (
+                  <p className="text-small text-ink-muted">
+                    Listo: {enLista([...relleno.campos.map((k) => NOMBRE_CAMPO[k]), ...(relleno.fotos ? [relleno.fotos === 1 ? "1 foto" : `${relleno.fotos} fotos`] : [])])}.
+                    Revísalos antes de guardar.
+                  </p>
+                ) : (
+                  !relleno.omitidos.length && <p className="text-small text-ink-muted">No trajo nada que no tuvieras.</p>
+                )}
+                {relleno.omitidos.length > 0 && (
+                  <p className="text-small text-ink-subtle">
+                    No tocamos {enLista(relleno.omitidos.map((k) => NOMBRE_CAMPO[k]))} porque ya tenían texto.{" "}
+                    <button type="button" className="font-bold text-ink hover:underline" onClick={() => aplicar(relleno.fuente, true)}>
+                      Reemplazar también
+                    </button>
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        </section>
         {!nueva && ficha?.tienda === "leyendo" && (
           <Notice tone="info" title={<span className="inline-flex items-center gap-2"><Spinner label="Leyendo" /> Completando desde la tienda del producto…</span>}>
             Traemos el nombre real, las fotos, el problema, los beneficios y el público. Puedes editar mientras tanto: lo que escribas no se reemplaza.

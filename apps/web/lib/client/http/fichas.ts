@@ -1,4 +1,4 @@
-import type { FichasPort } from "../ports/core";
+import type { FichasPort, PaginaLeida, RellenoFicha } from "../ports/core";
 import type { Ficha } from "../types";
 import { api, HttpError } from "./fetch";
 
@@ -24,6 +24,13 @@ export const httpFichas: FichasPort = {
   },
   async archivadas() {
     return (await api<{ fichas: Ficha[] }>("/api/fichas/archivadas")).fichas;
+  },
+  async leerPagina(url) {
+    // Lee la página, copia las fotos y redacta: unos segundos, más que el default.
+    return (await api<{ pagina: PaginaLeida }>("/api/fichas/leer-pagina", { method: "POST", body: { url }, timeoutMs: 90_000 })).pagina;
+  },
+  async redactar(input) {
+    return (await api<{ relleno: RellenoFicha }>("/api/fichas/redactar", { method: "POST", body: input, timeoutMs: 70_000 })).relleno;
   },
   async subirFoto(file) {
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {

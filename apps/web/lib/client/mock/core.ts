@@ -75,6 +75,36 @@ export const mockFichas: FichasPort = {
     await delay(150);
     return fichas.filter((f) => archivadas.has(f.id)).map((f) => ({ ...f }));
   },
+  async redactar({ fotoUrl, descripcion }) {
+    await delay(1800);
+    if (!fotoUrl && !descripcion?.trim()) throw new Error("Sube una foto del producto o escribe qué es.");
+    // Demo: sin modelo, una redacción plausible; la foto vuelve como foto propia.
+    return {
+      nombre: "Faja lumbar de soporte",
+      problema: "El dolor de espalda baja después de horas manejando o sentado",
+      beneficios: ["Sostiene la zona lumbar mientras manejas", "Se ajusta en segundos con velcro", "Discreta debajo de la ropa"],
+      publico: "Conductores y personas de 30 a 55 que pasan el día sentados",
+      fotos: fotoUrl ? [{ url: fotoUrl, origen: "subida" as const }] : [],
+    };
+  },
+  async leerPagina(url) {
+    await delay(2200);
+    let u: URL;
+    try {
+      u = new URL(url);
+    } catch {
+      throw new Error("Ese enlace no es válido. Pega la dirección completa de la página del producto.");
+    }
+    // Demo: sin servidor no hay página que leer; devuelve una lectura plausible y sin fotos.
+    return {
+      url: u.toString(),
+      nombre: "Masajeador cervical eléctrico",
+      problema: "La tensión en el cuello y los hombros que deja un día largo frente a la pantalla",
+      beneficios: ["Alivia la tensión del cuello en 15 minutos", "Calor suave que relaja los músculos", "Se usa en casa, en la oficina o de viaje"],
+      publico: "Personas de 25 a 50 que pasan muchas horas sentadas o frente a una computadora",
+      fotos: [],
+    };
+  },
   async create(input: FichaInput, opts) {
     await delay();
     const desdeProducto = !!opts?.productoId;
