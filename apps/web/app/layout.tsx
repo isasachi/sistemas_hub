@@ -12,9 +12,9 @@ import "./globals.css";
 // pestaña. Se borró el .ico y los dos PNG se generaron del logo nuevo.
 export const metadata: Metadata = {
   metadataBase: new URL("https://jr-ai-hub.vercel.app"),
-  title: "JR AI Hub — Herramientas de Marketing con IA",
+  title: "Legacy Brand — De producto a marca",
   description:
-    "Genera anuncios, videos, branding y landing pages en minutos. Herramientas de IA diseñadas para marcas peruanas.",
+    "Encuentra un producto que ya se vende, calcula si te deja margen y lánzalo con marca, anuncios, video y landing. Todo desde una sola ficha.",
   openGraph: {
     images: [{ url: "/brand/logo.png", width: 1101, height: 1100 }],
   },

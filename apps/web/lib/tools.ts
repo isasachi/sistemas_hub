@@ -13,21 +13,6 @@ export interface Tool {
   // secuencia obligatoria — cada tool se usa suelta). "investigar" = descubrir/
   // validar antes de invertir; "crear" = producir los activos de campaña.
   stage: "investigar" | "crear";
-
-  // ── Landing showcase (opcional) ──────────────────────────────
-  // pitch: one-liner de venta para la card grande (si falta, usa description)
-  pitch?: string;
-  // preview: sneak peek que renderiza <ToolPreview> — imagen generada con
-  // Gemini en /public/showcase/<slug>.jpg (asset del sistema de diseño),
-  // enmarcada en el spec-card con metadata mono. `ratio` = formato nativo.
-  // `kind: "video"` = clip real en /public/showcase/<slug>.mp4 (autoplay/loop/
-  // mudo). Mismo marco y mismo recorte que la imagen.
-  preview?: {
-    kind: "image" | "video";
-    ratio?: "9/16" | "2/3" | "1/1" | "4/3" | "3/2" | "16/10";
-  };
-  // stats: chips hardcodeados por tool. TODO wire: ver lib/home/stats.ts
-  stats?: { value: string; label: string }[];
 }
 
 export const tools: Tool[] = [
@@ -44,15 +29,6 @@ export const tools: Tool[] = [
     tag: "Nuevo",
     tagStyle: "new",
     status: "live",
-    pitch: "Lo que más se está pautando en LATAM, por categoría.",
-    preview: { kind: "image", ratio: "4/3" },
-    stats: [
-      { value: "8,900+", label: "productos analizados" },
-      // 6 países LATAM: MX, CO, CL, AR, EC y PE (`COUNTRIES`, @ph/shared
-      // keywords.ts). Decía "5" y además "validación LATAM", que prometía una
-      // verificación de competencia que el serving actual no hace.
-      { value: "6 países", label: "cobertura LATAM" },
-    ],
   },
   {
     name: "Generador de Anuncios",
@@ -67,13 +43,6 @@ export const tools: Tool[] = [
     tag: "IA Real",
     tagStyle: "new",
     status: "live",
-    pitch: "Sube un anuncio que funciona y recíbelo con tu producto.",
-    preview: { kind: "image", ratio: "9/16" },
-    stats: [
-      { value: "1,200+", label: "anuncios generados" },
-      // gpt-image-2 mide 38-55 s (ver AGENTS.md); "~40s" era el piso, no el rango.
-      { value: "~50s", label: "por creativo" },
-    ],
   },
   {
     name: "Generador de Video Ads",
@@ -88,18 +57,6 @@ export const tools: Tool[] = [
     tag: "IA Real",
     tagStyle: "new",
     status: "live",
-    pitch: "Un video que ya vende, rehecho con tu producto.",
-    preview: { kind: "video", ratio: "9/16" },
-    stats: [
-      { value: "1 referencia", label: "video vertical obligatorio" },
-      // ponytail: literal y no `LOTE_MAX_SEC` importado. Este archivo no tiene NINGÚN
-      // import y su único consumidor es un componente `'use client'`; traer
-      // `lib/video-ads/lotes.ts` (zod + kie + niches + personajes) al bundle del
-      // navegador por un string de marketing no compensa. Si el tope del modelo
-      // cambia, cambia también acá — decía 15s desde la migración a Veo, que es
-      // cuando pasó a 8.
-      { value: "clips de 8s", label: "descargables por separado" },
-    ],
   },
   {
     name: "Generador de Branding",
@@ -114,15 +71,6 @@ export const tools: Tool[] = [
     tag: "IA Real",
     tagStyle: "new",
     status: "live",
-    pitch: "De una idea a logo, etiqueta y mockup del producto final.",
-    // 3/2 y no 9/16: el asset pasó de un mockup vertical al board de identidad
-    // (LUMINA, 1536x1024). El ratio tiene que describir el archivo — de él
-    // salen el ancho del tile del marquee y el encuadre del frame.
-    preview: { kind: "image", ratio: "3/2" },
-    stats: [
-      { value: "340+", label: "marcas creadas" },
-      { value: "4 logos", label: "por dirección" },
-    ],
   },
   {
     name: "Calculadora de Costos",
@@ -137,12 +85,6 @@ export const tools: Tool[] = [
     tag: "Nuevo",
     tagStyle: "new",
     status: "live",
-    pitch: "Descubre si tu campaña es rentable antes de gastar el primer sol.",
-    preview: { kind: "image", ratio: "16/10" },
-    stats: [
-      { value: "P&G", label: "en 2 minutos" },
-      { value: "Excel", label: "listo para exportar" },
-    ],
   },
   {
     name: "Generador de Landing Pages",
@@ -157,15 +99,6 @@ export const tools: Tool[] = [
     tag: "IA Real",
     tagStyle: "new",
     status: "live",
-    pitch: "Una landing de conversión completa, sección por sección.",
-    // 2:3 = el formato nativo del asset; en un marco 9:16 el cover le comía
-    // los lados y partía el titular del hero.
-    preview: { kind: "image", ratio: "2/3" },
-    stats: [
-      { value: "600+", label: "landings armadas" },
-      // 8 es el CATÁLOGO de secciones (SECTION_LABELS); el usuario elige cuáles.
-      { value: "8", label: "secciones para elegir" },
-    ],
   },
 ];
 

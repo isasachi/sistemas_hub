@@ -258,25 +258,6 @@
   --radius: 1rem;
 
   /* ── Alias heredados (los nombran archivos .tsx; no renombrar) ── */
-  --lp-bg: var(--surface-2);
-  --lp-bg-2: var(--surface-2);
-  --lp-elev: var(--surface-3);
-  --lp-white: var(--text);
-  --lp-head: var(--text-head);
-  --lp-text: var(--text-muted);
-  --lp-muted: var(--text-subtle);
-  --lp-faint: var(--text-faint);
-  --lp-line: var(--line-08);
-  --lp-line-soft: var(--line-06);
-  --lp-line-strong: var(--line-12);
-  --lp-line-focus: var(--line-25);
-  --lp-orange-a: var(--brand-bright);
-  --lp-orange-b: var(--brand);
-  --lp-gold: var(--gold);
-  --lp-green: var(--success);
-  --lp-mint: var(--success-mint);
-  --lp-green-deep: var(--success-deep);
-  --lp-ease: var(--ease);
   --ease-smooth: var(--ease);
   --duration-fast: var(--t-fast);
   --brand-gradient: linear-gradient(90deg, var(--brand-bright), var(--brand));
@@ -468,8 +449,8 @@
    dimensionado para una didona y en una geométrica sale pesado y
    apretado.
    El nombre `.lp-serif` ya no describe nada (no es serif desde 2026-08)
-   pero se conserva porque lo usan 8 archivos y renombrarlo no cambiaría
-   un pixel. La única serif del sistema es la del logotipo. */
+   pero se conserva: es la clase de display que nombran BRANDBOOK y
+   AGENTS.md. La única serif del sistema es la del logotipo. */
 .lp-serif {
   font-family: 'Poppins', 'Segoe UI', system-ui, sans-serif;
   font-weight: 600;
@@ -512,14 +493,6 @@
   color: transparent;
 }
 
-/* `.lp-metal` era un sheen metálico plata del ADN anterior. La marca no
-   tiene metal: queda como crema plana para no tocar sus 3 usos. */
-.lp-metal {
-  background: none;
-  -webkit-text-fill-color: var(--text);
-  color: var(--text);
-}
-
 /* Palabra de acento dentro del display — carmesí legible. */
 .lp-gold-word {
   -webkit-text-fill-color: var(--brand-bright);
@@ -541,18 +514,7 @@
   white-space: nowrap;
 }
 
-/* Eyebrow dorado (sección) y label neutro (metadata). */
-/* Eyebrow: eje de PRESTIGIO, o sea crema — nunca carmesí, que compite
-   con el CTA y deja la pantalla sin un solo foco de acción. */
-.lp-eyebrow {
-  font-family: 'Lato', sans-serif;
-  font-weight: 600;
-  font-size: 11px;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  color: var(--gold);
-}
-.lp-label,
+/* Label neutro (metadata). */
 .spec-label {
   font-family: 'Lato', sans-serif;
   font-weight: 600;
@@ -591,7 +553,6 @@
 
 /* El objeto de acción: el único carmesí pleno por pantalla. Plano, no
    degradado — el logotipo no tiene ninguno. Crema sobre carmesí = 5.62:1. */
-.lp-cta,
 .jr-cta {
   display: inline-flex;
   align-items: center;
@@ -607,20 +568,17 @@
   transition: transform var(--t-fast) var(--ease),
     box-shadow var(--t-fast) var(--ease), filter var(--t-fast) var(--ease);
 }
-.lp-cta:hover:not(:disabled),
 .jr-cta:hover:not(:disabled) {
   transform: translateY(-1px);
   filter: brightness(1.05);
   box-shadow: 0 0 0 1px rgba(246, 242, 235, 0.14) inset, var(--sh-warm);
 }
-.lp-cta:active:not(:disabled),
 .jr-cta:active:not(:disabled) {
   transform: translateY(0);
 }
 /* Deshabilitado: superficie neutra, no naranja al 40%. Un CTA apagado con
    opacidad se lee como una barra marrón embarrada; en gris se lee como lo que
    es — un botón que todavía no se puede tocar. */
-.lp-cta:disabled,
 .jr-cta:disabled {
   background: rgba(246, 242, 235, 0.06);
   color: var(--text-subtle);
@@ -647,7 +605,6 @@
 .jr-btn-gold:disabled { opacity: 0.4; pointer-events: none; }
 
 /* Secundario de vidrio — el borde se entibia al hover. */
-.lp-btn,
 .jr-btn-secondary {
   display: inline-flex;
   align-items: center;
@@ -661,13 +618,11 @@
   transition: background var(--t-fast) var(--ease),
     border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
 }
-.lp-btn:hover:not(:disabled),
 .jr-btn-secondary:hover:not(:disabled) {
   background: rgba(232, 70, 122, 0.10);
   border-color: rgba(232, 70, 122, 0.45);
   color: var(--text);
 }
-.lp-btn:disabled,
 .jr-btn-secondary:disabled { opacity: 0.4; pointer-events: none; }
 
 /* Terciario: contorno sin relleno. */
@@ -691,30 +646,11 @@
 }
 .jr-btn-ghost:disabled { opacity: 0.4; pointer-events: none; }
 
-/* Pastilla blanca (CTA del navbar). */
-.lp-pill-white {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--text);
-  color: #1e0811;
-  font-family: 'Lato', sans-serif;
-  font-weight: 600;
-  border-radius: 100px;
-  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.35);
-  transition: transform var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
-}
-.lp-pill-white:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
-}
-
 /* ══════════════════════════════════════════════════════════════════
    SUPERFICIES
    ══════════════════════════════════════════════════════════════════ */
 
 /* Card de vidrio: hairline + realce interior arriba (luz desde arriba). */
-.lp-card,
 .jr-card {
   position: relative;
   background: linear-gradient(var(--glass-hi), var(--glass-lo)), var(--surface-2);
@@ -723,7 +659,6 @@
   box-shadow: var(--sh-glass);
   transition: border-color var(--t-base) var(--ease), transform var(--t-base) var(--ease);
 }
-.lp-card:hover,
 .jr-card:hover {
   border-color: rgba(232, 70, 122, 0.4);
 }
@@ -749,34 +684,11 @@
   background: radial-gradient(120% 90% at 8% 0%, rgba(246, 242, 235, 0.10), rgba(13, 3, 8, 0) 45%);
 }
 
-/* Panel grande de cierre: vignette + glow naranja envolvente. */
-.lp-hero-card {
-  position: relative;
-  overflow: hidden;
-  background: radial-gradient(120% 120% at 50% 120%, rgba(189, 19, 71, 0.22), rgba(13, 3, 8, 0) 55%),
-    linear-gradient(0deg, #1e0811, #2a0f1a);
-  border: 1px solid var(--line-08);
-  border-radius: 28px;
-  box-shadow: inset 0 1px 0 rgba(246, 242, 235, 0.05), 0 20px 60px rgba(8, 2, 5, 0.55);
-}
-
 /* Panel anidado (card dentro de card / marco de preview). */
 .jr-inset {
   background: var(--surface);
   border: 1px solid var(--line-06);
   border-radius: 12px;
-}
-
-/* Chip de icono naranja (cuadrado redondeado). */
-.lp-icon-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 12px;
-  background: var(--glass-lo);
-  border: 1px solid var(--line-08);
-  color: var(--brand-bright);
-  box-shadow: inset 0 1px 0 rgba(246, 242, 235, 0.05);
 }
 
 /* Chip neutro de vidrio. */
@@ -809,27 +721,6 @@
   padding: 5px 12px;
 }
 
-/* Pastilla de delta verde — SOLO estado positivo. */
-.lp-delta {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  background: var(--success-deep);
-  color: var(--success-mint);
-  font-family: 'Lato', sans-serif;
-  font-weight: 600;
-  border-radius: 50px;
-}
-
-/* Punto "en vivo". */
-.lp-live-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50px;
-  background: var(--success);
-  box-shadow: 0 0 0 3px rgba(62, 216, 138, 0.18);
-}
-
 /* ══════════════════════════════════════════════════════════════════
    CAMPOS
    ══════════════════════════════════════════════════════════════════ */
@@ -854,20 +745,11 @@
    ══════════════════════════════════════════════════════════════════ */
 
 /* Hairline que se desvanece a los lados (nunca una regla sólida). */
-.lp-hairline,
 .jr-hairline {
   height: 1px;
   border: 0;
   background: linear-gradient(to right, rgba(246, 242, 235, 0),
     rgba(246, 242, 235, 0.22), rgba(246, 242, 235, 0));
-}
-
-/* Rejilla vertical tenue, enmascarada hacia el centro superior. */
-.lp-grid {
-  background-image: linear-gradient(90deg, rgba(246, 242, 235, 0.035) 1px, transparent 1px);
-  background-size: 92px 100%;
-  -webkit-mask-image: radial-gradient(120% 80% at 50% 0%, #000 30%, transparent 75%);
-  mask-image: radial-gradient(120% 80% at 50% 0%, #000 30%, transparent 75%);
 }
 
 /* Lavado cálido detrás de un hero (la luz ambiental de la marca). */
@@ -927,16 +809,7 @@
   .jr-rise {
     animation: none;
   }
-  .lp-cta:hover, .jr-cta:hover, .lp-card:hover, .jr-card:hover,
-  .lp-pill-white:hover, .jr-btn-gold:hover {
+  .jr-cta:hover, .jr-card:hover, .jr-btn-gold:hover {
     transform: none;
   }
-}
-
-/* `.lp-root` fue el scope del sistema del landing; ahora el sistema es
-   global y la clase sobrevive solo como marca del contenedor de página.
-   No define nada propio a propósito — si vuelve a hacerlo, el landing y
-   el dashboard se separan otra vez. */
-.lp-root {
-  background: var(--bg);
 }

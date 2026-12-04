@@ -1,0 +1,247 @@
+/* El home público. Viene del canvas "Legacy Brand — Home público" (Claude Design): la escena con el
+   video de Omni, los planes, el cierre y el pie. Los colores de rol salen de los tokens de globals.css;
+   los hex que quedan son tonos del fondo del video y la paleta de la marca de ejemplo. */
+.raiz{container:page/inline-size;--m:28px;--ease:cubic-bezier(.16,1,.3,1);background:var(--color-canvas);color:var(--color-ink);font-family:'Lato','Segoe UI',system-ui,sans-serif;font-size:18px;line-height:1.55;overflow:clip}
+.ph{font-family:'Poppins','Segoe UI',system-ui,sans-serif;font-weight:600;letter-spacing:-.02em}
+.num{font-variant-numeric:tabular-nums}
+
+/* ── La escena: el frasco de Omni al centro y cada herramienta alrededor ──
+   El scroll avanza el video (escena.js). Siete tramos: la portada y las seis herramientas.
+   En la vista general del canvas no hay scroll y la misma secuencia corre sola. */
+.ewrap{position:relative}
+.esc{position:relative;height:900px;overflow:clip;background:#2a0b12}
+.ewrap.vivo{height:800svh}
+.ewrap.vivo .esc{position:sticky;top:0;height:100svh;min-height:600px}
+.esc video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.esc .v916,.esc.vert .v16{display:none}
+.esc.vert .v916{display:block}
+.filo{position:absolute;z-index:2;top:0;bottom:0;left:-7px;width:14px;background:var(--color-action);opacity:0;pointer-events:none;will-change:transform}
+
+.nav{position:absolute;z-index:6;top:var(--m);left:var(--m);right:var(--m);display:flex;align-items:center;justify-content:space-between;gap:16px}
+.wm{display:inline-flex;text-decoration:none;line-height:.94}
+.navr{display:flex;align-items:center;gap:8px}
+.lk{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:12px;color:var(--color-ink);font-weight:700;font-size:15px;text-decoration:none;transition:background-color .2s var(--ease)}
+.lk:hover{background:var(--color-overlay);color:var(--color-ink)}
+.cta{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border-radius:12px;background:var(--color-action);color:var(--color-ink);font-weight:700;font-size:16px;text-decoration:none;transition:transform .2s var(--ease),background-color .2s var(--ease)}
+.cta:hover{color:var(--color-ink);background:#a8103f;transform:translateY(-1px)}
+.cta:active{transform:translateY(1px)}
+
+/* Texto de cada tramo a la izquierda, sus datos a la derecha; el frasco queda libre en el centro. */
+.textos,.datos{position:absolute;z-index:4;top:0;bottom:0;display:grid;align-items:center;pointer-events:none}
+.textos{left:var(--m);width:min(34%,500px)}
+.datos{right:var(--m);width:min(30%,420px)}
+.txt,.dat{grid-area:1/1;display:flex;flex-direction:column;gap:18px;opacity:0;visibility:hidden;transform:translateY(28px);transition:opacity .5s var(--ease),transform .7s var(--ease),visibility 0s .5s}
+.esc:not([data-cap]) [data-de="0"],.esc[data-cap="0"] [data-de="0"],.esc[data-cap="1"] [data-de="1"],.esc[data-cap="2"] [data-de="2"],.esc[data-cap="3"] [data-de="3"],.esc[data-cap="4"] [data-de="4"],.esc[data-cap="5"] [data-de="5"],.esc[data-cap="6"] [data-de="6"]{opacity:1;visibility:visible;transform:none;transition:opacity .6s var(--ease) .12s,transform .9s var(--ease) .12s,visibility 0s;pointer-events:auto}
+.hl{font-family:'Poppins','Segoe UI',system-ui,sans-serif;font-weight:600;text-transform:uppercase;font-size:clamp(46px,4.8cqi,80px);line-height:.92;letter-spacing:-.035em}
+.hl span{display:block}
+.hl span:last-child{color:var(--color-action-text)}
+.lede{font-size:20px;line-height:1.5;color:var(--color-prestige);max-width:34ch}
+.acc{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.sec{display:inline-flex;align-items:center;min-height:48px;padding:0 18px;border-radius:12px;color:var(--color-ink);font-weight:700;font-size:16px;text-decoration:none;background:#3a1420}
+.sec:hover{color:var(--color-ink);background:#4a1a26}
+.txt h2{font-size:clamp(34px,3.2cqi,52px);line-height:1.04;letter-spacing:-.03em;max-width:13ch}
+.txt p{font-size:19px;line-height:1.5;color:var(--color-prestige);max-width:34ch}
+
+/* Los datos de cada herramienta */
+.dat{gap:10px}
+.dat .nom{font-family:'Poppins','Segoe UI',system-ui,sans-serif;font-weight:600;font-size:30px;line-height:1.08;letter-spacing:-.02em}
+.dat .gran{display:flex;align-items:baseline;gap:12px;margin-top:6px}
+.dat .gran b{font-family:'Poppins','Segoe UI',system-ui,sans-serif;font-weight:600;font-size:clamp(64px,7cqi,112px);line-height:.9;letter-spacing:-.045em}
+.dat .gran span{font-size:20px;line-height:1.2}
+.dat .sub{font-size:17px;color:var(--color-prestige)}
+.reglas{list-style:none;padding:14px 0 0;display:flex;flex-direction:column;gap:6px;font-size:16px;font-weight:700}
+.reglas li{display:flex;align-items:center;gap:10px}
+.reglas li::before{content:"";width:10px;height:10px;border-radius:99px;background:var(--color-action);flex-shrink:0}
+.fuente{font-size:14px;color:var(--color-ink-muted);margin-top:8px}
+.cuenta{list-style:none;padding:0;display:flex;flex-direction:column;font-size:18px}
+.cuenta li{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid #5a2a36} /* taste-skill-ignore: es la cuenta del margen, una tabla de verdad */
+.cuenta li b{font-weight:700}
+.cuenta .tot{border-bottom:0;padding-top:14px;font-family:'Poppins','Segoe UI',system-ui,sans-serif;font-weight:600;font-size:30px;letter-spacing:-.02em}
+.barra{height:10px;border-radius:99px;background:#4a1a26;overflow:hidden;margin-top:4px}
+.barra i{display:block;height:100%;width:0;background:var(--color-action);transition:width 1.1s var(--ease) .3s}
+.esc[data-cap="2"] .barra i{width:36%}
+.olma{font-family:'Poppins','Segoe UI',system-ui,sans-serif;font-weight:600;font-size:clamp(64px,6.6cqi,104px);line-height:.95;letter-spacing:.08em}
+.muestras{display:flex;margin-top:6px}
+.muestras i{width:68px;height:68px;transform:translateY(24px);opacity:0;transition:transform .7s var(--ease),opacity .5s var(--ease)}
+.esc[data-cap="3"] .muestras i{transform:none;opacity:1}
+.muestras .m1{background:#3a2418}.muestras .m2{background:#c99140}.muestras .m3{background:#f5ecdc}
+.muestras i:nth-child(2){transition-delay:.08s}.muestras i:nth-child(3){transition-delay:.16s}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.chips span{padding:7px 14px;border-radius:99px;font-size:15px;font-weight:700;background:#3a1420}
+.chips span.on{background:var(--color-ink);color:var(--color-raised)}
+
+/* Los marcos que la herramienta pone alrededor del frasco: el anuncio, el video, la landing.
+   La capa mide lo que mide el video en pantalla (escena.js), así que van en % del cuadro de Omni. */
+.marcos{position:absolute;z-index:3;left:0;top:0;width:100%;height:100%;pointer-events:none}
+.mc{position:absolute;left:50%;top:55%;transform:translate(-50%,-50%);opacity:0;transition:opacity .5s var(--ease)}
+.mc .borde{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.mc .borde rect{fill:none;stroke:var(--color-ink);stroke-width:2;stroke-dasharray:1;stroke-dashoffset:1;transition:stroke-dashoffset 1.2s var(--ease) .15s}
+.esc[data-cap="4"] .mAd,.esc[data-cap="5"] .mVid,.esc[data-cap="6"] .mLand{opacity:1}
+.esc[data-cap="4"] .mAd .borde rect,.esc[data-cap="5"] .mVid .borde rect,.esc[data-cap="6"] .mLand .borde rect{stroke-dashoffset:0}
+.mAd{height:70%;aspect-ratio:4/5;top:50%}
+.adhl{position:absolute;left:7%;right:7%;top:5%;height:2.3em;font-family:'Poppins','Segoe UI',system-ui,sans-serif;font-weight:600;font-size:clamp(16px,1.7cqi,26px);line-height:1.1;letter-spacing:-.02em}
+.adhl span{position:absolute;inset:0;animation:turna 6s ease-in-out infinite}
+.adhl span+span{animation-delay:-3s}
+@keyframes turna{0%,42%{opacity:1;transform:none}50%,92%{opacity:0;transform:translateY(-8px)}100%{opacity:1;transform:none}}
+.adpie{position:absolute;left:7%;right:7%;bottom:5%;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.adpie b{font-family:'Poppins','Segoe UI',system-ui,sans-serif;font-weight:600;font-size:clamp(18px,1.8cqi,28px)}
+.adpie span{padding:6px 12px;border-radius:8px;background:var(--color-ink);color:var(--color-raised);font-size:14px;font-weight:700}
+.mVid{height:80%;aspect-ratio:9/16;top:48%}
+.vpie{position:absolute;left:7%;right:7%;bottom:4%;display:flex;flex-direction:column;gap:7px}
+.vpie .tc{font-size:14px;font-weight:700}
+@property --s{syntax:'<integer>';inherits:false;initial-value:0}
+.vpie .tc::after{counter-reset:s var(--s);content:"0:" counter(s,decimal-leading-zero) " / 0:28";animation:seg 9s linear infinite} /* taste-skill-ignore: es el timecode del video, no una numeración */
+@keyframes seg{to{--s:28}}
+.vpie .riel{height:5px;border-radius:99px;background:#5a2a36;overflow:hidden}
+.vpie .riel i{display:block;height:5px;background:var(--color-ink);transform-origin:left;animation:avanza 9s linear infinite}
+@keyframes avanza{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.vpie .clips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;font-size:12px;font-weight:700}
+.vpie .clips span{padding:5px 7px;border-radius:6px;background:#4a1a26}
+.mLand{height:78%;aspect-ratio:5/6;top:49%}
+.lbar{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;justify-content:space-between;padding:4% 6%;gap:8px}
+.lbar b{font-family:'Poppins','Segoe UI',system-ui,sans-serif;font-weight:600;letter-spacing:.08em;font-size:clamp(14px,1.4cqi,20px)}
+.lbar span{padding:7px 14px;border-radius:8px;background:var(--color-action);font-size:14px;font-weight:700}
+.lpie{position:absolute;left:6%;right:6%;bottom:4%;font-size:14px;font-weight:700;text-align:center;color:var(--color-prestige)}
+.sello{position:absolute;right:-16%;bottom:14%;width:132px;height:132px;border-radius:99px;background:var(--color-action);color:var(--color-ink);display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;font-family:'Poppins','Segoe UI',system-ui,sans-serif;font-weight:600;font-size:17px;line-height:1.1;transform:rotate(-34deg) scale(1.8);opacity:0;transition:transform .7s var(--ease) .6s,opacity .3s .6s}
+.esc[data-cap="6"] .sello{transform:rotate(-12deg);opacity:1}
+
+/* El riel: las seis herramientas, la que está en pantalla marcada */
+.rail{position:absolute;z-index:6;left:var(--m);right:var(--m);bottom:22px;display:flex;justify-content:center;gap:4px;flex-wrap:wrap}
+.rail button{min-height:40px;padding:0 14px;border:0;border-radius:99px;background:transparent;color:var(--color-ink-muted);font-weight:700;font-size:14px;cursor:pointer;transition:background-color .3s var(--ease),color .3s var(--ease)}
+.rail button:hover{color:var(--color-ink)}
+.rail button[aria-current=true]{background:var(--color-ink);color:var(--color-raised)}
+
+/* El frasco en vertical: el video arriba a todo el ancho, el texto encima del frasco y los datos debajo */
+/* En vertical el video no llega al fondo de la escena: el fondo toma el tono del borde inferior del cuadro. */
+.esc.vert{background:#320c16}
+.esc.vert .v916{inset:auto 0 auto 0;top:2%;width:100%;height:auto;aspect-ratio:9/16}
+.esc.vert .hl{font-size:11cqi}
+.esc.vert [data-de="0"] .lede{display:none}
+.esc.vert .rail{flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;scrollbar-width:none}
+.esc.vert .rail button{flex-shrink:0}
+.esc.vert .textos{left:var(--m);right:var(--m);width:auto;top:96px;bottom:auto;align-items:start}
+.esc.vert .datos{left:var(--m);right:var(--m);width:auto;top:auto;bottom:58px;align-items:end}
+.esc.vert .mAd{height:auto;width:64%;top:50%}
+.esc.vert .mVid{height:auto;width:58%;top:51%}
+.esc.vert .mLand{height:auto;width:74%;top:51%}
+.esc.vert .adhl,.esc.vert .adpie,.esc.vert .vpie .clips,.esc.vert .sello,.esc.vert .lbar,.esc.vert .lpie{display:none}
+/* ── Planes: la calculadora elige, el plan se enciende ── */
+.planes{margin-top:0;background:var(--color-ink);color:var(--color-raised);padding:140px var(--m) 120px;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px;row-gap:64px}
+.planes h2{grid-column:1/7;align-self:end;color:var(--color-raised);font-size:clamp(48px,5.2cqi,84px);line-height:.98;letter-spacing:-.035em;max-width:11ch}
+.calc{grid-column:8/13;align-self:end;display:flex;flex-direction:column;gap:10px}
+.calc label{font-size:18px;font-weight:700}
+.calc .cuanto{font-family:'Poppins','Segoe UI',system-ui,sans-serif;font-weight:600;font-size:44px;line-height:1;letter-spacing:-.03em}
+.calc .cuanto small{font-family:'Lato',sans-serif;font-weight:400;font-size:18px;letter-spacing:0}
+.calc p{font-size:17px;color:#4a2a30}
+.calc input[type=range]{width:100%;height:40px;accent-color:var(--color-action);cursor:pointer}
+.tiles{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}
+.tile{border-radius:16px;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;transition:background-color .45s var(--ease),color .45s var(--ease),transform .45s var(--ease);background:var(--bg);color:var(--color-ink);--sub:var(--color-prestige);--btn:var(--color-ink);--btn-ink:var(--color-raised)}
+/* Las tres alturas suben con el plan; el fondo baja de tono. El recomendado se enciende en carmesí. */
+.t1{--bg:var(--color-overlay);min-height:460px}.t2{--bg:var(--color-raised);min-height:540px}.t3{--bg:var(--color-panel);min-height:620px}
+.tile.rec{background:var(--color-action);--sub:#fbe3ea;--btn:var(--color-raised);--btn-ink:var(--color-ink);transform:translateY(-12px)}
+.tin{padding:30px 30px 24px;display:flex;flex-direction:column;gap:6px}
+.tin h3{color:inherit;font-family:'Poppins','Segoe UI',system-ui,sans-serif;font-weight:600;font-size:24px;letter-spacing:-.01em}
+/* La cifra escala con el ancho de la página: a 72 px fijos no cabía en tres columnas angostas (800 px). */
+.precio{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:8px;font-family:'Poppins','Segoe UI',system-ui,sans-serif;font-weight:600;font-size:clamp(40px,5cqi,72px);line-height:1;letter-spacing:-.04em;margin-top:6px}
+.precio small{font-family:'Lato',sans-serif;font-weight:400;font-size:18px;letter-spacing:0;color:var(--sub)}
+.porimg{font-size:20px;font-weight:700;margin-top:4px}
+.tin ul{list-style:none;padding:18px 0 0;display:flex;flex-direction:column;gap:8px;font-size:17px;color:var(--sub)}
+.para{padding:0 30px 14px;font-size:17px;font-weight:700}
+/* El botón es un botón, no una franja del mismo granate que la card: crema sobre las cards oscuras
+   (granate sobre crema, 15:1) y granate sobre la card carmesí del plan que alcanza. */
+.tbtn{display:flex;align-items:center;justify-content:center;min-height:52px;margin:0 30px 30px;padding:0 20px;border-radius:12px;background:var(--btn);color:var(--btn-ink);font-weight:700;font-size:16px;text-align:center;text-decoration:none;transition:transform .2s var(--ease),filter .2s var(--ease)}
+.tbtn:hover{color:var(--btn-ink);filter:brightness(1.08);transform:translateY(-1px)}
+.pnota{grid-column:1/-1;font-size:16px;color:#4a2a30}
+
+/* ── Cierre: la fila de la acción ───────────────────── */
+.cierre{padding:200px 0;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px}
+.side{height:380px;border-radius:16px;overflow:hidden}
+.side.iz{grid-column:1/3;margin-left:-40px;background:var(--color-overlay)}
+.side.de{grid-column:11/13;margin-right:-40px;background:var(--color-prestige)}
+.side img{width:100%;height:100%;object-fit:cover}
+.accion{grid-column:3/11;height:380px;border-radius:16px;background:var(--color-action);color:var(--color-ink);padding:48px;display:flex;flex-direction:column;justify-content:center;gap:16px}
+.accion h2{font-size:clamp(40px,3.4cqi,52px);line-height:1.08}
+.accion p{max-width:46ch;font-size:18px}
+.bcrema{align-self:flex-start;display:inline-flex;align-items:center;min-height:52px;margin-top:10px;padding:0 24px;border-radius:12px;background:var(--color-ink);color:var(--color-raised);font-weight:700;font-size:16px;text-decoration:none;transition:transform .2s var(--ease)}
+.bcrema:hover{color:var(--color-raised);transform:translateY(-1px)}
+
+/* ── Pie: la marca, construida ──────────────────────── */
+.pie{background:var(--color-panel);padding:96px var(--m) 32px;display:flex;flex-direction:column;gap:56px}
+.marca{display:grid;grid-template-columns:repeat(6,minmax(0,1fr)) 18px repeat(5,minmax(0,1fr));gap:4px;align-items:end;height:300px}
+.marca span{display:flex;align-items:flex-end;justify-content:center;border-radius:6px;font-family:'Bodoni Moda','Times New Roman',serif;font-weight:900;font-size:clamp(56px,8.2cqi,128px);line-height:1;padding-bottom:.06em;color:var(--color-panel);transform-origin:bottom}
+.marca .c{background:var(--color-action)}.marca .k{background:var(--color-ink)}
+.marca .gap{background:transparent}
+.links{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,1.6fr);gap:32px}
+.links h3{font-size:15px;font-weight:700;color:var(--color-ink);margin-bottom:12px}
+.links ul{list-style:none;padding:0;display:flex;flex-direction:column;gap:6px}
+.links a{color:var(--color-prestige);font-size:15px;text-decoration:none}
+.links a:hover{color:var(--color-ink)}
+.links p{color:var(--color-prestige);font-size:15px}
+.fin{display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:15px;color:var(--color-prestige)}
+.bmini{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:12px;background:var(--color-ink);color:var(--color-raised);font-weight:700;font-size:15px;text-decoration:none}
+.bmini:hover{color:var(--color-raised)}
+
+/* Entradas al hacer scroll: solo donde el navegador mueve la línea de tiempo. Sin ella, todo se ve quieto y completo. */
+@supports (animation-timeline:view()){
+  .rv{animation:rv linear both;animation-timeline:view();animation-range:entry 5% cover 28%}
+  .marca span{animation:crece linear both;animation-timeline:view();animation-range:entry 0% cover 40%}
+  .tiles{animation:rv linear both;animation-timeline:view();animation-range:entry 0% cover 30%}
+}
+@keyframes rv{from{opacity:0;transform:translateY(28px)}to{opacity:1;transform:none}}
+@keyframes crece{from{transform:scaleY(.12)}to{transform:none}}
+
+/* Tres columnas angostas (tablet, laptop chica): menos aire lateral para que el botón quepa en una línea. */
+@container page (max-width:1100px){
+  .tin{padding:24px 20px 20px}
+  .para{padding:0 20px 12px}
+  .tbtn{margin:0 20px 20px;padding:0 12px}
+}
+
+/* ── Teléfono ───────────────────────────────────────── */
+@container page (max-width:760px){
+  .raiz{--m:16px}
+  .esc{height:780px}
+  .navr .lk{display:none}
+  .cta{min-height:44px;padding:0 16px;font-size:15px}
+  .hl{font-size:13.6cqi}
+  .lede{font-size:16px}
+  .txt{gap:12px}
+  .txt h2{font-size:28px}
+  .txt p{font-size:15px;line-height:1.45}
+  .dat .nom{font-size:22px}
+  .dat .gran b{font-size:56px}
+  .dat .gran span,.dat .sub,.cuenta{font-size:15px}
+  .cuenta li{padding:5px 0}
+  .cuenta .tot{font-size:22px}
+  .reglas,.fuente{display:none}
+  .olma{font-size:15cqi}
+  .muestras i{width:44px;height:44px}
+  .rail{bottom:14px;gap:2px}
+  .rail button{min-height:32px;padding:0 7px;font-size:11px}
+  .planes{margin-top:120px;padding:80px var(--m);grid-template-columns:minmax(0,1fr);row-gap:40px}
+  .planes h2,.calc,.tiles,.pnota{grid-column:1}
+  .planes h2{font-size:12cqi}
+  .tiles{grid-template-columns:minmax(0,1fr)}
+  .tile{height:auto!important}
+  .tile.rec{transform:none}
+  .precio{font-size:56px}
+  .cierre{padding:120px var(--m);grid-template-columns:repeat(2,minmax(0,1fr))}
+  .accion{grid-column:1/-1;grid-row:1;height:auto;padding:32px 24px}
+  .accion h2{font-size:28px}
+  .side.iz,.side.de{grid-row:2;height:220px;margin:0}
+  .side.iz{grid-column:1}.side.de{grid-column:2}
+  .bcrema{align-self:stretch;justify-content:center}
+  .pie{padding-top:64px}
+  .marca{grid-template-columns:repeat(6,minmax(0,1fr));row-gap:4px;height:auto}
+  .marca span{height:120px;font-size:15cqi}
+  .marca .gap{display:none}
+  .links{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .links .contacto{grid-column:1/-1}
+}
+@media (prefers-reduced-motion:reduce){
+  .txt,.dat,.mc,.muestras i,.barra i,.sello,.mc .borde rect,.tile,.cta,.bcrema,.rv,.tiles,.marca span{transition:none!important;animation:none!important}
+  .adhl span,.vpie .tc::after,.vpie .riel i{animation:none!important}
+  .adhl span+span{opacity:0}
+  .vpie .riel i{transform:scaleX(.4)}
+  .vpie .tc::after{content:"0:11 / 0:28"}
+}

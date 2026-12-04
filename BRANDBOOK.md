@@ -110,7 +110,7 @@ y esto es una herramienta de trabajo, no una revista.
 
 ```
 h1–h6        → 600 / −0.01em
-.lp-serif    → 600 / −0.02em (8 usos, todos display)
+.lp-serif    → 600 / −0.02em (display)
 ```
 
 ⚠️ El peso y el tracking vuelven **con** la familia. El 800 / −0.03em que tuvo
@@ -243,5 +243,8 @@ Si vuelve:
    paleta extraída de SU marca y no se toca nunca.
 3. **`--font-mono` y `.readout`** — van en Lato, cuyos dígitos ya son de ancho
    uniforme (medido). No los pongas en la didona del logotipo.
-4. **Los alias heredados** (`--lp-*`, `.gradient-text`, `.lp-serif`) — los
-   nombran decenas de archivos. Cambiaron de valor, no de nombre.
+4. **Los alias heredados** (`.gradient-text`, `.lp-serif`) — cambiaron de
+   valor, no de nombre. Los `--lp-*` y las clases `lp-*` de la home vieja
+   (`.lp-cta`, `.lp-card`, `.lp-hero-card`, …) se borraron con ella: no
+   quedaba un solo uso. De la familia `lp-*` solo siguen `.lp-serif` y los
+   devices de §4–§5 (`.lp-leak`, `.lp-gold-word`, `.lp-cut`).
