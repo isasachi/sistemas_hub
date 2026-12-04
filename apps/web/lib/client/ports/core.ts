@@ -16,6 +16,14 @@ export interface FichasPort {
   update(id: string, patch: FichaPatch): Promise<Ficha>;
   /** Sube una foto y devuelve su URL. No la agrega a la ficha: eso es `update`. */
   subirFoto(file: File): Promise<string>;
+  /**
+   * "Eliminar": la ficha sale de `list` pero no se borra — sus anuncios,
+   * marcas, videos y landings se conservan. `restaurar` la devuelve.
+   */
+  archivar(id: string): Promise<void>;
+  restaurar(id: string): Promise<Ficha>;
+  /** Las eliminadas (archivadas), la última primero. */
+  archivadas(): Promise<Ficha[]>;
 }
 
 /** Trabajos largos en curso de todas las herramientas (barra superior). */

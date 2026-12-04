@@ -144,13 +144,67 @@ async function conTienda(rows: FichaRow[]): Promise<Ficha[]> {
   )
 }
 
+// ─── Archivadas ──────────────────────────────────────────────────────────────
+//
+// "Eliminar" ARCHIVA (`archivada_en`, migración 20261113000001): borrar la fila se llevaría en
+// cascada los lotes de anuncios de la ficha. Las listas del usuario muestran solo las activas; lo
+// que se abre por id (sesiones, historiales) sigue leyendo la ficha archivada.
+//
+// ⚠️ Si la migración todavía no se aplicó, la columna no existe y filtrar por ella rompería la
+// lista entera del hub. En ese caso se lista sin filtrar y se avisa UNA vez en el log.
+
+let hayArchivado = true
+const faltaColumna = (e: { message?: string; code?: string } | null) => !!e && (e.code === '42703' || /archivada_en/.test(e.message ?? ''))
+
+/** Corre la consulta filtrando las archivadas; sin la columna, la corre sin filtro. */
+async function soloActivas<T>(consulta: (filtrar: boolean) => PromiseLike<{ data: T | null; error: { message: string; code?: string } | null }>): Promise<T | null> {
+  if (hayArchivado) {
+    const r = await consulta(true)
+    if (!faltaColumna(r.error)) {
+      if (r.error) throw new Error(r.error.message)
+      return r.data
+    }
+    hayArchivado = false
+    console.warn('[fichas] falta la columna archivada_en: aplica la migración 20261113000001_fichas_archivadas.sql. Se listan todas.')
+  }
+  const r = await consulta(false)
+  if (r.error) throw new Error(r.error.message)
+  return r.data
+}
+
 export async function listFichas(userId: string): Promise<Ficha[]> {
+  const data = await soloActivas((filtrar) => {
+    const q = getDb().from('fichas').select('*').eq('user_id', userId)
+    return (filtrar ? q.is('archivada_en', null) : q).order('created_at', { ascending: false })
+  })
+  return conTienda((data ?? []) as FichaRow[])
+}
+
+/** Las archivadas del usuario, la última archivada primero (para restaurarlas). */
+export async function listFichasArchivadas(userId: string): Promise<Ficha[]> {
   const { data, error } = await getDb()
     .from('fichas').select('*')
     .eq('user_id', userId)
-    .order('created_at', { ascending: false })
+    .not('archivada_en', 'is', null)
+    .order('archivada_en', { ascending: false })
+    .limit(50)
+  if (faltaColumna(error)) return []
   if (error) throw new Error(error.message)
   return conTienda((data ?? []) as FichaRow[])
+}
+
+/** Archiva (`true`) o restaura (`false`) una ficha propia. null = no existe o es de otro. */
+export async function archivarFicha(id: string, userId: string, archivar: boolean): Promise<Ficha | null> {
+  const { data, error } = await getDb()
+    .from('fichas')
+    .update({ archivada_en: archivar ? new Date().toISOString() : null })
+    .eq('id', id)
+    .eq('user_id', userId)
+    .select('*')
+    .maybeSingle()
+  if (faltaColumna(error)) throw new Error('falta la columna archivada_en: aplica la migración 20261113000001_fichas_archivadas.sql')
+  if (error) throw new Error(error.message)
+  return data ? (await conTienda([data as FichaRow]))[0] : null
 }
 
 export async function getFichaRow(id: string, userId: string): Promise<FichaRow | null> {
@@ -225,25 +279,31 @@ export async function updateFicha(id: string, userId: string, { confirmar, ...pa
   return row ? (await conTienda([row]))[0] : null
 }
 
-/** La ficha que nació de este producto del buscador, si hay. */
+/**
+ * La ficha ACTIVA que nació de este producto del buscador, si hay. Una archivada no cuenta: el
+ * producto vuelve a poder guardarse como ficha.
+ */
 export async function fichaPorOrigen(userId: string, pageId: string, clusterKey: string): Promise<{ id: string; nombre: string } | null> {
-  const { data, error } = await getDb()
-    .from('fichas').select('id,nombre')
-    .eq('user_id', userId).eq('origen_page_id', pageId).eq('origen_cluster_key', clusterKey)
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
-  if (error) throw new Error(error.message)
+  const data = await soloActivas((filtrar) => {
+    const q = getDb().from('fichas').select('id,nombre')
+      .eq('user_id', userId).eq('origen_page_id', pageId).eq('origen_cluster_key', clusterKey)
+    return (filtrar ? q.is('archivada_en', null) : q).order('created_at', { ascending: false }).limit(1).maybeSingle()
+  })
   return (data as { id: string; nombre: string } | null) ?? null
 }
 
 /** Nombre de cada ficha del usuario, para el panel de guardados. */
-export async function nombresDeFichas(userId: string, ids: string[]): Promise<Map<string, string>> {
+/**
+ * Nombre de cada ficha del usuario. Los historiales (marcas, videos, landings) nombran también las
+ * archivadas; `activas` las deja fuera (guardados del buscador: "Ya es tu ficha" no puede llevar a
+ * una ficha que no está en la lista).
+ */
+export async function nombresDeFichas(userId: string, ids: string[], opts: { activas?: boolean } = {}): Promise<Map<string, string>> {
   if (!ids.length) return new Map()
-  const { data, error } = await getDb()
-    .from('fichas').select('id,nombre')
-    .eq('user_id', userId).in('id', ids)
-  if (error) throw new Error(error.message)
+  const data = await soloActivas((filtrar) => {
+    const q = getDb().from('fichas').select('id,nombre').eq('user_id', userId).in('id', ids)
+    return filtrar && opts.activas ? q.is('archivada_en', null) : q
+  })
   return new Map(((data ?? []) as { id: string; nombre: string }[]).map((f) => [f.id, f.nombre]))
 }
 

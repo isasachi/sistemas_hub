@@ -16,6 +16,15 @@ export const httpFichas: FichasPort = {
   async update(id, patch) {
     return (await api<{ ficha: Ficha }>(`/api/fichas/${encodeURIComponent(id)}`, { method: "PATCH", body: patch })).ficha;
   },
+  async archivar(id) {
+    await api<{ ficha: Ficha }>(`/api/fichas/${encodeURIComponent(id)}/archivar`, { method: "POST", body: { archivada: true } });
+  },
+  async restaurar(id) {
+    return (await api<{ ficha: Ficha }>(`/api/fichas/${encodeURIComponent(id)}/archivar`, { method: "POST", body: { archivada: false } })).ficha;
+  },
+  async archivadas() {
+    return (await api<{ fichas: Ficha[] }>("/api/fichas/archivadas")).fichas;
+  },
   async subirFoto(file) {
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
       throw new HttpError("Sube la foto en JPG, PNG o WebP.", 400);

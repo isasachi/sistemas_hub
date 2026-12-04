@@ -32,6 +32,10 @@ type HubContextValue = {
   subirFoto: (file: File) => Promise<string>;
   /** Relee las fichas (p. ej. tras guardar un análisis que cambia el margen). */
   recargarFichas: () => Promise<void>;
+  /** "Eliminar": la saca de la lista (se archiva). Si era la activa, pasa a la siguiente. */
+  archivarFicha: (id: string) => Promise<void>;
+  /** Devuelve a la lista una ficha eliminada y la deja activa. */
+  restaurarFicha: (id: string) => Promise<void>;
   /** Abre el editor de la ficha activa ("Editar ficha") o uno vacío. */
   /** `inicial`: solo con `new`, los datos con que abre una ficha nueva (p. ej. desde un rebranding). */
   editorFicha: { open: boolean; mode: "edit" | "new"; inicial?: Partial<FichaInput> };
@@ -127,6 +131,34 @@ export function HubProvider({
     setFichas(await ports.fichas.list());
   }, [ports]);
 
+  const archivarFicha = useCallback(
+    async (id: string) => {
+      await ports.fichas.archivar(id);
+      const resto = fichas.filter((f) => f.id !== id);
+      setFichas(resto);
+      if (fichaId === id) {
+        const sig = resto[0]?.id ?? null;
+        setFichaIdState(sig);
+        try {
+          if (sig) window.localStorage.setItem(FICHA_KEY, sig);
+          else window.localStorage.removeItem(FICHA_KEY);
+        } catch {
+          /* sin storage */
+        }
+      }
+    },
+    [ports, fichas, fichaId],
+  );
+
+  const restaurarFicha = useCallback(
+    async (id: string) => {
+      const f = await ports.fichas.restaurar(id);
+      setFichas((prev) => [f, ...prev.filter((x) => x.id !== f.id)].sort((a, b) => b.creadaEn.localeCompare(a.creadaEn)));
+      setFichaId(f.id);
+    },
+    [ports, setFichaId],
+  );
+
   const leyendoTienda = fichas.some((f) => f.tienda === "leyendo");
   useEffect(() => {
     if (!leyendoTienda) return;
@@ -152,6 +184,8 @@ export function HubProvider({
     actualizarFicha,
     subirFoto: (file) => ports.fichas.subirFoto(file),
     recargarFichas,
+    archivarFicha,
+    restaurarFicha,
     editorFicha,
     abrirEditorFicha: (mode = "edit", inicial) => setEditorFicha({ open: true, mode, inicial: mode === "new" ? inicial : undefined }),
     cerrarEditorFicha: () => setEditorFicha((s) => ({ ...s, open: false })),

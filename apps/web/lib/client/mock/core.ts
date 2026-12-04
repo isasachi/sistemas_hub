@@ -51,10 +51,29 @@ const fichas: Ficha[] = [
   },
 ];
 
+/** Ids de las fichas eliminadas (archivadas): siguen en `fichas` pero fuera de la lista. */
+const archivadas = new Set<string>();
+
 export const mockFichas: FichasPort = {
   async list() {
     await delay(120);
-    return fichas.map((f) => ({ ...f }));
+    return fichas.filter((f) => !archivadas.has(f.id)).map((f) => ({ ...f }));
+  },
+  async archivar(id) {
+    await delay(300);
+    if (!fichas.some((f) => f.id === id)) throw new Error("No encontramos esa ficha. Recarga la página.");
+    archivadas.add(id);
+  },
+  async restaurar(id) {
+    await delay(300);
+    const f = fichas.find((x) => x.id === id);
+    if (!f) throw new Error("No encontramos esa ficha. Recarga la página.");
+    archivadas.delete(id);
+    return { ...f };
+  },
+  async archivadas() {
+    await delay(150);
+    return fichas.filter((f) => archivadas.has(f.id)).map((f) => ({ ...f }));
   },
   async create(input: FichaInput, opts) {
     await delay();

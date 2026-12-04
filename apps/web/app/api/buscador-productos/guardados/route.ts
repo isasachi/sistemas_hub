@@ -38,7 +38,8 @@ export async function GET() {
   if (!user) return noAuth()
   try {
     const rows = await listGuardados(user.id)
-    const nombres = await nombresDeFichas(user.id, rows.flatMap((r) => (r.ficha_id ? [r.ficha_id] : [])))
+    // Una ficha archivada no cuenta: el guardado vuelve a ofrecer "Crear ficha".
+    const nombres = await nombresDeFichas(user.id, rows.flatMap((r) => (r.ficha_id ? [r.ficha_id] : [])), { activas: true })
     return NextResponse.json({ guardados: rows.map((r) => toGuardado(r, r.ficha_id ? nombres.get(r.ficha_id) ?? null : null)) })
   } catch (err) {
     return fallo('GET', err)

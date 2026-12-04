@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, ChevronsUpDown, LogOut, Menu as MenuIcon, Pencil, Plus, Settings, ShieldCheck, User } from "lucide-react";
+import { ArchiveRestore, Check, ChevronsUpDown, LogOut, Menu as MenuIcon, Pencil, Plus, Settings, ShieldCheck, User } from "lucide-react";
 import { Meter, Popover, Spinner, Wordmark } from "@/components/ds";
 import { useHub } from "@/lib/client/HubProvider";
 import { useAsync, usePoll } from "@/lib/client/hooks";
@@ -11,6 +11,7 @@ import { getToolBySlug } from "@/lib/tools";
 import { signOut } from "@/app/actions/auth";
 import { cn } from "@/lib/utils";
 import { CreditsPill } from "./CreditsPill";
+import { FichasEliminadas } from "./FichasEliminadas";
 
 /** "Corrector de postura · S/ 149 · Margen 17 %" */
 function FichaResumen({ compact }: { compact?: boolean }) {
@@ -33,6 +34,7 @@ function FichaResumen({ compact }: { compact?: boolean }) {
 export function ProductSwitcher({ compact }: { compact?: boolean }) {
   const { fichas, ficha, setFichaId, abrirEditorFicha } = useHub();
   const [open, setOpen] = useState(false);
+  const [eliminadas, setEliminadas] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const close = useCallback(() => setOpen(false), []);
 
@@ -116,8 +118,20 @@ export function ProductSwitcher({ compact }: { compact?: boolean }) {
             <Plus className="h-4 w-4 text-action-text" aria-hidden />
             Nueva ficha
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              close();
+              setEliminadas(true);
+            }}
+            className="flex items-center gap-3 rounded-chip px-3 py-2.5 text-left text-ui text-ink-subtle hover:bg-veil hover:text-ink-head"
+          >
+            <ArchiveRestore className="h-4 w-4" aria-hidden />
+            Fichas eliminadas
+          </button>
         </div>
       </Popover>
+      <FichasEliminadas open={eliminadas} onClose={() => setEliminadas(false)} />
     </div>
   );
 }
