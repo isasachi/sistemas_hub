@@ -3,7 +3,6 @@
 // entra por una función SQL que toca SOLO su parte del jsonb (ver la migración).
 import { randomUUID } from 'crypto'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import { limaSearchDay } from '@/lib/product-hunter/quota'
 import type { SectionId } from './catalog'
 import {
   emptySession, LandingSessionSchema,
@@ -136,15 +135,5 @@ export async function creditosDe(ids: string[]): Promise<Map<string, number>> {
   return out
 }
 
+/** Kind con que se registra cada análisis en `ph_gen_usage`: queda el registro, no cobra ni tiene tope. */
 export const KIND_ANALISIS = 'landing-v2-analisis'
-
-/** Análisis lanzados hoy (día de Lima) por el usuario: el tope diario de una llamada que no cobra. */
-export async function analisisDeHoy(userId: string): Promise<number> {
-  const { count, error } = await getDb().from('ph_gen_usage')
-    .select('*', { count: 'exact', head: true }).eq('user_id', userId).eq('kind', KIND_ANALISIS).eq('gen_day', limaSearchDay())
-  if (error) {
-    console.error('[landing] análisis de hoy:', error.message)
-    return 0
-  }
-  return count ?? 0
-}

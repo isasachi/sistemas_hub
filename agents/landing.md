@@ -15,9 +15,11 @@
 >
 > Decisiones de la vista nueva (2026-10-20): el sistema visual se pide en español (antes salía 1 de 3 en
 > inglés); los testimonios de la ficha entran a la investigación como bloque citable; analizar no cobra
-> pero tiene tope de 20 por usuario y día (`landing-v2-analisis`); generar y cada cambio cobran 1 crédito
-> al terminar bien. **Sin tope por sección desde 2026-11-23**: el "1 + 3 por sección" salía del tope
-> per-step de `gen-quota`, que se borró (los créditos son el único límite); la vista ya no cuenta cambios.
+> ni tiene tope (se registra como `landing-v2-analisis` en `ph_gen_usage`); generar y cada cambio cobran
+> 1 crédito al terminar bien. **Sin tope por sección desde 2026-11-23**: el "1 + 3 por sección" salía del
+> tope per-step de `gen-quota`, que se borró (los créditos son el único límite); la vista ya no cuenta
+> cambios. **Sin tope diario de análisis desde 2026-12-10** (antes 20 por usuario y día), por la misma
+> regla: lo único que frena es el crédito.
 
 
 > 🟡 **EL CABLEADO DE MODELOS DE ESTE DOC QUEDÓ VIEJO EL 2026-09-17.** Todo el hub pasó a los DOS

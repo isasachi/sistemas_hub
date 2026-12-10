@@ -13,7 +13,7 @@ import { borradorDe, faltanParaAnalizar } from './borrador'
 import { SECTION_BY_ID, SECTION_IDS, type SectionId } from './catalog'
 import { changesAnalysis, sectionSupport } from './flow'
 import {
-  aprobarSeccion, analisisDeHoy, borrarLandingRow, crearLandingRow, creditosDe, getLandingRow, guardarDatos,
+  aprobarSeccion, borrarLandingRow, crearLandingRow, creditosDe, getLandingRow, guardarDatos,
   KIND_ANALISIS, listarLandingRows, reclamarAnalisis, reclamarSeccion, type LandingRow,
 } from './landings-db'
 import { aDatos, aInputs, aLandingSesion, firmaAnalisis } from './landings-vista'
@@ -39,9 +39,6 @@ export interface Ctx {
   owner: CreditOwner | null
   lanzar: (l: Lanzamiento) => Promise<string>
 }
-
-/** Análisis por usuario y día: no cobra créditos, pero es una llamada de modelo con imagen. */
-export const ANALISIS_POR_DIA = 20
 
 export const DatosSchema = z.object({
   nombreEnvase: z.string().max(120),
@@ -116,9 +113,6 @@ export async function analizar(ctx: Ctx, input: { fichaId: string; sesionId: str
   const foto = row.session.inputs.productImageUrl ?? null
   const faltan = faltanParaAnalizar(input.datos, foto)
   if (faltan.length) throw new LandingError(`Falta ${faltan[0]} para analizar tu producto.`)
-  if ((await analisisDeHoy(ctx.userId)) >= ANALISIS_POR_DIA) {
-    throw new LandingError(`Llegaste a los ${ANALISIS_POR_DIA} análisis de hoy. Vuelve mañana o sigue con el sistema visual que ya tienes.`, 429)
-  }
   const inputs = aInputs(input.datos, foto)
   if (!completeInputs(inputs)) throw new LandingError('Faltan datos del producto. Revisa el panel y vuelve a intentarlo.')
   // Analizar SIEMPRE rehace el sistema visual: se guarda como un cambio que lo invalida.
