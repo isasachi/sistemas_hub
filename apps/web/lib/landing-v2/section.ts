@@ -269,7 +269,7 @@ export async function generateSection(s: LandingSession, id: SectionId, ctx: Ctx
   const sup = sectionSupport(s, id)
   if (!sup.ok) throw new SupportError(sup.reason!, sup.suggest)
   const kind = sectionKind(id)
-  await gate(s.id, kind, ctx)
+  await gate(kind, ctx)
   const design = await directSection(s, id)
   const b64 = await renderDirected(s, id, design)
   // El diseño se guarda: de él salen los textos ya usados que el director no debe repetir.
@@ -283,7 +283,7 @@ export async function reviseSection(s: LandingSession, id: SectionId, feedback: 
   const prev = latestVersion(s, id)
   if (!prev) return generateSection(s, id, ctx)
   const kind = sectionKind(id)
-  await gate(s.id, kind, ctx)
+  await gate(kind, ctx)
   const img = await fetchAsBase64(prev.imageUrl)
   const b64 = await editWithPrompt(img.data, img.mimeType, feedback, { aspectRatio: '9:16', respaldo: NANO_BANANA_PRO })
   if (!b64) throw new UserError('No se pudo aplicar el cambio. Inténtalo de nuevo.')

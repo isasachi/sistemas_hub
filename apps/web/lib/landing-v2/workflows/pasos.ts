@@ -44,7 +44,7 @@ export async function pasoSeccion(landingId: string, seccion: SectionId, pedido:
     if (!row?.en_curso.secciones?.[seccion]) return 'error'
     const s = row.session
     const kind = sectionKind(seccion)
-    const q = await checkGenQuota(landingId, kind, owner)
+    const q = await checkGenQuota(kind, owner)
     if (q.blocked) {
       const body = (await q.blocked.json().catch(() => ({}))) as { error?: string }
       await finSeccion(landingId, seccion, { error: body.error ?? FALLO_SECCION })

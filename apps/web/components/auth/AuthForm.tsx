@@ -2,10 +2,10 @@
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, Mail } from "lucide-react";
 import type { AuthState } from "@/app/actions/auth";
 import { createClient } from "@/lib/supabase/client";
-import { Button, Field, Input, Notice, StatusLine } from "@/components/ds";
+import { Button, Field, Input, Notice, SectionLabel, StatusLine } from "@/components/ds";
 
 type Mode = "login" | "signup";
 
@@ -127,7 +127,22 @@ export function AuthForm({ mode, action, next, initialError }: AuthFormProps) {
           <FieldError id="email-error">{emailError}</FieldError>
         </Field>
 
-        <Field label="Contraseña" htmlFor="password">
+        {/* Contraseña. No usa `Field` porque el "¿Olvidaste…?" va en la fila del label
+            y un enlace no puede vivir DENTRO del <label>. */}
+        <div className="flex flex-col gap-2">
+          <div className="flex items-baseline justify-between gap-3">
+            <SectionLabel as="label" htmlFor="password">
+              Contraseña
+            </SectionLabel>
+            {mode === "login" && (
+              <Link
+                href="/recuperar"
+                className="text-small font-bold text-action-text no-underline hover:text-ink hover:underline"
+              >
+                ¿Olvidaste tu contraseña?
+              </Link>
+            )}
+          </div>
           <div className="relative">
             <Input
               id="password"
@@ -149,7 +164,7 @@ export function AuthForm({ mode, action, next, initialError }: AuthFormProps) {
             </button>
           </div>
           <FieldError id="password-error">{passwordError}</FieldError>
-        </Field>
+        </div>
 
         {/* Error / aviso global */}
         {state.error && (
@@ -164,6 +179,21 @@ export function AuthForm({ mode, action, next, initialError }: AuthFormProps) {
         <Button type="submit" variant="primary" size="lg" block loading={pending} disabled={googleLoading}>
           {c.submit}
         </Button>
+
+        {/* Entrar sin contraseña. Es el login de las cuentas Empire de cortesía (nacen sin
+            contraseña). Lleva a /entrar-con-enlace, que pide el correo: no hace falta
+            llenar nada acá antes. Secundario: el carmesí sigue siendo de "Entrar". */}
+        {mode === "login" && (
+          <Button
+            href={next ? `/entrar-con-enlace?next=${encodeURIComponent(next)}` : "/entrar-con-enlace"}
+            variant="ghost"
+            size="lg"
+            block
+            icon={<Mail className="h-4 w-4" aria-hidden />}
+          >
+            Entrar sin contraseña
+          </Button>
+        )}
       </form>
 
       <p className="mt-6 text-center text-ui text-ink-subtle">

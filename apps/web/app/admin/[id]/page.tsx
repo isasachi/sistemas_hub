@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ShieldCheck, Gift } from "lucide-react";
 import { PLANS, precioUSD } from "@ph/shared";
 import { getUsuario, creditosDe, consumo, actividad } from "@/lib/admin";
-import { currentAdmin } from "@/lib/roles";
+import { currentStaff, puedeCambiarRoles, ROLE_LABEL } from "@/lib/roles";
 import { ESTADO, fecha, Card, Insignia, EstadoBadge } from "../ui";
 import { RolForm, AccesoForm, CreditosForm } from "../Acciones";
 
@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 export default async function FichaUsuario({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [u, admin] = await Promise.all([getUsuario(id), currentAdmin()]);
+  const [u, staff] = await Promise.all([getUsuario(id), currentStaff()]);
   if (!u) notFound();
 
   const [credits, gasto, act] = await Promise.all([
@@ -40,9 +40,9 @@ export default async function FichaUsuario({ params }: { params: Promise<{ id: s
         </Link>
         <h1 className="m-0 flex flex-wrap items-center gap-3 break-all text-h1 tracking-[-0.02em]">
           {u.email ?? "(sin correo)"}
-          {u.role === "admin" && (
+          {u.role !== "operador" && (
             <Insignia tono="ok">
-              <ShieldCheck className="h-3 w-3" aria-hidden /> Admin
+              <ShieldCheck className="h-3 w-3" aria-hidden /> {ROLE_LABEL[u.role]}
             </Insignia>
           )}
         </h1>
@@ -69,8 +69,10 @@ export default async function FichaUsuario({ params }: { params: Promise<{ id: s
           </div>
 
           <dl className="mt-5 flex flex-col text-small">
-            <Dato k="Renovación">
-              {u.access?.renewalPeriodEnd ? fecha.instante(u.access.renewalPeriodEnd) : "—"}
+            <Dato k={u.access?.cortesia ? "Vence" : "Renovación"}>
+              {u.access?.renewalPeriodEnd
+                ? fecha.instante(u.access.renewalPeriodEnd)
+                : u.access?.cortesia ? "sin vencimiento" : "—"}
             </Dato>
             {u.access?.bajaA && (
               <Dato k="Baja en curso">
@@ -150,7 +152,15 @@ export default async function FichaUsuario({ params }: { params: Promise<{ id: s
         title="Acceso de cortesía"
         description="Escribe una suscripción a mano, sin pasar por Whop. Es el arreglo cuando alguien pagó y el webhook no llegó: convive con su membership real y manda el plan más alto de los dos."
       >
-        <AccesoForm userId={u.id} tierActual={u.manual ? (u.access?.tier ?? null) : null} />
+        <AccesoForm
+          userId={u.id}
+          tierActual={u.manual ? (u.access?.tier ?? null) : null}
+          venceActual={
+            u.access?.cortesia && u.access.renewalPeriodEnd
+              ? diaLima(u.access.renewalPeriodEnd)
+              : null
+          }
+        />
       </Card>
 
       <div className="grid gap-4 md:grid-cols-2">
@@ -163,14 +173,27 @@ export default async function FichaUsuario({ params }: { params: Promise<{ id: s
 
         <Card
           title="Rol"
-          description="Un administrador ve este panel y puede otorgar acceso y créditos a cualquiera."
+          description="Administrador y gestor ven este panel y pueden otorgar acceso y créditos a cualquiera. Solo un administrador cambia roles."
         >
-          <RolForm userId={u.id} role={u.role} esYoMismo={admin?.id === u.id} />
+          {puedeCambiarRoles(staff?.role) ? (
+            <RolForm userId={u.id} role={u.role} esYoMismo={staff?.id === u.id} />
+          ) : (
+            <p className="m-0 text-ui font-bold text-ink">
+              {ROLE_LABEL[u.role]}
+              <span className="mt-1 block text-small font-normal text-ink-subtle">
+                Como gestor no puedes cambiar roles.
+              </span>
+            </p>
+          )}
         </Card>
       </div>
     </>
   );
 }
+
+/** Un instante → `YYYY-MM-DD` en Lima, lo que espera un `<input type="date">`. */
+const diaLima = (iso: string) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima" }).format(new Date(iso));
 
 function Dato({ k, children }: { k: string; children: React.ReactNode }) {
   return (

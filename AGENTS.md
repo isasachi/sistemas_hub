@@ -192,6 +192,16 @@ plantilla.
 de las rutas de imagen: una llamada colgada se comía el presupuesto entero y el request moría en 504
 **sin llegar nunca al respaldo**.
 
+⚠️ **Y el timeout solo no alcanzaba: el cliente de OpenAI va con `maxRetries: 0`, y Gemini también
+lleva tope** (2026-12-01). Medido en producción: `generate-image` de anuncios murió en `Task timed
+out after 300 seconds` y el usuario vio el spinner congelado y después "se perdió la conexión". Dos
+agujeros: (1) el SDK de OpenAI **reintenta los timeouts 2 veces por su cuenta**, así que la imagen
+"de 90 s" eran 270 s por intento, y el bucle hacía 3; (2) **el SDK de Google no tiene timeout por
+default** (`httpOptions.timeout`, por llamada: texto 90 s, imagen 60 s). Hoy un timeout **no se
+reintenta contra el mismo modelo** —`isPermanentOpenAiError` y `esTimeoutGemini`—: va de una al
+respaldo. Los topes están dimensionados para que el peor caso de `generate-image` (todo colgado)
+sume 290 s; **subir uno es bajar otro** (la cuenta está en `lib/gemini.ts`).
+
 ⚠️ **El diseño de los schemas cuenta con esto:** lo que el modelo DEBE llenar se declara
 `.nullable()`, no `.nullish()` (ver las leyes de más abajo).
 
@@ -228,7 +238,7 @@ decisión con su medición detrás. Y **no se cargan solas**: hay que leerlas.
 | `app/api/generador-anuncios/**`, `tools/generador-anuncios/**`, `lib/prompts/step5.md`, `lib/anuncios/**` | `agents/anuncios.md` |
 | `lib/landing-v2/**`, `lib/landing/**`, `app/api/generador-landing/**`, `app/api/landing-v2/**`, `tools/generador-landing/**`, `components/views/landing/**` | `agents/landing.md` |
 | `apps/worker/**`, `packages/shared/{db,prescore,keywords,ficha-tienda}.ts`, `app/api/buscador-productos/**`, `lib/fichas/**`, `lib/client/http/buscador.ts`, `components/views/buscador/**` | `agents/buscador-productos.md` |
-| `lib/whop.ts`, `packages/shared/plans.ts`, `lib/credits.ts`, `lib/gen-quota.ts`, `app/cuenta/**`, `app/admin/**`, `app/suscripcion/**` | `agents/suscripcion-whop.md` |
+| `lib/whop.ts`, `packages/shared/plans.ts`, `lib/credits.ts`, `lib/gen-quota.ts`, `app/cuenta/**`, `app/admin/**`, `app/suscripcion/**`, `lib/cortesia-empire.ts`, `lib/invitacion-link.ts`, `lib/enlace-acceso.ts`, `app/(auth)/{registro,recuperar,nueva-contrasena,entrar-con-enlace}/**` | `agents/suscripcion-whop.md` |
 | `lib/calculadora-costos/**`, `tools/calculadora-costos/**`, `app/api/calculadora-costos/**`, `components/views/calculadora/**` | `agents/calculadora-costos.md` |
 
 ⚠️ **`agents/video-ads.md` tiene 356 KB y su encabezado es un aviso de REINICIO** (commit

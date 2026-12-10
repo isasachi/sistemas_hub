@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { getUser } from "@/lib/supabase/server";
 import { getAccess } from "@/lib/whop";
 import { getProfile } from "@/lib/user-settings";
-import { isAdmin } from "@/lib/roles";
+import { panelRole } from "@/lib/roles";
 import { AppShell } from "@/components/shell/AppShell";
 import { planResumen } from "@/lib/plan-resumen";
 
@@ -39,7 +39,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const access = await getAccess(user.id, user.email);
   if (!access) redirect("/suscripcion");
 
-  const [perfil, admin] = await Promise.all([getProfile(user.id), isAdmin(user.id, user.email)]);
+  // `admin` abre el enlace al panel: lo ven admin y gestor (el panel tiene su propio gate).
+  const [perfil, admin] = await Promise.all([
+    getProfile(user.id),
+    panelRole(user.id, user.email).then(Boolean),
+  ]);
 
   return (
     <AppShell

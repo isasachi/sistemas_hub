@@ -1,10 +1,17 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers({ origin: 'https://hub.test' }),
+}))
+vi.mock('@/lib/cortesia-empire', () => ({
+  crearInvitaciones: vi.fn(async (n: number) => Array.from({ length: n }, (_, i) => `codigo-${i}`)),
+  revocarInvitacion: vi.fn().mockResolvedValue(true),
+}))
 vi.mock('@/lib/supabase/server', () => ({ getUser: vi.fn() }))
 vi.mock('@/lib/roles', async (orig) => ({
   ...(await orig<typeof import('@/lib/roles')>()),
-  currentAdmin: vi.fn(),
+  currentStaff: vi.fn(),
   setRole: vi.fn().mockResolvedValue(undefined),
 }))
 vi.mock('@/lib/credits', () => ({
@@ -21,8 +28,11 @@ vi.mock('@/lib/admin', async (orig) => ({
   quitarCortesia: vi.fn().mockResolvedValue(true),
 }))
 
-import { cambiarRol, otorgarAcceso, revocarAcceso, ajustarCreditos } from './actions'
-import { currentAdmin, setRole, isBootstrapAdmin } from '@/lib/roles'
+import {
+  cambiarRol, otorgarAcceso, revocarAcceso, ajustarCreditos, generarInvitaciones, anularInvitacion,
+} from './actions'
+import { crearInvitaciones, revocarInvitacion } from '@/lib/cortesia-empire'
+import { currentStaff, setRole, isBootstrapAdmin, toRole } from '@/lib/roles'
 import { setCreditBonus } from '@/lib/credits'
 import { otorgarCortesia, quitarCortesia, manualMembershipId } from '@/lib/admin'
 
@@ -32,11 +42,13 @@ const fd = (campos: Record<string, string>) => {
   return f
 }
 
-const escrituras = () => [setRole, setCreditBonus, otorgarCortesia, quitarCortesia]
+const escrituras = () => [
+  setRole, setCreditBonus, otorgarCortesia, quitarCortesia, crearInvitaciones, revocarInvitacion,
+]
 
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.mocked(currentAdmin).mockResolvedValue({ id: 'admin-1', email: 'jefe@jrhub.pe' })
+  vi.mocked(currentStaff).mockResolvedValue({ id: 'admin-1', email: 'jefe@jrhub.pe', role: 'admin' })
 })
 
 /**
@@ -46,13 +58,16 @@ beforeEach(() => {
  * (AGENTS.md), así que esto NO está cubierto por ninguna otra capa.
  */
 describe('sin rol de admin no se escribe nada', () => {
-  beforeEach(() => vi.mocked(currentAdmin).mockResolvedValue(null))
+  beforeEach(() => vi.mocked(currentStaff).mockResolvedValue(null))
 
   it.each([
     ['rol', () => cambiarRol({}, fd({ userId: 'v', role: 'admin' }))],
     ['acceso', () => otorgarAcceso({}, fd({ userId: 'v', tier: '3' }))],
     ['revocar', () => revocarAcceso({}, fd({ userId: 'v' }))],
     ['créditos', () => ajustarCreditos({}, fd({ userId: 'v', bonus: '999' }))],
+    // Generar un link ES regalar Empire: sin rol, ni uno.
+    ['invitaciones', () => generarInvitaciones({}, fd({ cantidad: '10' }))],
+    ['revocar invitación', () => anularInvitacion({}, fd({ codigo: 'x' }))],
   ])('%s', async (_caso, correr) => {
     expect((await correr()).error).toMatch(/permiso/i)
     for (const escritura of escrituras()) expect(escritura).not.toHaveBeenCalled()
@@ -82,6 +97,61 @@ describe('rol', () => {
     await cambiarRol({}, fd({ userId: 'otro', role: 'superadmin' }))
     expect(setRole).toHaveBeenCalledWith('otro', 'operador')
   })
+
+  it('el admin puede nombrar gestor a otro', async () => {
+    expect((await cambiarRol({}, fd({ userId: 'otro', role: 'gestor' }))).ok).toBeTruthy()
+    expect(setRole).toHaveBeenCalledWith('otro', 'gestor')
+  })
+
+  // Pasar a gestor TAMBIÉN es quitarse el admin: lo bloquea la misma guarda.
+  it('el admin no se baja a sí mismo a gestor', async () => {
+    expect((await cambiarRol({}, fd({ userId: 'admin-1', role: 'gestor' }))).error).toMatch(/ti mismo/i)
+    expect(setRole).not.toHaveBeenCalled()
+  })
+
+  it('toRole reconoce los tres roles y nada más', () => {
+    expect(toRole('admin')).toBe('admin')
+    expect(toRole('gestor')).toBe('gestor')
+    expect(toRole('operador')).toBe('operador')
+    expect(toRole('Admin')).toBe('operador')
+    expect(toRole(null)).toBe('operador')
+  })
+})
+
+/**
+ * ⚠️ El gestor está debajo del admin: entra al panel y hace TODO lo demás, pero no
+ * toca roles. Si pudiera, se nombraría admin a sí mismo y la diferencia no existiría.
+ * El formulario de rol ni se le pinta, pero el action es un endpoint público: el
+ * bloqueo que cuenta es el de acá.
+ */
+describe('gestor', () => {
+  beforeEach(() =>
+    vi.mocked(currentStaff).mockResolvedValue({ id: 'gestor-1', email: 'g@jrhub.pe', role: 'gestor' }))
+
+  it.each([
+    ['ascenderse a admin', 'gestor-1', 'admin'],
+    ['ascender a otro', 'otro', 'admin'],
+    ['degradar a un admin', 'admin-1', 'operador'],
+    ['nombrar otro gestor', 'otro', 'gestor'],
+  ])('no puede %s', async (_caso, userId, role) => {
+    expect((await cambiarRol({}, fd({ userId, role }))).error).toMatch(/permiso/i)
+    expect(setRole).not.toHaveBeenCalled()
+  })
+
+  it('otorga acceso de cortesía', async () => {
+    expect((await otorgarAcceso({}, fd({ userId: 'v', tier: '3' }))).ok).toBeTruthy()
+    expect(otorgarCortesia).toHaveBeenCalledWith('v', 3, null)
+  })
+
+  it('revoca cortesía', async () => {
+    expect((await revocarAcceso({}, fd({ userId: 'v' }))).ok).toBeTruthy()
+    expect(quitarCortesia).toHaveBeenCalledWith('v')
+  })
+
+  it('ajusta créditos', async () => {
+    expect((await ajustarCreditos({}, fd({ userId: 'v', bonus: '20' }))).ok).toBeTruthy()
+    expect(setCreditBonus).toHaveBeenCalledWith('v', 20)
+  })
 })
 
 describe('acceso de cortesía', () => {
@@ -94,8 +164,21 @@ describe('acceso de cortesía', () => {
 
   it('otorga el plan pedido', async () => {
     expect((await otorgarAcceso({}, fd({ userId: 'v', tier: '3' }))).ok).toBeTruthy()
-    expect(otorgarCortesia).toHaveBeenCalledWith('v', 3)
+    expect(otorgarCortesia).toHaveBeenCalledWith('v', 3, null)
   })
+
+  // "Vence el 12" = el 12 todavía entra: fin del día en Lima (UTC-5), no medianoche UTC.
+  it('con fecha, vence al terminar ese día en Lima', async () => {
+    const r = await otorgarAcceso({}, fd({ userId: 'v', tier: '3', vence: '2099-12-12' }))
+    expect(r.ok).toMatch(/hasta el 2099-12-12/)
+    expect(otorgarCortesia).toHaveBeenCalledWith('v', 3, '2099-12-13T04:59:59.000Z')
+  })
+
+  it.each(['2020-01-01', '2099-02-30', '12/12/2099', '2099-13-01'])(
+    'rechaza el vencimiento %s sin escribir', async (vence) => {
+      expect((await otorgarAcceso({}, fd({ userId: 'v', tier: '3', vence }))).error).toBeTruthy()
+      expect(otorgarCortesia).not.toHaveBeenCalled()
+    })
 
   it('revoca', async () => {
     expect((await revocarAcceso({}, fd({ userId: 'v' }))).ok).toBeTruthy()
@@ -151,5 +234,32 @@ describe('admin de arranque por env', () => {
     vi.stubEnv('ADMIN_EMAILS', '')
     expect(isBootstrapAdmin('jefe@jrhub.pe')).toBe(false)
     vi.unstubAllEnvs()
+  })
+})
+
+describe('invitaciones Empire', () => {
+  it('genera N links con el origen del request y anota quién los creó', async () => {
+    const r = await generarInvitaciones({}, fd({ cantidad: '3' }))
+    expect(crearInvitaciones).toHaveBeenCalledWith(3, 'admin-1')
+    expect(r.links).toEqual([
+      'https://hub.test/registro/empire?codigo=codigo-0',
+      'https://hub.test/registro/empire?codigo=codigo-1',
+      'https://hub.test/registro/empire?codigo=codigo-2',
+    ])
+  })
+
+  it.each(['0', '51', '2.5', 'diez', ''])('rechaza la cantidad %s sin generar', async (cantidad) => {
+    expect((await generarInvitaciones({}, fd({ cantidad }))).error).toBeTruthy()
+    expect(crearInvitaciones).not.toHaveBeenCalled()
+  })
+
+  it('el gestor también genera (ya otorga cortesías)', async () => {
+    vi.mocked(currentStaff).mockResolvedValue({ id: 'gestor-1', email: 'g@jrhub.pe', role: 'gestor' })
+    expect((await generarInvitaciones({}, fd({ cantidad: '1' }))).links).toHaveLength(1)
+  })
+
+  it('no dice que revocó cuando el link ya estaba usado', async () => {
+    vi.mocked(revocarInvitacion).mockResolvedValueOnce(false)
+    expect((await anularInvitacion({}, fd({ codigo: 'x' }))).error).toMatch(/ya se usó/)
   })
 })

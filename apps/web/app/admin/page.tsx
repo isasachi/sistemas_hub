@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { Search, ShieldCheck, Gift } from "lucide-react";
+import { Search, ShieldCheck, Gift, Ticket } from "lucide-react";
 import { PLANS } from "@ph/shared";
 import { listUsuarios, consumo, type AdminUser } from "@/lib/admin";
+import { ROLE_LABEL } from "@/lib/roles";
 import { Button, Input, Meter } from "@/components/ds";
 import { ESTADO, fecha, Card, Insignia, EstadoBadge } from "./ui";
 
@@ -49,9 +50,14 @@ export default async function AdminPage({
       <header className="mb-2 flex flex-col gap-2">
         <p className="text-label font-bold uppercase tracking-[0.14em] text-ink-subtle">Administración</p>
         <h1 className="m-0 text-h1 tracking-[-0.02em]">Usuarios</h1>
-        <p className="text-body text-ink-muted tnum">
-          {usuarios.length} en total · {conAcceso} con acceso al hub
-        </p>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <p className="text-body text-ink-muted tnum">
+            {usuarios.length} en total · {conAcceso} con acceso al hub
+          </p>
+          <Button href="/admin/invitaciones" variant="secondary" size="md" icon={<Ticket className="h-4 w-4" aria-hidden />}>
+            Invitaciones Empire
+          </Button>
+        </div>
       </header>
 
       {/* ── Consumo: la única visibilidad que existe del costo real ───────────── */}
@@ -138,9 +144,9 @@ export default async function AdminPage({
                           {u.fullName && (
                             <span className="text-caption text-ink-subtle">{u.fullName}</span>
                           )}
-                          {u.role === "admin" && (
+                          {u.role !== "operador" && (
                             <Insignia tono="ok">
-                              <ShieldCheck className="h-3 w-3" aria-hidden /> Admin
+                              <ShieldCheck className="h-3 w-3" aria-hidden /> {ROLE_LABEL[u.role]}
                             </Insignia>
                           )}
                           {u.creditBonus > 0 && (

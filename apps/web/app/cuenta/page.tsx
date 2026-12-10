@@ -6,7 +6,7 @@ import { getUser } from "@/lib/supabase/server";
 import { getAccess, type Access } from "@/lib/whop";
 import { creditStatus, type CreditStatus } from "@/lib/credits";
 import { getProfile, getKieKey, maskKey } from "@/lib/user-settings";
-import { isAdmin } from "@/lib/roles";
+import { panelRole } from "@/lib/roles";
 import { planResumen } from "@/lib/plan-resumen";
 import { AppShell } from "@/components/shell/AppShell";
 import { PerfilForm, AvatarForm, KieKeyForm, CancelarForm } from "./Formularios";
@@ -126,7 +126,9 @@ function PlanActual({ access }: { access: Access }) {
           nuevo": el aviso de arriba ya da la fecha y dice qué pasa después. */}
       {access.renewalPeriodEnd && !access.bajaA && (
         <p className="mt-4 border-t border-line pt-3 text-small text-ink-subtle">
-          {access.status === "canceling" ? "Termina el " : "Se renueva el "}
+          {access.cortesia
+            ? "Tu acceso de cortesía vence el "
+            : access.status === "canceling" ? "Termina el " : "Se renueva el "}
           <span className="font-bold text-ink">{fecha.instante(access.renewalPeriodEnd)}</span>
         </p>
       )}
@@ -351,7 +353,8 @@ export default async function CuentaPage() {
 
   // Con plan, dentro del armazón del hub: Mi cuenta es una página más.
   if (access) {
-    const admin = await isAdmin(user.id, user.email);
+    // El enlace al panel lo ven admin y gestor (el panel tiene su propio gate).
+    const admin = Boolean(await panelRole(user.id, user.email));
     return (
       <AppShell
         usuario={{ nombre: perfil.fullName ?? user.email ?? "Cuenta", email: user.email, avatarUrl: perfil.avatarUrl, admin }}

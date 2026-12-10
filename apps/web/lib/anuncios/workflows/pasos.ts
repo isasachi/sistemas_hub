@@ -167,8 +167,8 @@ export async function generarPieza(piezaId: string, owner: CreditOwner | null): 
   try {
     const { lote, ficha } = await cargar(pieza.lote_id)
     if (!pieza.casillas) throw new Error('la pieza llegó sin casillas')
-    // Créditos + backstop + tope por pieza, ANTES de gastar. El dueño se resolvió al crear el lote.
-    const q = await checkGenQuota(pieza.id, 'anuncios-image', owner)
+    // Créditos ANTES de gastar. El dueño se resolvió al crear el lote.
+    const q = await checkGenQuota('anuncios-image', owner)
     if (q.blocked) {
       const body = (await q.blocked.json().catch(() => ({}))) as { error?: string }
       await updatePieza(pieza.id, { estado: 'error', error: body.error ?? 'Te quedaste sin créditos para este anuncio.' })
@@ -225,7 +225,7 @@ export async function ajustarPieza(piezaId: string, instruccion: string, owner: 
   if (!pieza || !pieza.imagen_url) return 'error'
   try {
     const { lote, ficha } = await cargar(pieza.lote_id)
-    const q = await checkGenQuota(pieza.id, 'anuncios-image', owner)
+    const q = await checkGenQuota('anuncios-image', owner)
     if (q.blocked) {
       const body = (await q.blocked.json().catch(() => ({}))) as { error?: string }
       await updatePieza(pieza.id, { estado: 'listo', error: body.error ?? 'No te quedan créditos para ajustar.' })
@@ -270,7 +270,7 @@ export async function pasoReferencia(loteId: string, piezaId: string, instruccio
     const r = instruccion === null ? await generateAd(session, {}, ctx) : await refineAd(session, instruccion, ctx)
     await updatePieza(piezaId, {
       estado: 'listo', imagen_url: r.imageUrl, error: null,
-      ajustes_restantes: instruccion === null ? (r.regensLeft ?? AJUSTES_POR_ANUNCIO) : Math.max(0, pieza.ajustes_restantes - 1),
+      ajustes_restantes: instruccion === null ? AJUSTES_POR_ANUNCIO : Math.max(0, pieza.ajustes_restantes - 1),
     })
     return 'listo'
   } catch (e) {

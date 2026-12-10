@@ -15,6 +15,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
  */
 
 const llamadas: string[] = []
+let falloGoogle: Error | null = null
+let ultimoConfig: { httpOptions?: { timeout?: number } } | undefined
 
 vi.mock('./llm-openai', () => ({
   openaiGenerateImage: vi.fn(async () => { llamadas.push('openai:sunburst'); return 'B64_OPENAI' }),
@@ -23,8 +25,10 @@ vi.mock('./llm-openai', () => ({
 vi.mock('@google/genai', () => ({
   GoogleGenAI: class {
     models = {
-      generateContent: async ({ model }: { model: string }) => {
+      generateContent: async ({ model, config }: { model: string; config?: typeof ultimoConfig }) => {
         llamadas.push(`google:${model}`)
+        ultimoConfig = config
+        if (falloGoogle) throw falloGoogle
         return { candidates: [{ content: { parts: [{ inlineData: { data: `B64_${model}` } }] } }] }
       },
     }
@@ -37,6 +41,8 @@ const { openaiGenerateImage } = await import('./llm-openai')
 
 beforeEach(() => {
   llamadas.length = 0
+  falloGoogle = null
+  ultimoConfig = undefined
   vi.mocked(openaiGenerateImage).mockImplementation(async () => { llamadas.push('openai:sunburst'); return 'B64_OPENAI' })
 })
 
@@ -83,6 +89,28 @@ describe('la placa de zona de landing', () => {
     expect(llamadas).toEqual([`google:${NANO_BANANA_2}`])
     expect(llamadas).not.toContain('openai:sunburst')
     expect(out).toBe(`B64_${NANO_BANANA_2}`)
+  })
+})
+
+describe('un Gemini COLGADO no se reintenta', () => {
+  // El SDK de Google no tenía timeout: un Gemini que no contestaba se comía los 300 s de la ruta
+  // (medido el 2026-12-01). Con el tope puesto, el timeout llega como `AbortError`, y repetirlo
+  // contra el mismo modelo son otros 60 s que la ruta no tiene.
+  it('un timeout tira de una, sin gastar los otros intentos', async () => {
+    falloGoogle = Object.assign(new Error('This operation was aborted'), { name: 'AbortError' })
+    await expect(geminiGenerateImage(NANO_BANANA_2, [{ text: 'x' }], 3)).rejects.toThrow('aborted')
+    expect(llamadas).toEqual([`google:${NANO_BANANA_2}`])
+  })
+
+  it('un fallo que NO es timeout sí gasta sus intentos', async () => {
+    falloGoogle = new Error('503 UNAVAILABLE')
+    await expect(geminiGenerateImage(NANO_BANANA_2, [{ text: 'x' }], 3)).rejects.toThrow('503')
+    expect(llamadas).toHaveLength(3)
+  })
+
+  it('el pedido lleva el tope: sin él, el SDK es un fetch pelado', async () => {
+    await geminiGenerateImage(NANO_BANANA_2, [{ text: 'x' }], 1)
+    expect(ultimoConfig?.httpOptions?.timeout).toBeGreaterThan(0)
   })
 })
 

@@ -36,14 +36,16 @@ export class AnunciosError extends Error {
 
 const MAX_IMG = 10 * 1024 * 1024
 
-/** Cuota + créditos ANTES de generar. Tira el mismo cuerpo/status que devolvía la ruta. */
-export async function gate(sessionId: string, kind: string, ctx: Ctx): Promise<number | null> {
-  const q = await checkGenQuota(sessionId, kind, ctx.owner)
+/**
+ * Créditos ANTES de generar (el único límite del hub desde 2026-11-23, ver `lib/gen-quota.ts`).
+ * Tira el mismo cuerpo/status que devolvía la ruta.
+ */
+export async function gate(kind: string, ctx: Ctx): Promise<void> {
+  const q = await checkGenQuota(kind, ctx.owner)
   if (q.blocked) {
     const body = (await q.blocked.json().catch(() => ({}))) as Record<string, unknown>
     throw new AnunciosError(typeof body.error === 'string' ? body.error : 'Llegaste al límite.', q.blocked.status, body)
   }
-  return q.regensLeft
 }
 const record = (sessionId: string, kind: string, ctx: Ctx) => recordGenQuota(sessionId, kind, ctx.userId)
 
@@ -72,7 +74,7 @@ export function researchOf(s: SessionResponse): MarketResearch | null {
 /** `subida`: la URL de la referencia cuando el navegador ya la subió al bucket (no se vuelve a subir). */
 export async function analyzeReference(s: SessionResponse, ref: Img, precision: string, ctx: Ctx, subida?: string): Promise<{ analysis: ReferenceAnalysis; referenceUrl: string }> {
   if (ref.bytes.length > MAX_IMG) throw new AnunciosError('La imagen pesa más de 10 MB')
-  await gate(s.id, 'anuncios-reference', ctx)
+  await gate('anuncios-reference', ctx)
   const [referenceUrl, { output, model }] = await Promise.all([
     subida ?? uploadToStorage(s.id, ref.bytes, ref.mimeType, 'reference'),
     // El análisis es la base de TODO lo que sigue, así que ahí es donde más cuesta un modelo
@@ -171,7 +173,7 @@ export async function analyzeProduct(s: SessionResponse, i: ProductInput, ctx: C
   if (!s.reference_analysis) throw new AnunciosError('Completa el paso anterior primero', 409)
   if (!i.productName || !i.whatItDoes || !i.targetAudience) throw new AnunciosError('Faltan datos del producto')
   if (i.product.bytes.length > MAX_IMG) throw new AnunciosError('La foto del producto pesa más de 10 MB')
-  await gate(s.id, 'anuncios-product', ctx)
+  await gate('anuncios-product', ctx)
   const refAnalysis = ReferenceAnalysisSchema.parse(s.reference_analysis)
 
   const [productUrl, logoUrl, { output, model }, research] = await Promise.all([
@@ -324,7 +326,7 @@ export function copyCorrection(c: CopyVersions): string | null {
 export async function generateCopy(s: SessionResponse, precision: string, ctx: Ctx): Promise<{ copyVersions: CopyVersions; research: MarketResearch | null }> {
   if (s.step < 2 || !s.reference_url) throw new AnunciosError('Completa los pasos anteriores primero', 409)
   if (!s.product_name || !s.what_it_does || !s.target_audience) throw new AnunciosError('Faltan datos del producto', 409)
-  await gate(s.id, 'anuncios-copy', ctx)
+  await gate('anuncios-copy', ctx)
 
   const refAnalysis = ReferenceAnalysisSchema.parse(s.reference_analysis)
   const productScan = ProductScanSchema.parse(s.product_scan)
@@ -385,16 +387,16 @@ export async function confirmCopy(s: SessionResponse, version: 'A' | 'B'): Promi
 export type AdStage = 'loading_images' | 'building_prompt' | 'generating' | 'uploading'
 
 /**
- * `gated`: la ruta SSE hace el `gate` ANTES de abrir el stream (para poder responder un 429 de
- * verdad) y lo pasa acá; el chat no lo pasa y el gate corre adentro.
+ * `gated`: el caller ya hizo el `gate` ANTES (p. ej. una ruta SSE que necesita responder un 429 de
+ * verdad antes de abrir el stream); sin él, el gate corre adentro.
  */
 export async function generateAd(
   s: SessionResponse,
-  opts: { precision?: string; onStage?: (stage: AdStage) => void; gated?: { regensLeft: number | null } },
+  opts: { precision?: string; onStage?: (stage: AdStage) => void; gated?: boolean },
   ctx: Ctx,
-): Promise<{ imageUrl: string; regensLeft: number | null }> {
+): Promise<{ imageUrl: string }> {
   if (!s.reference_url || !s.product_url || !s.confirmed_copy) throw new AnunciosError('Falta elegir el copy antes de generar el anuncio', 409)
-  const regensLeft = opts.gated ? opts.gated.regensLeft : await gate(s.id, 'anuncios-image', ctx)
+  if (!opts.gated) await gate('anuncios-image', ctx)
 
   const refAnalysis = ReferenceAnalysisSchema.parse(s.reference_analysis)
   const productScan = ProductScanSchema.parse(s.product_scan)
@@ -466,14 +468,14 @@ export async function generateAd(
   const imageUrl = await uploadToStorage(s.id, out.data, out.mediaType, 'result')
   await updateSession(s.id, { step: 5, edit_instruction: editInstruction, image_url: imageUrl })
   await record(s.id, 'anuncios-image', ctx)
-  return { imageUrl, regensLeft }
+  return { imageUrl }
 }
 
 /** Regenera sobre el anuncio ya hecho. `refinePrompt` trae sus tres candados (identidad, zona+paleta, tipografía). */
-export async function refineAd(s: SessionResponse, feedback: string, ctx: Ctx): Promise<{ imageUrl: string; regensLeft: number | null }> {
+export async function refineAd(s: SessionResponse, feedback: string, ctx: Ctx): Promise<{ imageUrl: string }> {
   if (!s.image_url || !s.reference_url || !s.product_url) throw new AnunciosError('Todavía no hay una imagen que ajustar', 409)
   if (feedback.length > 1000) throw new AnunciosError('feedback max 1000 chars')
-  const regensLeft = await gate(s.id, 'anuncios-image', ctx)
+  await gate('anuncios-image', ctx)
 
   const [ref, product, logo, result] = await Promise.all([
     fetchAsBase64(s.reference_url),
@@ -498,5 +500,5 @@ export async function refineAd(s: SessionResponse, feedback: string, ctx: Ctx): 
   const imageUrl = await uploadToStorage(s.id, out.data, out.mediaType, `result-${Date.now()}`)
   await updateSession(s.id, { image_url: imageUrl })
   await record(s.id, 'anuncios-image', ctx)
-  return { imageUrl, regensLeft }
+  return { imageUrl }
 }

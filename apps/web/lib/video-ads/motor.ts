@@ -14,7 +14,7 @@ import { getVideoSession, updateVideoSession, claimFreshLotes } from './db'
 import { fetchAsBase64, headStorageFile, PayloadTooLargeError, uploadToStorage } from '@/lib/storage'
 import { geminiCallStructured, geminiGenerateImage, NANO_BANANA_PRO } from '@/lib/gemini'
 import { openaiGenerateImage } from '@/lib/llm-openai'
-import { checkGenQuota, checkGlobalBackstop, recordGenQuota } from '@/lib/gen-quota'
+import { checkGenQuota, recordGenQuota } from '@/lib/gen-quota'
 import { ForensicReportSchema } from './types'
 import { buildForensicInstruction, repairCutTiming, normalizarCamara, normalizarHechos, MIN_VISIBLE_SEG } from './forensic'
 import { callVideoAds, VIDEO_SYSTEM_PROMPT } from './llm'
@@ -63,7 +63,7 @@ const FORENSE_REINTENTOS = 1
  * cuerpo (la ruta valida el JSON ahí; un workflow pasa la URL ya guardada).
  */
 export async function analizarReferencia(id: string, userId: string | null, leerUrl: () => Promise<Resultado<string>>): Promise<Resultado<{ analysis: unknown }>> {
-  const { blocked } = await checkGenQuota(id, 'video-forensic')
+  const { blocked } = await checkGenQuota('video-forensic')
   if (blocked) return bloqueo(blocked)
 
   const session = await getVideoSession(id, userId)
@@ -161,7 +161,7 @@ export async function construirPersonaje(id: string, userId: string | null, char
     return { ok: true, data: { avatarUrl: session.avatar_url, consistencyBlock: session.consistency_block, voiceProfile: session.voice_profile } }
   }
 
-  const { blocked } = await checkGenQuota(id, 'video-character')
+  const { blocked } = await checkGenQuota('video-character')
   if (blocked) return bloqueo(blocked)
 
   try {
@@ -224,7 +224,7 @@ async function avatarConRespaldo(prompt: string): Promise<string> {
 // ─── FASE 2: la plantilla ────────────────────────────────────────────────────
 
 export async function extraerPlantilla(id: string, userId: string | null): Promise<Resultado<{ template: unknown }>> {
-  const { blocked } = await checkGenQuota(id, 'video-template')
+  const { blocked } = await checkGenQuota('video-template')
   if (blocked) return bloqueo(blocked)
 
   const session = await getVideoSession(id, userId)
@@ -282,7 +282,7 @@ export async function extraerPlantilla(id: string, userId: string | null): Promi
 // ─── FASE 3: el guion adaptado ───────────────────────────────────────────────
 
 export async function adaptarGuion(id: string, userId: string | null): Promise<Resultado<{ adapted: AdaptedScript }>> {
-  const { blocked } = await checkGenQuota(id, 'video-adapt')
+  const { blocked } = await checkGenQuota('video-adapt')
   if (blocked) return bloqueo(blocked)
 
   const session = await getVideoSession(id, userId)
@@ -459,20 +459,12 @@ export async function generarLotes(id: string, userId: string | null, resume: bo
   const pendientes = seed.filter((l) => !l.taskId)
   if (!pendientes.length) return { ok: true, data: { lotes: seed } }
 
-  // BYOK: la key se resuelve ANTES de tocar la cuota (al revés se perdería una generación por no
-  // haber cargado la key).
+  // BYOK: sin key no se crea ninguna tarea (la primera llamada a KIE moriría con 401).
   const kieKey = await obtenerKey()
   if (!kieKey) return falla(400, SIN_KEY)
 
-  // El backstop global diario aplica SIEMPRE que se vaya a llamar a KIE. El `blocked` ya trae el
-  // mensaje correcto para cada capa: se devuelve tal cual.
-  if (reanuda) {
-    const { blocked } = await checkGlobalBackstop()
-    if (blocked) return bloqueo(blocked)
-  } else {
-    const { blocked } = await checkGenQuota(id, 'video-generation')
-    if (blocked) return bloqueo(blocked)
-  }
+  // Sin gate de cuota (2026-11-23): el video no gasta créditos del plan y ya no hay tope per-step
+  // ni backstop diario (ver gen-quota.ts). El render lo paga el usuario con su propia key de KIE.
 
   // Había taskId pagados pero NO es una reanudación: se abandonan, y abandonarlos EN SILENCIO es la
   // clase de fallo que el rescate existe para evitar — quedan logueados con el id de sesión.
@@ -522,7 +514,7 @@ export async function generarLotes(id: string, userId: string | null, resume: bo
       const taskId = await createVideoTask({ images: insumos.images, prompt, durationSec }, kieKey)
       creados++
       lotes.push({ ...lote, duracionSeg: durationSec, prompt, taskId, status: 'waiting', videoUrl: null, failMsg: null })
-      // Fila por lote: visibilidad del costo real y backstop global diario.
+      // Fila por lote: visibilidad del costo real. No topa nada.
       await recordGenQuota(id, 'video-render', userId)
     }
   } catch (err) {
@@ -632,8 +624,8 @@ export async function sondearLotes(id: string, userId: string | null, obtenerKey
 
 /**
  * Re-renderiza UN lote con los MISMOS insumos que `generarLotes`: mismo prompt, misma huella, solo
- * cambia el sorteo del modelo. Pagado con la key del USUARIO, sin gate per-video (solo el backstop
- * global). El reparto tiene que coincidir con lo guardado.
+ * cambia el sorteo del modelo. Pagado con la key del USUARIO, sin tope (el video no gasta créditos
+ * del plan). El reparto tiene que coincidir con lo guardado.
  */
 export async function rehacerLote(id: string, userId: string | null, n: number, obtenerKey: ObtenerKey): Promise<Resultado<{ lotes: Lote[] }>> {
   const session = await getVideoSession(id, userId)
@@ -657,11 +649,8 @@ export async function rehacerLote(id: string, userId: string | null, n: number, 
     return falla(400, err instanceof Error ? err.message : 'No se pudo armar el lote')
   }
 
-  // BYOK: la key ANTES del backstop, para no escribir cuota por una llamada que moriría en 401.
   const kieKey = await obtenerKey()
   if (!kieKey) return falla(400, SIN_KEY)
-  const { blocked } = await checkGlobalBackstop()
-  if (blocked) return bloqueo(blocked)
 
   let taskId: string
   try {

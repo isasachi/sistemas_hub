@@ -19,7 +19,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { message } = (await req.json().catch(() => ({}))) as { message?: UIMessage }
   if (!message || message.role !== 'user') return NextResponse.json({ error: 'Mensaje inválido' }, { status: 400 })
   try {
-    await gate(id, CHAT_KIND, row.ctx)
+    await gate(CHAT_KIND, row.ctx)
   } catch (e) { return errorResponse(e) }
 
   const agent = createLandingAgent(row.session, row.ctx)

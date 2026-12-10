@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import { ChevronDown } from "lucide-react";
 import { Button, Input, StatusLine } from "@/components/ds";
 import { TIERS, PLANS } from "@ph/shared";
+import { ROLES, ROLE_LABEL } from "@/lib/role-defs";
 import {
   cambiarRol, otorgarAcceso, revocarAcceso, ajustarCreditos,
   type FormState,
@@ -14,7 +15,10 @@ import {
 //
 // ⚠️ El `userId` viaja en un input oculto, y eso es correcto ACÁ: el objetivo de una
 // acción de administración es otra persona por definición. Lo que no puede venir del
-// cliente es el permiso, y eso lo resuelve `currentAdmin()` dentro de cada action.
+// cliente es el permiso, y eso lo resuelve `currentStaff()` dentro de cada action.
+//
+// `RolForm` solo se pinta para un admin, pero esconderlo es cosmético: lo que impide
+// que un gestor cambie roles es `puedeCambiarRoles` dentro de `cambiarRol`.
 
 const INICIAL: FormState = {};
 
@@ -64,7 +68,16 @@ function Guardar({
   );
 }
 
-export function AccesoForm({ userId, tierActual }: { userId: string; tierActual: number | null }) {
+export function AccesoForm({
+  userId,
+  tierActual,
+  venceActual,
+}: {
+  userId: string;
+  tierActual: number | null;
+  /** `YYYY-MM-DD` en Lima de la cortesía vigente, o null si no tiene plazo. */
+  venceActual: string | null;
+}) {
   const [otorgado, otorgar, pOtorgar] = useActionState(otorgarAcceso, INICIAL);
   const [revocado, revocar, pRevocar] = useActionState(revocarAcceso, INICIAL);
 
@@ -84,6 +97,10 @@ export function AccesoForm({ userId, tierActual }: { userId: string; tierActual:
               ))}
             </NativeSelect>
           </label>
+          <label className="flex flex-col gap-2">
+            <Etiqueta>Vence el (opcional)</Etiqueta>
+            <Input type="date" name="vence" defaultValue={venceActual ?? ""} className="tnum" />
+          </label>
           <Guardar pending={pOtorgar}>
             {tierActual ? "Cambiar cortesía" : "Otorgar acceso"}
           </Guardar>
@@ -98,6 +115,10 @@ export function AccesoForm({ userId, tierActual }: { userId: string; tierActual:
           </form>
         )}
       </div>
+      <p className="text-small text-ink-subtle">
+        Con fecha, deja de dar acceso al terminar ese día (hora de Lima). Sin fecha, no vence.
+        Volver a otorgar reemplaza la fecha.
+      </p>
       <Estado state={otorgado} />
       <Estado state={revocado} />
     </div>
@@ -158,8 +179,11 @@ export function RolForm({
         <label className="flex flex-col gap-2">
           <Etiqueta>Rol</Etiqueta>
           <NativeSelect name="role" defaultValue={role}>
-            <option value="operador" className="bg-panel text-ink">Operador</option>
-            <option value="admin" className="bg-panel text-ink">Administrador</option>
+            {ROLES.map((r) => (
+              <option key={r} value={r} className="bg-panel text-ink">
+                {ROLE_LABEL[r]}
+              </option>
+            ))}
           </NativeSelect>
         </label>
         <Guardar pending={pending}>Guardar</Guardar>

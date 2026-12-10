@@ -51,7 +51,7 @@ const session = (over: Partial<SessionResponse> = {}): SessionResponse => ({
 
 beforeEach(() => {
   vi.clearAllMocks()
-  m.checkGenQuota.mockResolvedValue({ blocked: null, regensLeft: 3 })
+  m.checkGenQuota.mockResolvedValue({ blocked: null, credits: null })
 })
 
 describe('schemas de salida', () => {
@@ -166,23 +166,23 @@ describe('cobro de imagen', () => {
     m.imagen.mockResolvedValue({ data: Buffer.from('img'), mediaType: 'image/png', model: 'gpt-image-2.5-sunburst' })
     const etapas: string[] = []
     const out = await generateAd(lista, { onStage: (e) => etapas.push(e) }, ctx)
-    expect(out).toEqual({ imageUrl: 'https://s/result', regensLeft: 3 })
+    expect(out).toEqual({ imageUrl: 'https://s/result' })
     // Imágenes ANTES del prompt: es un requisito (el ratio sale de los bytes) y la UI lo espeja.
     expect(etapas).toEqual(['loading_images', 'building_prompt', 'generating', 'uploading'])
-    expect(m.checkGenQuota).toHaveBeenCalledWith('s1', 'anuncios-image', null)
+    expect(m.checkGenQuota).toHaveBeenCalledWith('anuncios-image', null)
     expect(m.recordGenQuota).toHaveBeenCalledWith('s1', 'anuncios-image', 'u1')
   })
 
-  it('con `gated` no vuelve a consultar la cuota (la ruta SSE ya lo hizo)', async () => {
+  it('con `gated` no vuelve a consultar la cuota (el caller ya lo hizo)', async () => {
     m.reasoning.mockResolvedValue({ text: 'i', model: 'gemini' })
     m.imagen.mockResolvedValue({ data: Buffer.from('img'), mediaType: 'image/png', model: 'gpt-image-2.5-sunburst' })
-    await generateAd(lista, { gated: { regensLeft: 1 } }, ctx)
+    await generateAd(lista, { gated: true }, ctx)
     expect(m.checkGenQuota).not.toHaveBeenCalled()
     expect(m.recordGenQuota).toHaveBeenCalledTimes(1)
   })
 
   it('sin cuota no genera, y devuelve el mismo cuerpo y status que la ruta', async () => {
-    m.checkGenQuota.mockResolvedValue({ blocked: Response.json({ error: 'Sin créditos', credits: { restantes: 0 } }, { status: 429 }), regensLeft: 0 })
+    m.checkGenQuota.mockResolvedValue({ blocked: Response.json({ error: 'Sin créditos', credits: { restantes: 0 } }, { status: 429 }), credits: null })
     const e = await refineAd(lista, 'más claro', ctx).catch((x) => x)
     expect(e).toBeInstanceOf(AnunciosError)
     expect(e.status).toBe(429)

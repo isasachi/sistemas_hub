@@ -1,4 +1,4 @@
-import OpenAI, { toFile } from 'openai'
+import OpenAI, { APIConnectionTimeoutError, toFile } from 'openai'
 import type { ChatCompletionContentPart } from 'openai/resources/chat/completions'
 import { z } from 'zod'
 import type { Part } from '@google/genai'
@@ -31,9 +31,16 @@ const IMAGE_MODEL = 'gpt-image-2.5-sunburst'
 const TIMEOUT_TEXTO_MS = 30_000
 const TIMEOUT_IMAGEN_MS = 90_000
 
+// ⚠️ `maxRetries: 0` VA JUNTO CON EL TIMEOUT, y sin él el timeout no topa nada. El SDK reintenta
+// por su cuenta **2 veces** por default, y un timeout es uno de los errores que reintenta (ver
+// `makeRequest` en `node_modules/openai/client.js`): una llamada de imagen "de 90 s" eran en
+// realidad hasta 270 s, y el bucle de `openaiGenerateImage` la repetía 3 veces. Medido en
+// producción el 2026-12-01: `generate-image` de anuncios murió en `Task timed out after 300
+// seconds` y el usuario vio el spinner congelado y después "se perdió la conexión" — sin llegar
+// nunca al respaldo de Google. Los reintentos los hacen NUESTROS bucles, que se pueden leer.
 let _client: OpenAI | null = null
 function client(): OpenAI {
-  if (!_client) _client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
+  if (!_client) _client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, maxRetries: 0 })
   return _client
 }
 
@@ -157,7 +164,12 @@ export function stripNulls(v: unknown): unknown {
 // las corridas. Sin esta línea, `openaiGenerateImage` reintentaba tres veces un rechazo que no
 // puede cambiar: medido, 22s con maxRetries=1 contra 52s con maxRetries=3, todo tirado antes de
 // caer al respaldo — dentro de una ruta que además ya gastó su tiempo en la placa canónica.
+//
+// ⚠️ Un TIMEOUT también va de una al respaldo. El tope ya es ~4x el peor caso medido: quien no
+// respondió en ese tiempo está colgado, no lento, y repetirle la pregunta al mismo modelo son otros
+// 90 s del presupuesto de 300 s de la ruta que el respaldo ya no va a tener.
 export function isPermanentOpenAiError(e: unknown): boolean {
+  if (e instanceof APIConnectionTimeoutError) return true
   const err = e as { status?: number; code?: string } | undefined
   return (
     err?.code === 'insufficient_quota' ||
@@ -212,7 +224,7 @@ export async function openaiCallStructured<T>(
       }
       lastError = parsed.error
     } catch (e) {
-      if (isPermanentOpenAiError(e)) throw e // billing/cuota/auth → fail-fast → respaldo Gemini
+      if (isPermanentOpenAiError(e)) throw e // billing/cuota/auth/timeout → fail-fast
       lastError = e
     }
   }
@@ -249,7 +261,7 @@ export async function openaiGenerateImage(parts: Part[], maxRetries: number, opt
         if (b64) return b64
       }
     } catch (e) {
-      if (isPermanentOpenAiError(e)) throw e // billing/cuota/auth → fail-fast → respaldo Gemini
+      if (isPermanentOpenAiError(e)) throw e // billing/cuota/auth/moderación/timeout → respaldo Gemini
       lastError = e
     }
   }

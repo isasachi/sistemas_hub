@@ -61,7 +61,7 @@ export async function generarIdentidad(marcaId: string, owner: CreditOwner | nul
   try {
     const row = await cargar(marcaId)
     if (row.mockup_url) return 'listo' // un intento anterior del run ya la hizo
-    const q = await checkGenQuota(marcaId, 'branding-identidad', owner)
+    const q = await checkGenQuota('branding-identidad', owner)
     if (q.blocked) {
       await updateMarca(marcaId, { direccion_error: await motivoBloqueo(q.blocked, FALLO_DIRECCION) })
       return 'error'
@@ -114,7 +114,7 @@ export async function generarLogo(marcaId: string, logo: { id: string; opcion: n
     const row = await cargar(marcaId)
     if ((row.logos ?? []).some((l) => l.id === logo.id)) return 'listo'
     if (!row.mockup_url) throw new Error('la marca no tiene board')
-    const q = await checkGenQuota(logo.id, 'branding-logo', owner)
+    const q = await checkGenQuota('branding-logo', owner)
     if (q.blocked) {
       console.warn(`[branding] logo ${logo.id} bloqueado: ${await motivoBloqueo(q.blocked, 'sin créditos')}`)
       await logoAvance(marcaId, null)
@@ -159,7 +159,7 @@ export async function generarPieza(
     if (ya?.estado === 'listo' && ya.logoId === logoId) return 'listo'
     const logo = (row.logos ?? []).find((l) => l.id === logoId)
     if (!row.mockup_url || !logo) throw new Error('faltan el board o el logo')
-    const q = await checkGenQuota(marcaId, `branding-${clave}`, owner)
+    const q = await checkGenQuota(`branding-${clave}`, owner)
     if (q.blocked) {
       await piezaAvance(marcaId, clave, { ...base, estado: 'error', error: await motivoBloqueo(q.blocked, FALLO_PIEZA) }, true)
       return 'error'
@@ -226,7 +226,7 @@ export async function generarPiezaRebranding(id: string, clave: ClaveRebranding,
     const row = await getRebrandingInterno(id)
     if (!row) throw new FatalError(`rebranding ${id} no existe (¿se eliminó?)`)
     if (!row.uploaded_image_url || !row.brand_name) throw new Error('faltan la foto o el nombre nuevo')
-    const q = await checkGenQuota(id, `branding-${clave}`, owner)
+    const q = await checkGenQuota(`branding-${clave}`, owner)
     if (q.blocked) {
       await piezaAvance(id, clave, { ...base, estado: 'error', error: await motivoBloqueo(q.blocked, FALLO_REBRANDING) }, true)
       return 'error'

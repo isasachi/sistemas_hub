@@ -140,9 +140,9 @@ export async function guardar(ctx: { userId: string }, id: string, datos: Landin
   return obtener(ctx, id)
 }
 
-/** El motivo del tope (sin créditos, límite de cambios), antes de lanzar. */
+/** Sin créditos → el motivo, antes de lanzar. */
 async function chequearCupo(id: string, seccion: SectionId, owner: CreditOwner | null) {
-  const q = await checkGenQuota(id, sectionKind(seccion), owner)
+  const q = await checkGenQuota(sectionKind(seccion), owner)
   if (!q.blocked) return
   const body = (await q.blocked.json().catch(() => ({}))) as { error?: string }
   throw new LandingError(body.error ?? 'No te quedan generaciones para esta sección.', 429)

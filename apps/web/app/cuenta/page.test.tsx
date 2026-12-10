@@ -20,7 +20,7 @@ vi.mock('@/lib/user-settings', () => ({
 // Los formularios son client components con `useActionState`: se stubean para que
 // el test mida la lógica de la PÁGINA (qué bloques salen y con qué datos), que es
 // lo que decide si un usuario puede o no llegar a sus datos.
-vi.mock('@/lib/roles', () => ({ isAdmin: vi.fn().mockResolvedValue(false) }))
+vi.mock('@/lib/roles', () => ({ panelRole: vi.fn().mockResolvedValue(null) }))
 // El armazón del hub es un client component con su propio contexto (menú, ficha, trabajos): se
 // stubea dejando una marca, porque lo que se mide acá es CUÁNDO la página lo usa.
 vi.mock('@/components/shell/AppShell', () => ({
