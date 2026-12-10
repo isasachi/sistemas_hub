@@ -57,3 +57,8 @@ graphify-out/
 
 # caché de embeddings del probe de clusters: 244 MB de vectores regenerables por ~$0.002
 apps/worker/embeddings-clusters.json
+
+# Estado local de las skills de diseño (impeccable, taste-skill): config y caché de cada
+# máquina, no contenido del proyecto. Sin "/" inicial: cubre también apps/web/.impeccable/.
+.impeccable/
+.taste-skill/

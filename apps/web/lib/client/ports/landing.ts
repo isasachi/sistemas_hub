@@ -83,8 +83,6 @@ export interface LandingSeccion {
   versiones: LandingVersion[];
   /** Todo lo que se lee en la imagen (sin precios ni testimonios, que pone el sistema). null hasta generarla. */
   textos: { rol: string; texto: string }[] | null;
-  /** Cambios que todavía se pueden pedir en esta sección. */
-  cambiosRestantes: number;
   /** Qué pasó y qué hacer, con estado `error`. No se cobró. */
   error?: string;
 }

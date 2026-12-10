@@ -82,7 +82,6 @@ describe('aLandingSesion', () => {
       ['hero', 'aprobada'], ['offer_pricing', 'en_revision'], ['before_after', 'sin_generar'], ['testimonials', 'sin_generar'],
     ])
     expect(v.actual).toBe('offer_pricing')
-    expect(v.secciones[1].cambiosRestantes).toBe(2)
     expect(v.secciones[1].versiones[1].pedido).toBe('más claro')
   })
 

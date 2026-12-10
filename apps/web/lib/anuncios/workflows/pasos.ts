@@ -23,7 +23,7 @@ import { fetchAsBase64, uploadToStorage } from '@/lib/storage'
 import { AnunciosError, generateAd, refineAd } from '../core'
 import { plantillaDelCatalogo, urlPlantilla, type PlantillaId } from '../catalogo'
 import {
-  AJUSTES_POR_ANUNCIO, angulosDe, getLoteRowInterno, getPieza, piezasDe, updateLote, updatePieza, type AnguloRow, type Insumos, type LoteRow, type PiezaRow,
+  angulosDe, getLoteRowInterno, getPieza, piezasDe, updateLote, updatePieza, type AnguloRow, type Insumos, type LoteRow, type PiezaRow,
 } from '../lotes-db'
 import {
   instruccionLibre, instruccionPlantilla, loteSchema, ofertaDe, PRODUCT_RULE_LIBRE, promptRedactor, REDACTOR_SYSTEM, verificarCasillas,
@@ -241,7 +241,7 @@ export async function ajustarPieza(piezaId: string, instruccion: string, owner: 
     const imagenes = f === 'libre' ? [producto, actual] : [aEntrada(await fetchAsBase64(urlPlantilla(archivoDe(f, ctx)))), producto, actual]
     const out = await imagen({ name: `ajuste_${f}`, imagenes, texto: refinePrompt(imagenes.length, instruccion), aspectRatio: '4:5', respaldo: NANO_BANANA_2 })
     const url = await uploadToStorage(lote.id, out.data, out.mediaType, `pieza-${pieza.id}-${Date.now()}`)
-    await updatePieza(pieza.id, { estado: 'listo', imagen_url: url, modelo: out.model, error: null, ajustes_restantes: Math.max(0, pieza.ajustes_restantes - 1) })
+    await updatePieza(pieza.id, { estado: 'listo', imagen_url: url, modelo: out.model, error: null })
     await recordGenQuota(pieza.id, 'anuncios-image', lote.user_id)
     return 'listo'
   } catch (e) {
@@ -268,14 +268,11 @@ export async function pasoReferencia(loteId: string, piezaId: string, instruccio
   try {
     await updatePieza(piezaId, { estado: 'generando', error: null })
     const r = instruccion === null ? await generateAd(session, {}, ctx) : await refineAd(session, instruccion, ctx)
-    await updatePieza(piezaId, {
-      estado: 'listo', imagen_url: r.imageUrl, error: null,
-      ajustes_restantes: instruccion === null ? AJUSTES_POR_ANUNCIO : Math.max(0, pieza.ajustes_restantes - 1),
-    })
+    await updatePieza(piezaId, { estado: 'listo', imagen_url: r.imageUrl, error: null })
     return 'listo'
   } catch (e) {
     console.error(`[anuncios] referencia ${loteId} falló`, e)
-    // Un AnunciosError trae el mensaje para el usuario (sin créditos, tope de ajustes).
+    // Un AnunciosError trae el mensaje para el usuario (sin créditos).
     const msg = e instanceof AnunciosError ? e.message : instruccion === null ? FALLO : 'El ajuste no salió y no se cobró. Vuelve a intentarlo.'
     await updatePieza(piezaId, { estado: instruccion !== null && pieza.imagen_url ? 'listo' : 'error', error: msg }).catch(() => {})
     return 'error'

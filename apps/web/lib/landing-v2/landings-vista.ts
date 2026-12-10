@@ -14,8 +14,6 @@ import type { EnCurso, LandingRow } from './landings-db'
 export const VENCE_ANALISIS_MS = 10 * 60_000
 /** Un render colgado más que esto se da por muerto (mismo plazo que `landing_v2_reclamar_seccion`). */
 export const VENCE_SECCION_MS = 12 * 60_000
-/** 1 generación + 3 cambios por sección. ⚠️ Desde 2026-11-23 `gen-quota` ya no lo impone (los créditos son el único límite): hoy es un tope SOLO de la vista. */
-export const INTENTOS_POR_SECCION = 4
 
 const vivo = (desde: string | undefined, vence: number, ahora: number) => !!desde && ahora - Date.parse(desde) < vence
 
@@ -89,7 +87,6 @@ function seccionDe(s: LandingSession, id: SectionId, enCurso: EnCurso, errores: 
     estado,
     versiones,
     textos: s.designs[id]?.texts.map((t) => ({ rol: t.role, texto: t.text })) ?? null,
-    cambiosRestantes: Math.max(0, INTENTOS_POR_SECCION - versiones.length),
     ...(error && !curso ? { error } : {}),
   }
 }

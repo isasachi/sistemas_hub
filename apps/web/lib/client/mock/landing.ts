@@ -20,8 +20,6 @@ import { charge, daysAgoAt, delay, minutesAgo, startJob, uid } from "./runtime";
 
 const MS_ANALISIS = 4000;
 const MS_SECCION = 6000;
-/** 1 generación + 3 cambios por sección (`GEN_PER_STEP_LIMIT`). */
-const INTENTOS = 4;
 /** La foto del producto en el modo demo (las fichas simuladas no tienen fotos). */
 const FOTO_DEMO = "demo:producto";
 
@@ -204,7 +202,6 @@ function materializar(st: Stored): LandingSesion {
       estado,
       versiones: s ? [...s.versiones] : [],
       textos: s?.textos ?? null,
-      cambiosRestantes: Math.max(0, INTENTOS - (s?.versiones.length ?? 0)),
     };
   });
   const bloqueadas = new Set(bloqueos.map((b) => b.seccion));
@@ -259,7 +256,6 @@ function generarEn(st: Stored, id: LandingSeccionId, pedido: string | null) {
   const sec = s.secciones.find((x) => x.id === id);
   if (!sec) throw new Error("Esa sección no está en tu landing. Márcala en el panel.");
   if (sec.estado === "generando") throw new Error(`${SECTION_BY_ID[id].es} todavía se está generando. Espera a que termine.`);
-  if (sec.cambiosRestantes <= 0) throw new Error(`Llegaste al límite de cambios de ${SECTION_BY_ID[id].es}. Apruébala o descárgala así.`);
   charge(1);
   st.creditos += 1;
   lanzar(st, id, pedido);

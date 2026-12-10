@@ -236,27 +236,19 @@ export function Revision({
               value={pedido}
               onChange={(e) => setPedido(e.target.value)}
               placeholder="Qué cambiar en esta imagen: “el fondo más claro”, “la foto del producto más grande”…"
-              disabled={seccion.cambiosRestantes <= 0}
             />
             <div className="flex flex-wrap items-center gap-3">
               <Button
                 variant="secondary"
                 cost={CREDITOS_POR_SECCION}
                 loading={pidiendo}
-                disabled={!pedido.trim() || seccion.cambiosRestantes <= 0}
+                disabled={!pedido.trim()}
                 onClick={async () => {
                   if (await onPedir(pedido)) setPedido("");
                 }}
               >
                 Pedir cambios
               </Button>
-              <span className="text-small text-ink-subtle tnum">
-                {seccion.cambiosRestantes <= 0
-                  ? "Llegaste al límite de cambios de esta sección."
-                  : seccion.cambiosRestantes === 1
-                    ? "Te queda 1 cambio en esta sección."
-                    : `Te quedan ${seccion.cambiosRestantes} cambios en esta sección.`}
-              </span>
             </div>
           </Field>
         )}

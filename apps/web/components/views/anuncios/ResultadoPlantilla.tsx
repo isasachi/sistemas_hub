@@ -167,7 +167,7 @@ export function ResultadoPlantilla({
               rows={2}
               value={instruccion}
               onChange={(e) => setInstruccion(e.target.value)}
-              disabled={!listo || sel.ajustesRestantes === 0}
+              disabled={!listo}
               placeholder="Qué cambiar: por ejemplo, el titular más corto o la franja de oferta más grande."
             />
             {errorAjuste && <StatusLine tone="danger">{errorAjuste}</StatusLine>}
@@ -178,7 +178,7 @@ export function ResultadoPlantilla({
                 size="lg"
                 cost={1}
                 loading={ajustando}
-                disabled={!listo || !instruccion.trim() || sel.ajustesRestantes === 0}
+                disabled={!listo || !instruccion.trim()}
                 onClick={async () => {
                   elegido.current = true;
                   if (await onAjustar(sel.id, instruccion)) setInstruccion("");
@@ -186,11 +186,6 @@ export function ResultadoPlantilla({
               >
                 Regenerar anuncio
               </Button>
-              <p className="text-small text-ink-subtle tnum">
-                {sel.ajustesRestantes === 0
-                  ? "Ya usaste los ajustes de este anuncio. Genera un lote nuevo para seguir probando."
-                  : `Te ${sel.ajustesRestantes === 1 ? "queda" : "quedan"} ${plural(sel.ajustesRestantes, "ajuste", "ajustes")} en este anuncio.`}
-              </p>
             </div>
           </section>
         </div>

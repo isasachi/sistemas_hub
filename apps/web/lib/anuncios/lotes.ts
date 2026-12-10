@@ -159,7 +159,10 @@ async function crearSinBase(ctx: Ctx, ficha: Ficha, e: EntradaSinBase): Promise<
 
 // ─── Acciones sobre un lote ──────────────────────────────────────────────────
 
-/** Regenera un anuncio con una instrucción. 1 crédito al terminar bien; gasta un ajuste. */
+/**
+ * Regenera un anuncio con una instrucción. 1 crédito al terminar bien, sin otro tope: desde
+ * 2026-11-23 los créditos son el único límite de generación (ver `lib/gen-quota.ts`).
+ */
 export async function ajustarAnuncio(ctx: Ctx, loteId: string, anuncioId: string, instruccion: string): Promise<Lote> {
   const texto = instruccion.trim()
   if (!texto) throw new AnunciosError('Escribe qué quieres cambiar del anuncio.', 400)
@@ -168,7 +171,6 @@ export async function ajustarAnuncio(ctx: Ctx, loteId: string, anuncioId: string
   const pieza = (await piezasDe([lote.id])).find((p) => p.id === anuncioId)
   if (!pieza) throw new AnunciosError('No encontramos ese anuncio en el lote. Recarga la página.', 404)
   if (pieza.estado !== 'listo' || !pieza.imagen_url) throw new AnunciosError('Ese anuncio todavía no está listo para ajustarse.', 409)
-  if (pieza.ajustes_restantes <= 0) throw new AnunciosError('Ya usaste los ajustes de este anuncio. Genera uno nuevo para seguir probando.', 429)
   await exigirCreditos(ctx.owner, 1)
   await updatePieza(pieza.id, { estado: 'generando', error: null })
   await ctx.lanzar(lote.modo === 'referencia'

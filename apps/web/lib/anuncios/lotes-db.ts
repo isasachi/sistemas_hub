@@ -50,7 +50,6 @@ export interface PiezaRow {
   imagen_url: string | null
   modelo: string | null
   error: string | null
-  ajustes_restantes: number
 }
 
 /** Lo que el lote calcula una vez y comparten sus piezas (lo llena el workflow). */
@@ -59,8 +58,6 @@ export interface Insumos {
   scan: { productDescription: string; brandingDescription: string | null; brandColors: string[] | null } | null
   research: { niche: string; keywords: string[]; pains: string[]; desires: string[] } | null
 }
-
-export const AJUSTES_POR_ANUNCIO = 3
 
 let _db: SupabaseClient | null = null
 function getDb(): SupabaseClient {
@@ -148,7 +145,7 @@ export async function insertAngulos(rows: Omit<AnguloRow, 'id' | 'descartado'>[]
 
 export async function insertPiezas(rows: Pick<PiezaRow, 'lote_id' | 'angulo_id' | 'numero' | 'plantilla_id'>[]): Promise<PiezaRow[]> {
   if (!rows.length) return []
-  const { data, error } = await getDb().from('anuncio_piezas').insert(rows.map((r) => ({ ...r, ajustes_restantes: AJUSTES_POR_ANUNCIO }))).select('*')
+  const { data, error } = await getDb().from('anuncio_piezas').insert(rows).select('*')
   if (error) throw new Error(error.message)
   return ((data ?? []) as PiezaRow[]).sort((a, b) => a.numero - b.numero)
 }
@@ -194,7 +191,6 @@ export function aAnuncio(p: PiezaRow): Anuncio {
     estado: p.estado === 'cancelado' ? 'en_cola' : p.estado,
     imagen: p.estado === 'listo' ? p.imagen_url : null,
     arte: null,
-    ajustesRestantes: p.ajustes_restantes,
     error: p.estado === 'error' ? (p.error ?? 'No se pudo generar. No se cobró: vuelve a intentarlo.') : null,
   }
 }

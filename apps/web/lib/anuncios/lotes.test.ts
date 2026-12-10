@@ -48,7 +48,7 @@ const ctx = { userId: 'u1', owner, lanzar }
 let n = 0
 const pieza = (over: Record<string, unknown>) => ({
   id: `p${++n}`, lote_id: 'L1', angulo_id: null, numero: 1, estado: 'en_cola', plantilla_id: 'antes-despues', casillas: null, instruccion: null,
-  imagen_url: null, modelo: null, error: null, ajustes_restantes: 3, ...over,
+  imagen_url: null, modelo: null, error: null, ...over,
 })
 
 beforeEach(() => {
@@ -139,9 +139,11 @@ describe('acciones sobre un lote', () => {
     expect(lanzar).toHaveBeenCalledWith({ tipo: 'ajuste', piezaId: 'pz', instruccion: 'titular más grande', owner })
   })
 
-  it('sin ajustes restantes, no se lanza nada', async () => {
+  // Los créditos son el ÚNICO tope del ajuste (2026-11-23): no hay "N ajustes por anuncio".
+  it('sin créditos no se lanza el ajuste, y es lo único que lo frena', async () => {
     m.getLoteRow.mockResolvedValue(lote)
-    m.piezasDe.mockResolvedValue([pieza({ id: 'pz', estado: 'listo', imagen_url: 'x', ajustes_restantes: 0 })])
+    m.piezasDe.mockResolvedValue([pieza({ id: 'pz', estado: 'listo', imagen_url: 'x' })])
+    m.creditStatus.mockResolvedValue({ restantes: 0 })
     await expect(ajustarAnuncio(ctx, 'L1', 'pz', 'algo')).rejects.toMatchObject({ status: 429 })
     expect(lanzar).not.toHaveBeenCalled()
   })

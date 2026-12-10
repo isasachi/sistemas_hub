@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { ArrowRight, Download } from "lucide-react";
 import { Button, Card, Notice, SectionLabel, StatusLine, Textarea } from "@/components/ds";
 import { PendingSlot } from "@/components/tool/ToolLayout";
-import { plural } from "@/lib/client/format";
 import type { CopyBloque, LoteReferencia, LoteResumen } from "@/lib/client/ports";
 import { cn } from "@/lib/utils";
 import { AnuncioVisual } from "./AdPreview";
@@ -183,7 +182,7 @@ export function ResultadoReferencia({
                 rows={2}
                 value={instruccion}
                 onChange={(e) => setInstruccion(e.target.value)}
-                disabled={!listo || ad.ajustesRestantes === 0}
+                disabled={!listo}
                 placeholder="Qué cambiar: por ejemplo, el titular más grande o el producto más cerca."
               />
               <div className="flex flex-col items-start gap-3">
@@ -192,18 +191,13 @@ export function ResultadoReferencia({
                   size="lg"
                   cost={1}
                   loading={ajustando}
-                  disabled={!listo || !instruccion.trim() || ad.ajustesRestantes === 0}
+                  disabled={!listo || !instruccion.trim()}
                   onClick={async () => {
                     if (await onAjustar(ad.id, instruccion)) setInstruccion("");
                   }}
                 >
                   Regenerar anuncio
                 </Button>
-                <p className="text-small text-ink-subtle tnum">
-                  {ad.ajustesRestantes === 0
-                    ? "Ya usaste los ajustes de este anuncio. Sube la referencia de nuevo para empezar otro."
-                    : `Te ${ad.ajustesRestantes === 1 ? "queda" : "quedan"} ${plural(ad.ajustesRestantes, "ajuste", "ajustes")} en este anuncio.`}
-                </p>
               </div>
             </section>
           )}

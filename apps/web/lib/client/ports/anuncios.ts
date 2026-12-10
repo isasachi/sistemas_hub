@@ -112,8 +112,6 @@ export interface Anuncio {
    * vista dibuja `arte` cuando no hay imagen (adaptador simulado).
    */
   arte: AdArte | null;
-  /** Regeneraciones con instrucción que le quedan a este anuncio. */
-  ajustesRestantes: number;
   /** Solo con estado "error": qué pasó y qué hacer. */
   error?: string | null;
 }

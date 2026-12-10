@@ -102,7 +102,7 @@ export async function pasoPrepararAdaptacion(id: string): Promise<string | null>
   const datos = { productName: row.product_name ?? '', whatItDoes: row.what_it_does ?? '', targetAudience: row.target_audience ?? '' }
   if (row.product_url !== foto.url || !row.product_scan) {
     const { blocked } = await checkGenQuota('video-product')
-    if (blocked) return ((await blocked.json().catch(() => ({}))) as { error?: string }).error ?? 'Llegaste al límite de hoy. Vuelve mañana.'
+    if (blocked) return ((await blocked.json().catch(() => ({}))) as { error?: string }).error ?? 'No se pudo analizar el producto. Vuelve a intentarlo.'
     const img = await fetchAsBase64(foto.url, MAX_FOTO)
     const scan = await escanearProducto(img, datos)
     await actualizarSesion(id, { product_url: foto.url, product_scan: scan })

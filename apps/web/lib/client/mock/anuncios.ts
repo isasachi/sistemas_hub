@@ -29,7 +29,6 @@ import { charge, daysAgoAt, delay, jobProgress, minutesAgo, startJob, uid } from
 // Cada anuncio nuevo tarda ~7 s (en la realidad, ~1 min).
 
 const MS_POR_ANUNCIO = 7000;
-const AJUSTES_POR_ANUNCIO = 3;
 
 // ── Paletas y tipografías de las piezas (contenido del cliente) ──────────
 
@@ -232,7 +231,6 @@ type Pieza = {
   jobId: string | null;
   /** Posición dentro de ese trabajo. */
   idx: number;
-  ajustes: number;
 };
 
 type AnguloInt = Omit<Angulo, "anuncios"> & { piezas: Pieza[]; kind: Kind; paleta?: AdPaleta };
@@ -284,7 +282,7 @@ function estadoDe(p: Pieza): AnuncioEstado {
 
 function toAnuncio(p: Pieza): Anuncio {
   const estado = estadoDe(p);
-  return { id: p.id, numero: p.numero, estado, imagen: null, arte: estado === "listo" ? p.arte : null, ajustesRestantes: p.ajustes };
+  return { id: p.id, numero: p.numero, estado, imagen: null, arte: estado === "listo" ? p.arte : null };
 }
 
 function piezasVivas(l: LoteInt): Pieza[] {
@@ -329,8 +327,8 @@ function toLote(l: LoteInt): Lote {
   };
 }
 
-const lista = (n: number, mk: (i: number) => Omit<Pieza, "id" | "numero" | "ajustes">): Pieza[] =>
-  Array.from({ length: n }, (_, i) => ({ id: uid("ad"), numero: i + 1, ajustes: AJUSTES_POR_ANUNCIO, ...mk(i) }));
+const lista = (n: number, mk: (i: number) => Omit<Pieza, "id" | "numero">): Pieza[] =>
+  Array.from({ length: n }, (_, i) => ({ id: uid("ad"), numero: i + 1, ...mk(i) }));
 
 const CORRECTOR = fichaById("ficha_corrector")!;
 const MASAJEADOR = fichaById("ficha_masajeador")!;
@@ -513,7 +511,6 @@ function sembrarPlantilla(id: string, f: Ficha, plantillaId: string, creadoEn: s
       pieza: {
         id: "ad_referencia",
         numero: 1,
-        ajustes: AJUSTES_POR_ANUNCIO,
         jobId: null,
         idx: 0,
         arte: arte({ kind: "libre", titulo: "Adiós al dolor de espalda", bajada: "Corrector de postura: espalda recta", ilustracion: "Ilustración · como en tu referencia", cta: "Ver la oferta →" }),
@@ -764,7 +761,6 @@ export const mockAnuncios: AnunciosPort = {
     l.pieza = {
       id: uid("ad"),
       numero: 1,
-      ajustes: AJUSTES_POR_ANUNCIO,
       jobId,
       idx: 0,
       arte: arte({ kind: "libre", titulo: titulo?.texto ?? f.nombre, bajada: bajada?.texto ?? "", ilustracion: "Ilustración · como en tu referencia", cta: "Ver la oferta →" }),
@@ -778,10 +774,8 @@ export const mockAnuncios: AnunciosPort = {
     const p = piezasVivas(l).find((x) => x.id === anuncioId);
     if (!p) throw new Error("No encontramos ese anuncio. Recarga la página.");
     if (!instruccion.trim()) throw new Error("Escribe qué cambiar antes de regenerar.");
-    if (p.ajustes <= 0) throw new Error("Ya usaste los ajustes de este anuncio. Genera uno nuevo desde el panel.");
     if (estadoDe(p) !== "listo") throw new Error("Este anuncio todavía se está generando. Espera a que termine para ajustarlo.");
     charge(1);
-    p.ajustes -= 1;
     p.jobId = startJob({ tool: "generador-anuncios", titulo: `Ajuste · anuncio ${p.numero}`, total: 1, msPerPiece: MS_POR_ANUNCIO });
     p.idx = 0;
     l.creditos += 1;
@@ -806,7 +800,6 @@ export const mockAnuncios: AnunciosPort = {
         arte: arteAngulo(a, f, desde + i, l.entrada.conciencia === "frio"),
         jobId,
         idx: i,
-        ajustes: AJUSTES_POR_ANUNCIO,
       });
     }
     l.creditos += 2;
