@@ -4,7 +4,9 @@ import { Download } from "lucide-react";
 import { Button, Card, IconButton, Notice, SectionLabel, StatusLine } from "@/components/ds";
 import { PendingSlot } from "@/components/tool/ToolLayout";
 import type { Angulo, LoteSinBase } from "@/lib/client/ports";
+import { relacionDe } from "@/lib/client/ports/anuncios";
 import { AnuncioVisual } from "./AdPreview";
+import { claseRelacion } from "./form";
 
 function AnguloCard({
   a,
@@ -12,8 +14,10 @@ function AnguloCard({
   onDescartar,
   onDescargar,
   busy,
+  aspecto,
 }: {
   a: Angulo;
+  aspecto: string;
   onMas: () => void;
   onDescartar: () => void;
   onDescargar: (anuncioId: string) => void;
@@ -63,7 +67,7 @@ function AnguloCard({
         {a.anuncios.map((ad) =>
           ad.estado === "listo" ? (
             <div key={ad.id} className="group relative overflow-hidden rounded-card">
-              <AnuncioVisual anuncio={ad} />
+              <AnuncioVisual anuncio={ad} aspecto={aspecto} />
               <IconButton
                 label={`Descargar anuncio ${ad.numero} de este ángulo`}
                 onClick={() => onDescargar(ad.id)}
@@ -77,7 +81,7 @@ function AnguloCard({
               key={ad.id}
               state={ad.estado === "error" ? "error" : ad.estado === "generando" ? "generando" : "en_cola"}
               detail={`Anuncio ${ad.numero} de este ángulo`}
-              className="aspect-[4/5]"
+              className={aspecto}
             />
           ),
         )}
@@ -119,6 +123,7 @@ export function ResultadoSinBase({
       {aviso && <StatusLine tone="success">{aviso}</StatusLine>}
       {lote.angulos.map((a) => (
         <AnguloCard
+          aspecto={claseRelacion(relacionDe(lote.entrada))}
           key={a.id}
           a={a}
           busy={busy}

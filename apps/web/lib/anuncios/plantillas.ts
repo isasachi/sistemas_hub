@@ -16,7 +16,7 @@ import { esConceptoId, type ConceptoId, type PlantillaId } from './catalogo'
 import { CONCEPTOS } from './conceptos'
 import { bloqueDireccion, paletaDireccion, tipografiaDireccion, varianteElegida } from './director'
 import { varianteDe } from './variantes'
-import { precioAntes, s, sellosDe, SIN_INVENTAR, soles, type Contexto, type Formato, type Linea, type ScanProducto } from './comun'
+import { lienzo, precioAntes, reglaLienzo, ZONA_STORIES, s, sellosDe, SIN_INVENTAR, soles, type Contexto, type Formato, type Linea, type ScanProducto } from './comun'
 
 export { pctDe, ofertaDe, soles, precioAntes, sellosDe } from './comun'
 export type { Formato, Oferta, ScanProducto, Contexto } from './comun'
@@ -297,11 +297,12 @@ export function instruccionPlantilla(id: PlantillaId, c: Casillas, ctx: Contexto
   const def = DEFS[id]
   const { lineas, dibujar, omitir } = copyDePieza(id, c, ctx)
   return [
-    'Create a finished static social-media ad, 4:5 portrait.',
+    `${lienzo(ctx)}.`,
     // ⚠️ TITULAR, no un bullet más: entre quince bullets una orden es una sugerencia (ley del repo).
     // Medido 2026-10-17: sin esto el anuncio rellenó el hueco de la oferta con los sellos de la
     // infografía de la tienda.
     SOLO_EL_COPY,
+    reglaLienzo(ctx),
     `IMAGE 1 is a TEMPLATE wireframe made by our design team. Reproduce its layout exactly: ${def.composicion}`,
     'How to read the template: words in [square brackets] are copy slots — replace each with the approved copy below and never render a bracket. ' +
       'Dashed outlines, grey line-art faces and grey labels ("Ilustración · …", "Etapa …", "[PRODUCTO]", "de la ficha", "+ regalo", "Foto de fondo · …", "Mano sosteniendo…") only mark WHERE something goes: ' +
@@ -338,9 +339,10 @@ function instruccionConcepto(id: ConceptoId, c: Casillas, ctx: Contexto): string
   const { lineas, dibujar, omitir } = copyDePieza(id, c, ctx)
   const d = ctx.direccion
   return [
-    'Create a finished static social-media ad, 4:5 portrait.',
+    `${lienzo(ctx)}.`,
     SOLO_EL_COPY,
     `IMAGE 1 is a finished TEMPLATE ad made by our design team. Reproduce its composition, art style and expressiveness: ${variante.brief}`,
+    reglaLienzo(ctx),
     'How to read the template: words in [square brackets] are copy slots — replace each with the approved copy below and never render a bracket. ' +
       'Every plain white container labeled "[PRODUCTO]" is a stand-in: put the REAL product from image 2 in its place, at the same size and position, and never render the white container or that label. ' +
       'The people in the template are stand-ins too.',
@@ -363,11 +365,12 @@ export const PRODUCT_RULE_LIBRE =
 export function instruccionLibre(c: Casillas<'libre'>, ctx: Contexto): string {
   const colores = ctx.scan?.brandColors?.filter(Boolean) ?? []
   return [
-    'Create a finished static social-media ad, 4:5 portrait, in the style of a high-performing direct-response ad: one clear idea, bold hierarchy, generous margins.',
+    `${lienzo(ctx)}, in the style of a high-performing direct-response ad: one clear idea, bold hierarchy, generous margins.`,
     // ⚠️ TITULAR, no un bullet más: entre quince bullets una orden es una sugerencia (ley del repo).
     // Medido 2026-10-17: sin esto el anuncio rellenó el hueco de la oferta con los sellos de la
     // infografía de la tienda.
     'THE ONLY TEXT IN THE AD IS THE APPROVED COPY LISTED BELOW. Never add any other text, badge, seal, award, ranking, rating, guarantee or claim — not from the inputs, not invented. If a template area has no copy, leave it as clean background.',
+    ctx.relacion === '9:16' ? ZONA_STORIES : null,
     'LAYOUT: a bold headline at the top, a one-line subhead under it, one strong main visual in the middle that features the product, and a rounded CTA button at the bottom.',
     `MAIN VISUAL: ${c.escena}`,
     `PEOPLE: anyone shown belongs to this target audience: ${ctx.ficha.publico || 'adults of the product\'s market'}.`,

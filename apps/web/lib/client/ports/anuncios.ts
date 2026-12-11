@@ -138,6 +138,12 @@ export interface PlantillaAnuncio {
 
 // ── Entradas ─────────────────────────────────────────────────────────────
 
+/** La relación de aspecto de los anuncios de un lote. Los lotes viejos no la traen: son 4:5. */
+export type Relacion = "4:5" | "1:1" | "9:16";
+export const RELACIONES: readonly Relacion[] = ["4:5", "1:1", "9:16"];
+export const relacionDe = (e: { relacion?: Relacion }): Relacion => e.relacion ?? "4:5";
+
+
 export interface EntradaPlantilla {
   modo: "plantilla";
   plantillaId: string;
@@ -145,6 +151,7 @@ export interface EntradaPlantilla {
   oferta: { descuento: string; regalos: string };
   /** 1 a 4. */
   cantidad: number;
+  relacion?: Relacion;
 }
 
 export interface EntradaSinBase {
@@ -155,6 +162,7 @@ export interface EntradaSinBase {
   angulo: string | null;
   /** 3, 6 o 9. */
   cantidad: number;
+  relacion?: Relacion;
 }
 
 export interface EntradaReferencia {

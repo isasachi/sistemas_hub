@@ -10,7 +10,7 @@ import { motivoPorFicha } from "@/lib/client/requisitos";
 import type { PlantillaAnuncio } from "@/lib/client/ports";
 import type { Ficha } from "@/lib/client/types";
 import { cn } from "@/lib/utils";
-import { CONCIENCIAS, type AnunciosForm } from "./form";
+import { CONCIENCIAS, LIENZOS, type AnunciosForm } from "./form";
 
 const NICHOS = CATEGORIES.map((c) => ({ value: c.id, label: c.label }));
 
@@ -170,6 +170,21 @@ function ReferenciaSlot({
   );
 }
 
+/** El lienzo de los anuncios: el mismo en "Plantilla" y "No tengo base". */
+function SeccionLienzo({ form, set }: { form: AnunciosForm; set: (patch: Partial<AnunciosForm>) => void }) {
+  return (
+    <PanelSection label="Formato" id="anuncios-formato" hint={LIENZOS.find((l) => l.value === form.relacion)?.uso}>
+      <ChipGroup
+        label="Formato"
+        value={form.relacion}
+        onChange={(relacion) => set({ relacion })}
+        options={LIENZOS.map((l) => ({ value: l.value, label: l.label }))}
+        chipClassName="min-w-14"
+      />
+    </PanelSection>
+  );
+}
+
 export function PanelAnuncios({
   form,
   set,
@@ -287,6 +302,8 @@ export function PanelAnuncios({
             </div>
           </PanelSection>
 
+          <SeccionLienzo form={form} set={set} />
+
           <PanelSection label="Cuántos anuncios" id="anuncios-cantidad">
             <ChipGroup<number>
               label="Cuántos anuncios"
@@ -352,6 +369,8 @@ export function PanelAnuncios({
               />
             </div>
           </PanelSection>
+
+          <SeccionLienzo form={form} set={set} />
 
           <PanelSection label="Cuántos anuncios" id="anuncios-cantidad" hint={notaCantidad}>
             <ChipGroup<number>

@@ -184,6 +184,28 @@ describe('la instrucción de imagen se arma en código', () => {
   })
 })
 
+describe('el lienzo del lote', () => {
+  it('sin relación es 4:5 y no recompone', () => {
+    const t = instruccionPlantilla('antes-despues-foto', FIXTURES['antes-despues-foto'] as Casillas, ctx())
+    expect(t.split('\n')[0]).toContain('4:5 portrait')
+    expect(t).not.toContain('CANVAS:')
+  })
+  it('en 1:1 y 9:16 recompone la plantilla; 9:16 además deja libre la zona de stories', () => {
+    const cuadrado = instruccionPlantilla('antes-despues-foto', FIXTURES['antes-despues-foto'] as Casillas, ctx({ relacion: '1:1' }))
+    expect(cuadrado.split('\n')[0]).toContain('1:1 square')
+    expect(cuadrado).toContain('Recompose it for the 1:1 canvas')
+    expect(cuadrado).not.toContain('top 14%')
+    const vertical = instruccionPlantilla('antes-despues-foto', FIXTURES['antes-despues-foto'] as Casillas, ctx({ relacion: '9:16' }))
+    expect(vertical).toContain('Recompose it for the 9:16 canvas')
+    expect(vertical).toContain('top 14%')
+  })
+  it('el formato libre en 9:16 conserva el titular en la segunda línea', () => {
+    const t = instruccionLibre({ titulo: 'T', bajada: 'B', escena: 'x', cta: 'C' }, ctx({ relacion: '9:16' }))
+    expect(t.split('\n')[1]).toMatch(/^THE ONLY TEXT/)
+    expect(t).toContain('top 14%')
+  })
+})
+
 describe('el pedido al redactor', () => {
   it('lleva los testimonios literales y prohíbe escribir la oferta', () => {
     const p = promptRedactor('vidrio', 2, ctx())

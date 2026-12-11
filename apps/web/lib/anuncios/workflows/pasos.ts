@@ -13,6 +13,7 @@ import { FatalError } from 'workflow'
 import { fotoDelProducto } from '@ph/shared'
 import { imagen, structured } from '@/lib/ai-sdk'
 import type { CreditOwner } from '@/lib/credits'
+import { relacionDe } from '@/lib/client/ports/anuncios'
 import { getFichaRow, toFicha } from '@/lib/fichas/db'
 import { getSession } from '@/lib/db'
 import { checkGenQuota, recordGenQuota } from '@/lib/gen-quota'
@@ -60,6 +61,7 @@ function contexto(lote: LoteRow, ficha: ReturnType<typeof toFicha>, angulo: Angu
     research: lote.insumos?.research ?? null,
     scan: lote.insumos?.scan ?? null,
     direccion: lote.insumos?.direccion ?? null,
+    relacion: e.modo === 'referencia' ? '4:5' : relacionDe(e),
   }
 }
 
@@ -224,7 +226,7 @@ export async function generarPieza(piezaId: string, owner: CreditOwner | null): 
         }
     // Respaldo nano-banana-2: como el resto de anuncios, se replica el LAYOUT de una pieza que ya
     // existe (la plantilla), no una pieza de identidad de marca.
-    const out = await imagen({ name: `pieza_${f}`, imagenes, texto, aspectRatio: '4:5', respaldo: NANO_BANANA_2 })
+    const out = await imagen({ name: `pieza_${f}`, imagenes, texto, aspectRatio: ctx.relacion ?? '4:5', respaldo: NANO_BANANA_2 })
     const url = await uploadToStorage(lote.id, out.data, out.mediaType, `pieza-${pieza.id}`)
     await updatePieza(pieza.id, { estado: 'listo', imagen_url: url, instruccion: texto, modelo: out.model, error: null })
     await recordGenQuota(pieza.id, 'anuncios-image', lote.user_id)
@@ -275,7 +277,7 @@ export async function ajustarPieza(piezaId: string, instruccion: string, owner: 
       fetchAsBase64(pieza.imagen_url, MAX_FOTO).then(aEntrada),
     ])
     const imagenes = f === 'libre' ? [producto, actual] : [aEntrada(await fetchAsBase64(urlPlantilla(archivoDe(f, ctx)))), producto, actual]
-    const out = await imagen({ name: `ajuste_${f}`, imagenes, texto: refinePrompt(imagenes.length, instruccion), aspectRatio: '4:5', respaldo: NANO_BANANA_2 })
+    const out = await imagen({ name: `ajuste_${f}`, imagenes, texto: refinePrompt(imagenes.length, instruccion), aspectRatio: ctx.relacion ?? '4:5', respaldo: NANO_BANANA_2 })
     const url = await uploadToStorage(lote.id, out.data, out.mediaType, `pieza-${pieza.id}-${Date.now()}`)
     await updatePieza(pieza.id, { estado: 'listo', imagen_url: url, modelo: out.model, error: null })
     await recordGenQuota(pieza.id, 'anuncios-image', lote.user_id)

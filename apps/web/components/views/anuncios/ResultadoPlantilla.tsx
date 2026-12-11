@@ -7,15 +7,17 @@ import { PendingSlot } from "@/components/tool/ToolLayout";
 import { diaLabel, hace, plural } from "@/lib/client/format";
 import type { Anuncio, LotePlantilla, LoteResumen } from "@/lib/client/ports";
 import { cn } from "@/lib/utils";
+import { relacionDe } from "@/lib/client/ports/anuncios";
 import { AnuncioVisual } from "./AdPreview";
+import { claseRelacion } from "./form";
 
-function Miniatura({ a, selected, onSelect }: { a: Anuncio; selected: boolean; onSelect: () => void }) {
+function Miniatura({ a, selected, onSelect, aspecto }: { a: Anuncio; selected: boolean; onSelect: () => void; aspecto: string }) {
   if (a.estado !== "listo") {
     return (
       <PendingSlot
         state={a.estado === "error" ? "error" : a.estado === "generando" ? "generando" : "en_cola"}
         title={a.estado === "generando" ? `Generando el anuncio ${a.numero}` : a.estado === "en_cola" ? `Anuncio ${a.numero} en cola` : undefined}
-        className="aspect-[4/5] gap-1 p-2 [&_p]:text-small [&_p]:font-normal [&_span]:mb-1 [&_span]:h-7 [&_span]:w-7"
+        className={cn(aspecto, "gap-1 p-2 [&_p]:text-small [&_p]:font-normal [&_span]:mb-1 [&_span]:h-7 [&_span]:w-7")}
       />
     );
   }
@@ -30,7 +32,7 @@ function Miniatura({ a, selected, onSelect }: { a: Anuncio; selected: boolean; o
         selected ? "border-line-focus" : "border-transparent hover:border-line-strong",
       )}
     >
-      <AnuncioVisual anuncio={a} />
+      <AnuncioVisual anuncio={a} aspecto={aspecto} />
       {selected && (
         <span className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-canvas text-ink" aria-hidden>
           <Check className="h-3.5 w-3.5" />
@@ -78,6 +80,7 @@ export function ResultadoPlantilla({
   useEffect(() => setInstruccion(""), [selId]);
 
   const sel = lote.anuncios.find((a) => a.id === selId) ?? primeroListo;
+  const aspecto = claseRelacion(relacionDe(lote.entrada));
   if (!sel) return null;
   const listo = sel.estado === "listo";
 
@@ -87,14 +90,14 @@ export function ResultadoPlantilla({
         <figure className="m-0 flex flex-col gap-3">
           {listo ? (
             <div className="overflow-hidden rounded-panel shadow-card">
-              <AnuncioVisual anuncio={sel} />
+              <AnuncioVisual anuncio={sel} aspecto={aspecto} />
             </div>
           ) : (
             <PendingSlot
               state={sel.estado === "error" ? "error" : sel.estado === "generando" ? "generando" : "en_cola"}
               title={sel.estado === "generando" ? `Generando el anuncio ${sel.numero}` : undefined}
               detail={sel.estado === "error" ? (sel.error ?? "Se devolvió el crédito. Vuelve a generarlo.") : "Tarda alrededor de un minuto. Puedes seguir trabajando."}
-              className="aspect-[4/5] rounded-panel"
+              className={cn(aspecto, "rounded-panel")}
             />
           )}
           {listo && !sel.imagen && (
@@ -109,7 +112,7 @@ export function ResultadoPlantilla({
             </SectionLabel>
             <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
               {lote.anuncios.map((a) => (
-                <Miniatura key={a.id} a={a} selected={a.id === sel.id} onSelect={() => {
+                <Miniatura key={a.id} a={a} aspecto={aspecto} selected={a.id === sel.id} onSelect={() => {
                     elegido.current = true;
                     setSelId(a.id);
                   }} />

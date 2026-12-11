@@ -10,7 +10,7 @@ import { fotoDelProducto, isCategoryId } from '@ph/shared'
 import { structured } from '@/lib/ai-sdk'
 import { deleteSession } from '@/lib/db'
 import { getFichaRow, nombresDeFichas, toFicha } from '@/lib/fichas/db'
-import type { Descarga, Entrada, EntradaPlantilla, EntradaSinBase, Lote } from '@/lib/client/ports/anuncios'
+import { relacionDe, type Descarga, type Entrada, type EntradaPlantilla, type EntradaSinBase, type Lote } from '@/lib/client/ports/anuncios'
 import type { Ficha } from '@/lib/client/types'
 import { disponiblesPara, esPlantillaId, plantillaDelCatalogo, VIGENTES } from './catalogo'
 import { exigirCreditos, type Ctx } from './cobro'
@@ -96,7 +96,7 @@ async function crearPlantilla(ctx: Ctx, ficha: Ficha, e: EntradaPlantilla): Prom
     throw new AnunciosError('Esa plantilla necesita una oferta: escribe el descuento o los regalos.', 409)
   const n = Math.min(4, Math.max(1, Math.round(e.cantidad)))
   await exigirCreditos(ctx.owner, n)
-  const entrada: EntradaPlantilla = { modo: 'plantilla', plantillaId: p.id, oferta: { descuento: e.oferta.descuento.trim().slice(0, 60), regalos: e.oferta.regalos.trim().slice(0, 60) }, cantidad: n }
+  const entrada: EntradaPlantilla = { modo: 'plantilla', plantillaId: p.id, oferta: { descuento: e.oferta.descuento.trim().slice(0, 60), regalos: e.oferta.regalos.trim().slice(0, 60) }, cantidad: n, relacion: relacionDe(e) }
   const lote = await insertLote({
     user_id: ctx.userId, ficha_id: ficha.id, modo: 'plantilla', titulo: `${p.nombre} · ${plural(n, 'anuncio', 'anuncios')}`,
     entrada, plantilla_id: p.id, resumen: null, sesion_id: null,
@@ -145,7 +145,7 @@ async function crearSinBase(ctx: Ctx, ficha: Ficha, e: EntradaSinBase): Promise<
   const lote = await insertLote({
     user_id: ctx.userId, ficha_id: ficha.id, modo: 'sin_base',
     titulo: propio ? `Tu ángulo · ${plural(n, 'anuncio', 'anuncios')}` : `Sin base · ${plural(esperados, 'ángulo', 'ángulos')}`,
-    entrada: { modo: 'sin_base', nicho: e.nicho, conciencia: e.conciencia, angulo: propio, cantidad: n },
+    entrada: { modo: 'sin_base', nicho: e.nicho, conciencia: e.conciencia, angulo: propio, cantidad: n, relacion: relacionDe(e) },
     plantilla_id: null, resumen, sesion_id: null,
   })
   const filas = await insertAngulos(angulos.map((a, i) => ({

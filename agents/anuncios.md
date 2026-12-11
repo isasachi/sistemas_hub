@@ -224,3 +224,14 @@ Cómo se llegó, porque cada intento anterior falló de una forma distinta:
 
 **Deuda conocida, NO arreglada:** (1) el eje A/B entero está verificado por tipos y tests, **no por una corrida real contra Gemini**: no se midió si el modelo respeta las tres etapas de B ni con qué frecuencia `scaffoldFidelity` se dispara. `Section4Copy` conserva la detección de "las dos salieron iguales" —que con las definiciones nuevas ya no es un caso legítimo sino la señal de que B no templó— y la ★ Recomendada sigue en B, que ahora es la que replica la estructura del original. (2) `confirm-copy` solo acepta `{version:'A'|'B'}`: no hay forma de **editar** el copy, solo regenerarlo — para un copy que no convence, la única salida es quemar cuota.
 
+
+### El lienzo del lote: 4:5, 1:1 o 9:16 (2026-12-11)
+
+"Plantilla" y "No tengo base" eligen la relación de aspecto (`entrada.relacion`; un lote viejo sin
+ella es 4:5, `relacionDe`). Viaja a `Contexto.relacion` y de ahí al `aspectRatio` de `imagen()` en
+la pieza y en su ajuste. Las plantillas y variantes están dibujadas en 4:5: en otro lienzo la
+instrucción (`reglaLienzo`, en `comun.ts`) pide RECOMPONER —sin recortar ni rellenar con bandas—, y
+en 9:16 deja libre la zona que tapa la interfaz de stories (14 % arriba, 20 % abajo). Va DESPUÉS de
+la orden titular de "solo el copy aprobado", no antes. "Con mi referencia" sigue usando el ratio
+medido del archivo de referencia. **Sin medir todavía con renders**: si 1:1 o 9:16 salen con la
+plantilla 4:5 metida en bandas, el arreglo es medir antes de endurecer el texto.

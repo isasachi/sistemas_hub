@@ -3,6 +3,7 @@
 // Módulo hoja: así `conceptos.ts` no importa `plantillas.ts`, que lo importa a él.
 import { z } from 'zod'
 import type { Ficha } from '@/lib/client/types'
+import type { Relacion } from '@/lib/client/ports/anuncios'
 import type { PlantillaId } from './catalogo'
 import type { MarketResearch } from './schemas'
 import type { DireccionAnuncio } from './director'
@@ -36,6 +37,29 @@ export interface Contexto {
   scan: ScanProducto | null
   /** El sistema de diseño del director (en prueba). Sin él, el aspecto sale de la base. */
   direccion?: DireccionAnuncio | null
+  /** El lienzo del lote. Sin él, 4:5. */
+  relacion?: Relacion
+}
+
+const NOMBRE_LIENZO: Record<Relacion, string> = { '4:5': '4:5 portrait', '1:1': '1:1 square', '9:16': '9:16 full-screen vertical (stories and reels)' }
+
+/** En 9:16 la interfaz de stories/reels tapa arriba y abajo. */
+export const ZONA_STORIES = 'Keep all text and the product out of the top 14% and the bottom 20% of the canvas (the stories interface covers them); the background extends there.'
+
+/** La primera línea de toda instrucción de imagen: el lienzo pedido. */
+export const lienzo = (ctx: Pick<Contexto, 'relacion'>) => `Create a finished static social-media ad, ${NOMBRE_LIENZO[ctx.relacion ?? '4:5']}`
+
+/**
+ * Las plantillas están dibujadas en 4:5: en otro lienzo se RECOMPONEN, no se recortan ni se rellenan.
+ * En 9:16 además se respeta la zona que tapa la interfaz de stories/reels.
+ */
+export function reglaLienzo(ctx: Pick<Contexto, 'relacion'>): string | null {
+  const r = ctx.relacion ?? '4:5'
+  if (r === '4:5') return null
+  return [
+    `CANVAS: the template is 4:5 but this ad is ${r}. Recompose it for the ${r} canvas: keep every element, the hierarchy and the art style, and redistribute the spacing to fill the frame — never crop an element, letterbox, or add empty bands.`,
+    r === '9:16' ? ZONA_STORIES : '',
+  ].filter(Boolean).join(' ')
 }
 
 /** "40" → 40; "40 %", "40%" → 40; cualquier otra cosa → null. */

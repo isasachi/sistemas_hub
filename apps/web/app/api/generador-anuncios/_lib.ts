@@ -43,6 +43,7 @@ export const EntradaSchema = z.discriminatedUnion('modo', [
     plantillaId: z.string().min(1).max(40),
     oferta: z.object({ descuento: z.string().max(60), regalos: z.string().max(60) }),
     cantidad: z.number().int().min(1).max(4),
+    relacion: z.enum(['4:5', '1:1', '9:16']).optional(),
   }),
   z.object({
     modo: z.literal('sin_base'),
@@ -50,6 +51,7 @@ export const EntradaSchema = z.discriminatedUnion('modo', [
     conciencia: z.enum(['frio', 'tibio', 'caliente']),
     angulo: z.string().max(160).nullable(),
     cantidad: z.union([z.literal(3), z.literal(6), z.literal(9)]),
+    relacion: z.enum(['4:5', '1:1', '9:16']).optional(),
   }),
   z.object({
     modo: z.literal('referencia'),

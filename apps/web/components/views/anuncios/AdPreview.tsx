@@ -255,14 +255,14 @@ export function AdPreview({ arte, className, label }: { arte: AdArte; className?
 }
 
 /** Un anuncio: la imagen generada si existe; si no, la pieza dibujada. */
-export function AnuncioVisual({ anuncio, className }: { anuncio: Anuncio; className?: string }) {
+export function AnuncioVisual({ anuncio, className, aspecto = "aspect-[4/5]" }: { anuncio: Anuncio; className?: string; aspecto?: string }) {
   if (anuncio.imagen) {
     // eslint-disable-next-line @next/next/no-img-element
     return (
       <img
         src={anuncio.imagen}
         alt={anuncio.arte ? `Anuncio: ${arteLabel(anuncio.arte)}` : `Anuncio ${anuncio.numero}`}
-        className={cn("aspect-[4/5] w-full object-cover", className)}
+        className={cn(aspecto, "w-full object-cover", className)}
       />
     );
   }
