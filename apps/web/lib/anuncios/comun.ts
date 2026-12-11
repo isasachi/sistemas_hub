@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { Ficha } from '@/lib/client/types'
 import type { PlantillaId } from './catalogo'
 import type { MarketResearch } from './schemas'
+import type { DireccionAnuncio } from './director'
 
 export type Formato = PlantillaId | 'libre'
 
@@ -33,6 +34,8 @@ export interface Contexto {
   angulo: { titulo: string; descripcion: string; gancho: string } | null
   research: MarketResearch | null
   scan: ScanProducto | null
+  /** El sistema de diseño del director (en prueba). Sin él, el aspecto sale de la base. */
+  direccion?: DireccionAnuncio | null
 }
 
 /** "40" → 40; "40 %", "40%" → 40; cualquier otra cosa → null. */

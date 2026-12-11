@@ -64,6 +64,5 @@ apps/worker/embeddings-clusters.json
 .impeccable/
 .taste-skill/
 
-# Borradores de las plantillas base de anuncios (nano-banana-pro): la elegida va a assets/anuncios/plantillas/
-apps/web/assets/anuncios/plantillas-base/
 apps/web/.probe-conceptos/
+apps/web/assets/anuncios/variantes/_fallidas/

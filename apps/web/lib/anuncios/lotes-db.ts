@@ -5,6 +5,7 @@
 // ⚠️ PERTENENCIA: toda lectura por id filtra por `user_id`. Las piezas y los ángulos se alcanzan
 // SOLO a través de su lote, que ya se filtró.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import type { DireccionAnuncio } from './director'
 import type { Angulo, Anuncio, AnuncioEstado, Entrada, Lote, LoteResumen, PlantillaAnuncio } from '@/lib/client/ports/anuncios'
 import { nombreDeFormato, plantillaDelCatalogo, urlPlantilla, VIGENTES } from './catalogo'
 import type { Casillas } from './plantillas'
@@ -57,6 +58,12 @@ export interface Insumos {
   productoUrl: string
   scan: { productDescription: string; brandingDescription: string | null; brandColors: string[] | null } | null
   research: { niche: string; keywords: string[]; pains: string[]; desires: string[] } | null
+  /**
+   * El director de diseño del lote (`director.ts`): la variante de cada concepto y el sistema de
+   * diseño. null = el lote no tiene conceptos, o el director falló y se arma con la miniatura. Los
+   * lotes anteriores al director no traen el campo.
+   */
+  direccion?: DireccionAnuncio | null
 }
 
 let _db: SupabaseClient | null = null

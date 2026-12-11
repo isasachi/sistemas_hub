@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { CATALOGO, CONCEPTO_IDS, plantillaDelCatalogo, VIGENTES, type ConceptoId } from './catalogo'
 import { CONCEPTOS } from './conceptos'
+import { CASILLAS_CONCEPTO, MINIATURA, VARIANTES, variantesDe } from './variantes'
 import {
   angulosSchema, CASILLAS, copyDePieza, cuandoDe, instruccionLibre, instruccionPlantilla, loteSchema, ofertaDe, pctDe, precioAntes, promptAngulos, promptRedactor, QUE_ES,
   sellosDe, testimonioDe, verificarCasillas, type Casillas, type Contexto,
@@ -229,7 +230,7 @@ describe('conceptos creativos', () => {
     expect(instruccionPlantilla(id, FIXTURES[id] as Casillas, c)).toContain('finished TEMPLATE ad')
   })
   it('cada concepto vigente está en el catálogo con su archivo', () => {
-    for (const id of CONCEPTO_IDS) expect(plantillaDelCatalogo(id)?.archivo).toBe(`concepto-${id}.jpg`)
+    for (const id of CONCEPTO_IDS) expect(plantillaDelCatalogo(id)?.archivo).toBe(`variante-${id}-${MINIATURA[id]}.jpg`)
   })
   it('las retiradas siguen resolviendo para los lotes viejos, pero no se ofrecen', () => {
     for (const id of ['antes-despues', 'pizarra', 'linea-tiempo', 'vidrio']) {
@@ -241,17 +242,15 @@ describe('conceptos creativos', () => {
   it('prensa: el medio es la marca y la sección dice "Publicidad"', () => {
     const { lineas, omitir } = copyDePieza('prensa', FIXTURES.prensa as Casillas, ctx())
     expect(lineas).toContainEqual({ reemplaza: '[MEDIO]', texto: 'Corrector de postura ajustable' })
-    expect(lineas).toContainEqual({ reemplaza: '[Sección]', texto: 'Publicidad' })
-    expect(omitir.join(' ')).toContain('[Autor]')
+    expect(lineas).toContainEqual({ reemplaza: '[SECCIÓN]', texto: 'Publicidad' })
+    expect(omitir).toEqual([])
   })
-  it('reseña: la cita tiene que ser literal y no se imprimen nombre, estrellas ni conteo', () => {
+  it('reseña: la cita tiene que ser literal', () => {
     expect(verificarCasillas('resena', [{ testimonio: 'Me cambió la vida por completo', escena: 'sala' }], 1, ctx())).toMatch(/literal/)
-    const { omitir } = copyDePieza('resena', FIXTURES.resena as Casillas, ctx())
-    expect(omitir.join(' ')).toMatch(/Nombre del cliente.*stars.*reseñas/)
   })
   it('oferta y urgencia: el titular es la oferta del pedido y los sellos salen de la ficha', () => {
     const { lineas, omitir } = copyDePieza('oferta-urgencia', FIXTURES['oferta-urgencia'] as Casillas, ctx())
-    expect(lineas).toContainEqual({ reemplaza: 'Oferta: 2x1 o XX % OFF', texto: '40 % de descuento + 2 regalos' })
+    expect(lineas).toContainEqual({ reemplaza: '[OFERTA]', texto: '40 % de descuento + 2 regalos' })
     expect(lineas.some((l) => l.texto.includes('Envío a todo el Perú'))).toBe(true)
     expect(omitir).toEqual([])
   })
@@ -269,7 +268,7 @@ describe('conceptos creativos', () => {
     expect(lineas).toContainEqual({ reemplaza: '[PRECIO ANTERIOR]', texto: 'S/ 148' })
   })
   it('ingredientes con 4 ítems borra las posiciones que sobran', () => {
-    expect(copyDePieza('ingredientes', FIXTURES.ingredientes as Casillas, ctx()).omitir.join(' ')).toContain('[Ingrediente o beneficio 5]')
+    expect(copyDePieza('ingredientes', FIXTURES.ingredientes as Casillas, ctx()).omitir.join(' ')).toContain('[ÍTEM 5]')
     expect(verificarCasillas('ingredientes', [{ ...FIXTURES.ingredientes, items: ['a', 'b'] }], 1, ctx())).toMatch(/de 4 a 6/)
   })
   it('los ángulos reciben cuándo funciona cada formato', () => {
@@ -292,5 +291,18 @@ describe('conceptos creativos', () => {
   it('comparativa: cada desventaja empieza con negación (no afirma un daño)', () => {
     const d = ['No atenúa', 'No unifica', 'No reduce', 'Altera el pH de la piel']
     expect(verificarCasillas('comparativa', [{ ...FIXTURES.comparativa, desventajas: d }], 1, ctx())).toMatch(/negación/)
+  })
+  it('cada concepto tiene al menos 5 variantes, y su copy llena exactamente las casillas que traen', () => {
+    for (const id of CONCEPTO_IDS) {
+      expect(variantesDe(id).length).toBeGreaterThanOrEqual(5)
+      const c = ctx({ ficha: ficha({ confianza: { pagos: ['Yape'], entrega: '', envio: 'Envío gratis', garantia: '30 días' } }) })
+      const { lineas, omitir } = copyDePieza(id, FIXTURES[id] as Casillas, c)
+      const cubiertas = [...lineas.map((l) => l.reemplaza), ...omitir.join(' ').match(/\[[^\]]+\]/g) ?? []]
+      for (const casilla of CASILLAS_CONCEPTO[id].casillas) expect(cubiertas, `${id} ${casilla}`).toContain(casilla)
+      for (const l of lineas) expect([...CASILLAS_CONCEPTO[id].casillas, ...CASILLAS_CONCEPTO[id].fijos], `${id} ${l.reemplaza}`).toContain(l.reemplaza)
+    }
+  })
+  it('los ids de variante son únicos', () => {
+    expect(new Set(VARIANTES.map((v) => v.id)).size).toBe(VARIANTES.length)
   })
 })

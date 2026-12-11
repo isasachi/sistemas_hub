@@ -12,8 +12,10 @@
 // pero tienen que ser un fragmento LITERAL de un testimonio de la ficha — `verificarCasillas`).
 // Lo que no tiene dato se BORRA de la pieza (`omitir`), nunca se rellena.
 import { z } from 'zod'
-import { esConceptoId, type PlantillaId } from './catalogo'
+import { esConceptoId, type ConceptoId, type PlantillaId } from './catalogo'
 import { CONCEPTOS } from './conceptos'
+import { bloqueDireccion, paletaDireccion, tipografiaDireccion, varianteElegida } from './director'
+import { varianteDe } from './variantes'
 import { precioAntes, s, sellosDe, SIN_INVENTAR, soles, type Contexto, type Formato, type Linea, type ScanProducto } from './comun'
 
 export { pctDe, ofertaDe, soles, precioAntes, sellosDe } from './comun'
@@ -148,7 +150,7 @@ interface Def {
   roles: string
 }
 
-const DEFS: Record<Exclude<PlantillaId, keyof typeof CONCEPTOS>, Def> = {
+const DEFS: Record<Exclude<PlantillaId, ConceptoId>, Def> = {
   'antes-despues': {
     composicion:
       'Light cream background. Top: a huge condensed all-caps headline, centered, with a one-line subhead in the accent color under it. ' +
@@ -291,38 +293,64 @@ function paleta(roles: string, scan: ScanProducto | null): string {
  * imagen 2 = el producto (la `PRODUCT_RULE` que se agrega después habla de esas dos).
  */
 export function instruccionPlantilla(id: PlantillaId, c: Casillas, ctx: Contexto): string {
-  const concepto = esConceptoId(id)
-  const def: Def = concepto ? CONCEPTOS[id] : DEFS[id]
+  if (esConceptoId(id)) return instruccionConcepto(id, c, ctx)
+  const def = DEFS[id]
   const { lineas, dibujar, omitir } = copyDePieza(id, c, ctx)
   return [
     'Create a finished static social-media ad, 4:5 portrait.',
     // ⚠️ TITULAR, no un bullet más: entre quince bullets una orden es una sugerencia (ley del repo).
     // Medido 2026-10-17: sin esto el anuncio rellenó el hueco de la oferta con los sellos de la
     // infografía de la tienda.
-    'THE ONLY TEXT IN THE AD IS THE APPROVED COPY LISTED BELOW. Never add any other text, badge, seal, award, ranking, rating, guarantee or claim — not from the inputs, not invented. If a template area has no copy, leave it as clean background.',
-    ...(concepto
-      ? [
-          // La base de un concepto es un anuncio terminado (nano-banana-pro), no un wireframe: se copia
-          // su escena y su estética, y lo genérico (el envase "[PRODUCTO]", la persona) se reemplaza.
-          `IMAGE 1 is a finished TEMPLATE ad made by our design team. Reproduce its layout, scene, art style, lighting and typography: ${def.composicion}`,
-          'How to read the template: words in [square brackets] are copy slots — replace each with the approved copy below and never render a bracket. ' +
-            'Every plain white container labeled "[PRODUCTO]" is a stand-in: put the REAL product from image 2 in its place, at the same size and position, and never render the white container or that label.',
-        ]
-      : [
-          `IMAGE 1 is a TEMPLATE wireframe made by our design team. Reproduce its layout exactly: ${def.composicion}`,
-          'How to read the template: words in [square brackets] are copy slots — replace each with the approved copy below and never render a bracket. ' +
-            'Dashed outlines, grey line-art faces and grey labels ("Ilustración · …", "Etapa …", "[PRODUCTO]", "de la ficha", "+ regalo", "Foto de fondo · …", "Mano sosteniendo…") only mark WHERE something goes: ' +
-            'draw the real thing there and never render the dashed outlines, the placeholder line-art or those labels.',
-        ]),
+    SOLO_EL_COPY,
+    `IMAGE 1 is a TEMPLATE wireframe made by our design team. Reproduce its layout exactly: ${def.composicion}`,
+    'How to read the template: words in [square brackets] are copy slots — replace each with the approved copy below and never render a bracket. ' +
+      'Dashed outlines, grey line-art faces and grey labels ("Ilustración · …", "Etapa …", "[PRODUCTO]", "de la ficha", "+ regalo", "Foto de fondo · …", "Mano sosteniendo…") only mark WHERE something goes: ' +
+      'draw the real thing there and never render the dashed outlines, the placeholder line-art or those labels.',
     `ART DIRECTION: ${def.direccion}`,
     ...dibujar.map((d) => `  - ${d}`),
     `PEOPLE: everyone shown belongs to this target audience: ${ctx.ficha.publico || 'adults of the product\'s market'}. The same person keeps the same identity across panels.`,
     `TYPOGRAPHY: ${def.tipografia} Keep each block's typeface character, weight, case and relative size: only the words change.`,
     paleta(def.roles, ctx.scan),
+    ...productoYCopy(lineas, omitir, ctx),
+  ].filter((l): l is string => !!l).join('\n')
+}
+
+const SOLO_EL_COPY =
+  'THE ONLY TEXT IN THE AD IS THE APPROVED COPY LISTED BELOW. Never add any other text, badge, seal, award, ranking, rating, guarantee or claim — not from the inputs, not invented. If a template area has no copy, leave it as clean background.'
+
+function productoYCopy(lineas: Linea[], omitir: string[], ctx: Contexto): (string | null)[] {
+  return [
     ctx.scan ? `PRODUCT: ${ctx.scan.productDescription}${ctx.scan.brandingDescription ? ` Label text: ${ctx.scan.brandingDescription}` : ''}` : null,
     'APPROVED COPY — render these exact Spanish words, each in its slot, with correct accents, and no other text:',
     ...lineas.map((l) => `  - replaces ${l.reemplaza.startsWith('the ') ? l.reemplaza : `"${l.reemplaza}"`}: "${l.texto}"`),
     omitir.length ? `REMOVE from the layout (no data for them): ${omitir.join('; ')}. Rebalance the spacing so nothing looks missing.` : null,
+  ]
+}
+
+/**
+ * Un concepto creativo: imagen 1 = la VARIANTE elegida (un anuncio final, no un wireframe), imagen 2
+ * = el producto. Con director, la variante se lleva al mundo de la marca; sin él, se conserva su
+ * aspecto y solo los acentos toman la paleta del envase.
+ */
+function instruccionConcepto(id: ConceptoId, c: Casillas, ctx: Contexto): string {
+  const def = CONCEPTOS[id]
+  const variante = varianteDe(varianteElegida(id, ctx.direccion))!
+  const { lineas, dibujar, omitir } = copyDePieza(id, c, ctx)
+  const d = ctx.direccion
+  return [
+    'Create a finished static social-media ad, 4:5 portrait.',
+    SOLO_EL_COPY,
+    `IMAGE 1 is a finished TEMPLATE ad made by our design team. Reproduce its composition, art style and expressiveness: ${variante.brief}`,
+    'How to read the template: words in [square brackets] are copy slots — replace each with the approved copy below and never render a bracket. ' +
+      'Every plain white container labeled "[PRODUCTO]" is a stand-in: put the REAL product from image 2 in its place, at the same size and position, and never render the white container or that label. ' +
+      'The people in the template are stand-ins too.',
+    `CONCEPT MECHANICS (keep these): ${def.mecanica}`,
+    ...dibujar.map((x) => `  - ${x}`),
+    ...(d ? bloqueDireccion(d, id) : []),
+    `PEOPLE: everyone shown belongs to this target audience: ${ctx.ficha.publico || 'adults of the product\'s market'}. The same person keeps the same identity wherever they repeat.`,
+    d ? tipografiaDireccion(d) : 'TYPOGRAPHY: keep the template\'s typography — each block\'s typeface character, weight, case and relative size: only the words change.',
+    d ? paletaDireccion(d) : paleta('The brand\'s dominant color takes the template\'s ACCENT role; keep its other tones and its mood.', ctx.scan),
+    ...productoYCopy(lineas, omitir, ctx),
   ].filter((l): l is string => !!l).join('\n')
 }
 

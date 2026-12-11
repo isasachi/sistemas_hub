@@ -10,6 +10,8 @@
 // MISMA imagen es la miniatura del catálogo y la referencia que ve el modelo de imagen. Ver
 // `scripts/seed-anuncios-plantillas.ts`.
 
+import { archivoVariante, MINIATURA } from './variantes'
+
 /** Se sube al volver a sembrar las imágenes: el path no cambia y el CDN sirve la vieja. */
 export const PLANTILLAS_VERSION = '2026-12-11'
 
@@ -50,8 +52,10 @@ export interface PlantillaCatalogo {
   retirada?: boolean
 }
 
+// La miniatura de un concepto es UNA de sus variantes (`MINIATURA`); el anuncio se arma sobre la que
+// elige el director (`variantes.ts`).
 const c = (id: ConceptoId, nombre: string, descripcion: string, extra: Partial<PlantillaCatalogo> = {}): PlantillaCatalogo => ({
-  id, nombre, descripcion, testimoniosRequeridos: 0, pideOferta: false, condicion: null, archivo: `concepto-${id}.jpg`, archivoSinOferta: null, ...extra,
+  id, nombre, descripcion, testimoniosRequeridos: 0, pideOferta: false, condicion: null, archivo: archivoVariante(`${id}-${MINIATURA[id]}`), archivoSinOferta: null, ...extra,
 })
 
 /** En el orden en que se muestran. */

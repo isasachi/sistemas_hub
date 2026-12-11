@@ -1,8 +1,8 @@
 /**
  * probe-anuncios-conceptos.ts — corre UN anuncio por concepto creativo por el mismo camino que el
  * workflow (`redactar` + `generarPieza` de `lib/anuncios/workflows/pasos.ts`), con las mismas opciones
- * de modelo, pero leyendo la plantilla base del disco (`assets/anuncios/plantillas/`): sirve para
- * probar una base ANTES de subirla. No escribe en la base ni cobra créditos; sí gasta imagen.
+ * de modelo, pero leyendo la plantilla del disco (la variante de la miniatura, `assets/anuncios/variantes/`):
+ * sirve para probar una variante ANTES de subirla. No escribe en la base ni cobra créditos; sí gasta imagen.
  *
  *   cd apps/web && npx tsx --env-file=.env.local scripts/probe-anuncios-conceptos.ts <fichaId> <concepto,concepto> [salida]
  *
@@ -40,7 +40,7 @@ async function main() {
 
   for (const id of lista.split(',').map((s) => s.trim())) {
     if (!esConceptoId(id)) { console.error(`✗ ${id}: no es un concepto`); continue }
-    const archivo = path.join(process.cwd(), 'assets/anuncios/plantillas', plantillaDelCatalogo(id)!.archivo)
+    const archivo = path.join(process.cwd(), 'assets/anuncios/variantes', plantillaDelCatalogo(id)!.archivo)
     if (!fs.existsSync(archivo)) { console.error(`✗ ${id}: falta ${archivo}`); continue }
     const plantilla = { data: fs.readFileSync(archivo), mediaType: archivo.endsWith('.jpg') ? 'image/jpeg' : 'image/png' }
     const t = Date.now()

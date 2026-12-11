@@ -21,7 +21,11 @@ import { NANO_BANANA_2 } from '@/lib/modelos'
 import { PRODUCT_RULE, SOLO_EL_PRODUCTO } from '@/lib/reglas-imagen'
 import { fetchAsBase64, uploadToStorage } from '@/lib/storage'
 import { AnunciosError, generateAd, refineAd } from '../core'
-import { plantillaDelCatalogo, urlPlantilla, type PlantillaId } from '../catalogo'
+import { esConceptoId, plantillaDelCatalogo, urlPlantilla, type PlantillaId } from '../catalogo'
+import { CONCEPTOS } from '../conceptos'
+import { dirigir, varianteElegida, type DireccionAnuncio, type MarcaDeBranding } from '../director'
+import { archivoVariante } from '../variantes'
+import { listarMarcaRows } from '@/lib/branding/marcas-db'
 import {
   angulosDe, getLoteRowInterno, getPieza, piezasDe, updateLote, updatePieza, type AnguloRow, type Insumos, type LoteRow, type PiezaRow,
 } from '../lotes-db'
@@ -55,6 +59,7 @@ function contexto(lote: LoteRow, ficha: ReturnType<typeof toFicha>, angulo: Angu
     angulo: angulo ? { titulo: angulo.titulo, descripcion: angulo.descripcion, gancho: angulo.gancho } : null,
     research: lote.insumos?.research ?? null,
     scan: lote.insumos?.scan ?? null,
+    direccion: lote.insumos?.direccion ?? null,
   }
 }
 
@@ -62,6 +67,8 @@ const formatoDe = (p: Pick<PiezaRow, 'plantilla_id'>): Formato => (plantillaDelC
 
 /** La imagen de la plantilla que corresponde: sin la franja de oferta si no hay qué ofrecer. */
 function archivoDe(id: PlantillaId, ctx: Contexto): string {
+  // Un concepto se arma sobre la variante que eligió el director (o la de la miniatura).
+  if (esConceptoId(id)) return archivoVariante(varianteElegida(id, ctx.direccion))
   const p = plantillaDelCatalogo(id)!
   const sinOferta = ctx.frio || !ctx.oferta.texto || (id === 'linea-tiempo' && !(ctx.ficha.precio > 0))
   return sinOferta && p.archivoSinOferta ? p.archivoSinOferta : p.archivo
@@ -89,7 +96,7 @@ export async function prepararInsumos(loteId: string): Promise<void> {
   const bytes = recorte ?? original
   const mime = recorte ? 'image/png' : img.mimeType
   if (foto.origen === 'tienda') console.log(`[anuncios] lote ${loteId}: foto de la tienda ${recorte ? 'recortada' : 'SIN recorte (se usa completa)'}`)
-  const [productoUrl, scan, research] = await Promise.all([
+  const [productoUrl, scan, research, direccion] = await Promise.all([
     uploadToStorage(loteId, bytes, mime, 'producto'),
     // Solo lo que el anuncio necesita del envase: qué es, qué dice la etiqueta y su paleta. Si falla,
     // el anuncio sale con la paleta de la plantilla (el fail-safe es preservar).
@@ -108,9 +115,38 @@ export async function prepararInsumos(loteId: string): Promise<void> {
     }).then((r) => ({ productDescription: r.output.productDescription, brandingDescription: r.output.brandingDescription, brandColors: r.output.brandColors }))
       .catch((e) => { console.warn(`[anuncios] lote ${loteId}: scan del producto falló, sigue sin paleta`, e); return null }),
     researchMarket({ productName: ficha.nombre, whatItIs: null, whatItDoes: [ficha.problema, ...ficha.beneficios].filter(Boolean).join('. '), targetAudience: ficha.publico }),
+    dirigirLote(lote, ficha, { data: bytes, mediaType: mime }),
   ])
-  const insumos: Insumos = { productoUrl, scan, research }
+  const insumos: Insumos = { productoUrl, scan, research, direccion }
   await updateLote(loteId, { insumos })
+}
+
+/**
+ * El director de diseño del lote: elige la variante de cada concepto y escribe el sistema de diseño
+ * (con la marca de Branding si la ficha tiene una). Una llamada de texto+visión. Si falla, el lote
+ * sigue con la miniatura de cada concepto y su aspecto (fail-safe: el anuncio igual sale), y se loguea.
+ */
+async function dirigirLote(lote: LoteRow, ficha: ReturnType<typeof toFicha>, producto: { data: Buffer; mediaType: string }): Promise<DireccionAnuncio | null> {
+  const ids = lote.entrada.modo === 'plantilla'
+    ? [lote.entrada.plantillaId]
+    : lote.entrada.modo === 'sin_base' ? (await angulosDe(lote.id)).map((a) => a.plantilla_id ?? '') : []
+  const conceptos = [...new Set(ids)].filter(esConceptoId)
+  if (!conceptos.length) return null
+  try {
+    const marca = await marcaDeLaFicha(lote.user_id, ficha.id)
+    const { direccion, model } = await dirigir({ ficha, producto, marca, conceptos: conceptos.map((id) => ({ id, que: CONCEPTOS[id].que })) })
+    console.log(`[anuncios] lote ${lote.id}: director por ${model}${marca ? ' (con la marca de Branding)' : ''} → ${direccion.escenas.map((e) => e.variante).join(', ')}`)
+    return direccion
+  } catch (e) {
+    console.warn(`[anuncios] lote ${lote.id}: el director falló, sigue con la miniatura de cada concepto`, e)
+    return null
+  }
+}
+
+/** La marca de Branding de la ficha (la última con sistema de diseño), si la tiene. */
+async function marcaDeLaFicha(userId: string, fichaId: string): Promise<MarcaDeBranding | null> {
+  const m = (await listarMarcaRows(userId, fichaId, 5)).find((r) => r.brand_system)
+  return m ? { nombre: m.brand_name, concepto: m.concepto, vibras: m.vibras ?? [], sistema: m.brand_system! } : null
 }
 
 // ─── Paso 2: el redactor llena las casillas de un grupo de piezas ────────────
