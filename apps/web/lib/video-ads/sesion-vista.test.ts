@@ -80,3 +80,32 @@ describe('aVideoSesion', () => {
     expect(s.clips).toEqual([{ estado: 'renderizando', progreso: 0.4 }, { estado: 'error', mensaje: 'moderación' }])
   })
 })
+
+describe('las sesiones de un clip por toma (con escenas)', () => {
+  const tv = (anclas: (string | null)[], huella = 'h') => ({
+    version: 1, huella, storyboard: { cortes: [{ n: 1, primerCuadro: 'a', movimiento: 'b' }] },
+    tomas: anclas.map((ancla, i) => ({
+      n: i + 1, espacio: 1, persona: 'rostro', producto: false, vozEnOff: false, promptImagen: 'x', promptMovimiento: 'y', ancla, anclaModelo: 'm',
+    })),
+  })
+
+  it('el plan es un clip por toma y cada uno trae la escena de la que arranca', () => {
+    const clips = clipsDelPlan(fila({ adapted: ADAPTED, forensic_analysis: forense, tomas_visuales: tv(['https://b/a1.png', null]) }))
+    expect(clips.map((c) => c.tomas.map((t) => t.n))).toEqual([[1], [2]])
+    expect(clips.map((c) => c.anclaUrl)).toEqual(['https://b/a1.png', null])
+  })
+
+  it('sin escenas, el plan de siempre y sin miniatura', () => {
+    const clips = clipsDelPlan(fila({ adapted: ADAPTED, forensic_analysis: forense }))
+    expect(clips.every((c) => c.anclaUrl === null)).toBe(true)
+  })
+
+  it('el check "escenas" aparece solo en esas sesiones y bloquea si faltan', () => {
+    const base = { adapted: ADAPTED, forensic_analysis: forense, product_name: 'C' }
+    const sin = aVideoSesion(fila(base), { tieneFoto: true }, AHORA)
+    expect(sin.plan?.checks.some((c) => c.id === 'escenas')).toBe(false)
+
+    const faltan = aVideoSesion(fila({ ...base, tomas_visuales: tv(['a', null]), anclas_error: 'No salió la toma 2.' }), { tieneFoto: true }, AHORA)
+    expect(faltan.plan?.checks.find((c) => c.id === 'escenas')).toMatchObject({ ok: false, bloquea: true, ayuda: 'No salió la toma 2.' })
+  })
+})

@@ -3,6 +3,7 @@ import type {
   ClipPlan,
   ClipRender,
   MetaVideo,
+  SegmentoMontaje,
   TomaGuion,
   VideoCuenta,
   VideoEntrada,
@@ -13,6 +14,7 @@ import type {
 import type { HistoryEntry } from "../types";
 import { plural } from "../format";
 import { MAX_VIDEO_MB } from "@/lib/video-ads/limits";
+import { montajePorDefecto, validarMontaje } from "@/lib/video-ads/montaje";
 import { fotoPropia } from "@ph/shared";
 import { fichaById } from "./core";
 import { daysAgoAt, delay, jobProgress, minutesAgo, pieceFraction, startJob, uid } from "./runtime";
@@ -51,6 +53,8 @@ type Interna = {
   aprobado: boolean;
   clips: ClipInterno[];
   descargado: boolean;
+  /** El montaje del editor; ausente/null = el de siempre. */
+  montaje?: SegmentoMontaje[] | null;
 };
 
 // ── Guiones ────────────────────────────────────────────────────────────
@@ -365,6 +369,7 @@ function materializar(s: Interna): VideoSesion {
       checks: checks(s, personajeListo),
     },
     clips,
+    montaje: s.montaje ? s.montaje.map((x) => ({ ...x })) : null,
   };
 }
 
@@ -624,5 +629,17 @@ export const mockVideo: VideoPort = {
   async descargar(sesionId, modo, clip) {
     await delay(400);
     return archivos(get(sesionId), modo, clip);
+  },
+
+  async guardarMontaje(sesionId, montaje) {
+    await delay(300);
+    const s = get(sesionId);
+    const v = materializar(s);
+    if (v.estado !== "listo") throw new Error("El editor se abre cuando todos los clips están listos. Espera a que terminen.");
+    const duraciones = (s.plan ?? []).map((c) => c.duracionSeg);
+    const error = validarMontaje(montaje, duraciones);
+    if (error) throw new Error(error);
+    s.montaje = JSON.stringify(montaje) === JSON.stringify(montajePorDefecto(duraciones)) ? null : montaje.map((x) => ({ ...x }));
+    return materializar(s);
   },
 };

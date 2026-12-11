@@ -4,6 +4,7 @@
 // también lo importa, para no desincronizarse.
 import type { Part } from '@google/genai'
 import { callVideoAds } from './llm'
+import { ProductScanOut } from './schemas-out'
 import { ProductScanSchema } from './types'
 
 export function instruccionProductScan(p: { productName: string; whatItDoes: string; targetAudience: string }): string {
@@ -35,5 +36,5 @@ export function instruccionProductScan(p: { productName: string; whatItDoes: str
 /** El escaneo: la foto como part de imagen ANTES del texto. */
 export function escanearProducto(img: { mimeType: string; data: string }, p: Parameters<typeof instruccionProductScan>[0]) {
   const parts: Part[] = [{ inlineData: img }, { text: instruccionProductScan(p) }]
-  return callVideoAds('product_scan', ProductScanSchema, parts)
+  return callVideoAds('product_scan', ProductScanOut, ProductScanSchema, parts)
 }

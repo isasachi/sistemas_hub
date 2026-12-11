@@ -50,11 +50,23 @@ describe('buildIdentityInstruction', () => {
     const f = { ...FORENSIC, cortes: [{ camara: 'Primer plano, cámara fija' }] } as ForensicReport
     const p = buildIdentityInstruction(INPUTS, f)
     expect(p).toMatch(/se COPIAN, no se reinterpretan/)
+    expect(p).toContain('Polo azul')
+    expect(p).toContain('Dormitorio')
     expect(p).not.toMatch(/equivalente/i)
     expect(p).toContain('Primer plano, cámara fija')
     expect(p).toMatch(/NO abras el plano/)
     // sin cortes cae al valor de siempre
     expect(buildIdentityInstruction(INPUTS, FORENSIC)).toContain('plano medio, ángulo levemente bajo')
+  })
+
+  // R5 (2026-12-11): el LLM copia a `promptCreacion` lo que lee, y eso va tal cual a un generador
+  // de imagen que no conoce ningún video. La única mención de una fuente que queda es la orden de
+  // no nombrarla.
+  it('no nombra el video original ni le pasa las facciones de la persona del anuncio ajeno', () => {
+    const p = buildIdentityInstruction(INPUTS, FORENSIC)
+    expect(p).not.toMatch(/video original|del original/i)
+    expect(p).not.toContain('Mujer joven de cabello oscuro')
+    expect(p).toMatch(/no sabe que existe ningún video/)
   })
 
   it('prohíbe overlays en la imagen del personaje', () => {

@@ -9,10 +9,7 @@
  *   npx tsx --env-file=.env.local scripts/probe-forense-manos.ts <sesion>
  */
 import { createClient } from '@supabase/supabase-js'
-import type { Part } from '@google/genai'
-import { geminiCallStructured } from '@/lib/gemini'
-import { VIDEO_SYSTEM_PROMPT } from '@/lib/video-ads/llm'
-import { buildForensicInstruction, ForensicReportSchema } from '@/lib/video-ads/forensic'
+import { forenseCrudo } from '@/lib/video-ads/llm'
 import { fetchAsBase64, headStorageFile } from '@/lib/storage'
 import { MAX_VIDEO_MB } from '@/lib/video-ads/limits'
 
@@ -33,11 +30,9 @@ async function main() {
 
   await headStorageFile(url, MAX_VIDEO_MB * 1024 * 1024)
   // Inline, igual que la ruta real: el SDK de Google no acepta una URL de Supabase.
-  const parts: Part[] = [
-    { inlineData: await fetchAsBase64(url, MAX_VIDEO_MB * 1024 * 1024) },
-    { text: buildForensicInstruction() },
-  ]
-  const nuevo = await geminiCallStructured('forensic_report', ForensicReportSchema, parts, 3, VIDEO_SYSTEM_PROMPT)
+  const inline = await fetchAsBase64(url, MAX_VIDEO_MB * 1024 * 1024)
+  // El camino real del forense (AI SDK, Gemini solo) desde el 2026-12-11.
+  const nuevo = await forenseCrudo({ data: Buffer.from(inline.data, 'base64'), mediaType: inline.mimeType })
 
   const medir = (etiqueta: string, cortes: any[]) => {
     let manos = 0, transf = 0

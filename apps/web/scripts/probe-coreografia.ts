@@ -10,6 +10,7 @@
  */
 import { createClient } from '@supabase/supabase-js'
 import { callVideoAds } from '@/lib/video-ads/llm'
+import { SlotValuesOut } from '@/lib/video-ads/schemas-out'
 import { SlotValuesSchema, buildAdaptInstruction } from '@/lib/video-ads/adapt'
 import { extractSlots } from '@/lib/video-ads/fill'
 import { sinEscenaDeFoto } from '@/lib/video-ads/lotes'
@@ -47,7 +48,7 @@ async function main() {
   for (const c of cortes) console.log(`  [${c.n}] ${del(c.accion).join(', ') || '—'}`)
 
   for (let i = 1; i <= Number(n); i++) {
-    const { acciones } = await callVideoAds('slot_values', SlotValuesSchema, [{ text: instruccion }])
+    const { acciones } = await callVideoAds('slot_values', SlotValuesOut, SlotValuesSchema, [{ text: instruccion }])
     const porN = new Map(acciones.map((a: any) => [a.n, a.accionVisual as string]))
     let ok = 0, perdidos = 0, escena = 0
     console.log(`\n── corrida ${i} ──`)

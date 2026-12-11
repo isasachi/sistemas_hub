@@ -27,8 +27,17 @@ import ffmpegPath from 'ffmpeg-static'
  * corrupto —no un error—, que es exactamente lo que nadie mira antes de publicar.
  */
 
-/** Un lote que ya terminó de renderizar, en el orden en que va el video. */
-export type ClipListo = { videoUrl: string }
+/**
+ * Un tramo del video final, en el orden en que va: un clip ya renderizado, entero o recortado
+ * (`desde`/`hasta` en segundos dentro del clip; lo arma el editor, montaje.ts). La misma URL puede
+ * repetirse (un clip cortado en dos tramos separados).
+ */
+export type ClipListo = { videoUrl: string; desde?: number; hasta?: number }
+
+/** Resolución y cadencia del video recodificado: las de grok (720x1280, 24 fps). */
+const ANCHO = 720
+const ALTO = 1280
+const FPS = 24
 
 export class SinClips extends Error {}
 
@@ -45,14 +54,20 @@ export async function concatenarClips(clips: ClipListo[]): Promise<Buffer> {
 
   const dir = await mkdtemp(join(tmpdir(), 'video-ads-concat-'))
   try {
-    const rutas: string[] = []
-    for (const [i, c] of clips.entries()) {
+    // Cada URL se baja UNA vez aunque el montaje la use en varios tramos.
+    const rutaDe = new Map<string, string>()
+    for (const c of clips) {
+      if (rutaDe.has(c.videoUrl)) continue
+      const i = rutaDe.size
       const res = await fetch(c.videoUrl, { signal: AbortSignal.timeout(120_000) })
       if (!res.ok) throw new Error(`No se pudo bajar el clip ${i + 1}: ${res.status}`)
       const ruta = join(dir, `clip-${i}.mp4`)
       await writeFile(ruta, Buffer.from(await res.arrayBuffer()))
-      rutas.push(ruta)
+      rutaDe.set(c.videoUrl, ruta)
     }
+    const rutas = clips.map((c) => rutaDe.get(c.videoUrl)!)
+
+    if (clips.some((c) => c.desde !== undefined || c.hasta !== undefined)) return await recortarYPegar(clips, rutas, dir)
 
     // El formato de la lista del demuxer escapa la comilla simple como '\''.
     const lista = join(dir, 'lista.txt')
@@ -73,6 +88,47 @@ export async function concatenarClips(clips: ClipListo[]): Promise<Buffer> {
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
+}
+
+/**
+ * CON RECORTES: re-encode. Cortar con `-c copy` solo puede hacerse en keyframes (cada ~2 s en los
+ * clips de grok): el corte saldría hasta 2 s corrido de donde el usuario lo puso. Por eso, y SOLO
+ * cuando hay un recorte, cada tramo pasa por `trim`/`atrim` y se pega con el filtro `concat`.
+ * Cuesta Active CPU (ver arriba): un anuncio de ~45 s en `veryfast` son segundos, no minutos. Escala
+ * y rellena a 720x1280 por si un clip viniera con otra resolución (el filtro `concat` exige iguales).
+ */
+async function recortarYPegar(clips: ClipListo[], rutas: string[], dir: string): Promise<Buffer> {
+  const entradas = [...new Set(rutas)]
+  const idx = new Map(entradas.map((r, i) => [r, i]))
+  const filtros: string[] = []
+  const pares: string[] = []
+  clips.forEach((c, k) => {
+    const i = idx.get(rutas[k])!
+    const rango = [c.desde !== undefined ? `start=${c.desde.toFixed(3)}` : '', c.hasta !== undefined ? `end=${c.hasta.toFixed(3)}` : '']
+      .filter(Boolean).join(':')
+    const t = rango ? `trim=${rango},` : ''
+    const at = rango ? `atrim=${rango},` : ''
+    filtros.push(
+      `[${i}:v:0]${t}setpts=PTS-STARTPTS,scale=${ANCHO}:${ALTO}:force_original_aspect_ratio=decrease,` +
+        `pad=${ANCHO}:${ALTO}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${FPS}[v${k}]`,
+      `[${i}:a:0]${at}asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[a${k}]`,
+    )
+    pares.push(`[v${k}][a${k}]`)
+  })
+  filtros.push(`${pares.join('')}concat=n=${clips.length}:v=1:a=1[v][a]`)
+
+  const salida = join(dir, 'final.mp4')
+  await correr(ffmpegPath!, [
+    '-y', '-loglevel', 'error',
+    ...entradas.flatMap((r) => ['-i', r]),
+    '-filter_complex', filtros.join(';'),
+    '-map', '[v]', '-map', '[a]',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
+    '-c:a', 'aac', '-b:a', '128k',
+    '-movflags', '+faststart',
+    salida,
+  ])
+  return readFile(salida)
 }
 
 function correr(bin: string, args: string[]): Promise<void> {

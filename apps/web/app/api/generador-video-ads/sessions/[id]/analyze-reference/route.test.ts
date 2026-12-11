@@ -10,8 +10,9 @@ vi.mock('@/lib/storage', () => {
   return { fetchAsBase64: vi.fn(), headStorageFile: vi.fn(), PayloadTooLargeError }
 })
 
-vi.mock('@/lib/gemini', () => ({
-  geminiCallStructured: vi.fn(),
+vi.mock('@/lib/video-ads/llm', () => ({
+  forenseCrudo: vi.fn(),
+  callVideoAds: vi.fn(),
 }))
 
 vi.mock('@/lib/gen-quota', () => ({
@@ -27,7 +28,7 @@ import { NextRequest } from 'next/server'
 import { POST } from './route'
 import { getVideoSession, updateVideoSession } from '@/lib/video-ads/db'
 import { fetchAsBase64, headStorageFile, PayloadTooLargeError } from '@/lib/storage'
-import { geminiCallStructured } from '@/lib/gemini'
+import { forenseCrudo as geminiCallStructured } from '@/lib/video-ads/llm'
 import type { VideoSessionResponse } from '@/lib/video-ads/types'
 
 // Hallazgo 4: el tope de MAX_VIDEO_MB solo se validaba en el browser
@@ -70,7 +71,8 @@ describe('POST /api/generador-video-ads/sessions/[id]/analyze-reference — guar
     // El modelo devuelve un conteo estimado y lo estima MAL: en una corrida real reportó
     // 562 caracteres sobre un guión de 776. Ese número es la referencia contra la que se
     // mide si el guión adaptado se fue de largo, así que el servidor lo recalcula.
-    vi.mocked(geminiCallStructured).mockResolvedValue({ guionOriginal: 'hola', caracteresGuion: 999 })
+    vi.mocked(fetchAsBase64).mockResolvedValue({ data: 'YWJj', mimeType: 'video/mp4' })
+    vi.mocked(geminiCallStructured).mockResolvedValue({ guionOriginal: 'hola', caracteresGuion: 999 } as never)
 
     const res = await POST(req({ videoUrl: 'https://x.supabase.co/reference-video.mp4' }), ctx())
     const data = await res.json()
@@ -98,26 +100,27 @@ describe('POST /api/generador-video-ads/sessions/[id]/analyze-reference — guar
   it('el video viaja inline, después de comprobar el tope con un HEAD', async () => {
     vi.mocked(getVideoSession).mockResolvedValue({ id: 's1' } as unknown as VideoSessionResponse)
     vi.mocked(fetchAsBase64).mockResolvedValue({ data: 'YWJj', mimeType: 'video/mp4' })
-    vi.mocked(geminiCallStructured).mockResolvedValue({ guionOriginal: 'hola', caracteresGuion: 1 })
+    vi.mocked(geminiCallStructured).mockResolvedValue({ guionOriginal: 'hola', caracteresGuion: 1 } as never)
 
     await POST(req({ videoUrl: 'https://x.supabase.co/reference-video.mp4' }), ctx())
 
     expect(headStorageFile).toHaveBeenCalled()
-    const parts = vi.mocked(geminiCallStructured).mock.calls[0][2]
-    expect(parts[0]).toEqual({ inlineData: { data: 'YWJj', mimeType: 'video/mp4' } })
+    const video = vi.mocked(geminiCallStructured).mock.calls[0][0]
+    expect(video.mediaType).toBe('video/mp4')
+    expect(Buffer.from(video.data).toString()).toBe('abc')
   })
 
-  // El default de `lib/gemini` es el motor de anuncios ESTÁTICOS, que manda declarar la
-  // posición física del producto "ending with the negative: No está flotando." — dentro
-  // del análisis de un VIDEO eso contamina los campos de coreografía.
-  it('analiza bajo el system prompt del video, no el de anuncios estáticos', async () => {
+  // El system prompt del video (y no el de anuncios estáticos, que manda "No está flotando.")
+  // lo fija ahora `forenseCrudo` en `lib/video-ads/llm.ts`, y lo cuida `llm.test.ts`. Acá se
+  // cuida que la ruta pase por ESE camino y no por otro.
+  it('analiza por el forense del video (`forenseCrudo`)', async () => {
     vi.mocked(getVideoSession).mockResolvedValue({ id: 's1' } as unknown as VideoSessionResponse)
-    vi.mocked(geminiCallStructured).mockResolvedValue({ guionOriginal: 'hola', caracteresGuion: 1 })
+    vi.mocked(fetchAsBase64).mockResolvedValue({ data: 'YWJj', mimeType: 'video/mp4' })
+    vi.mocked(geminiCallStructured).mockResolvedValue({ guionOriginal: 'hola', caracteresGuion: 1 } as never)
 
     await POST(req({ videoUrl: 'https://x.supabase.co/reference-video.mp4' }), ctx())
 
-    const system = vi.mocked(geminiCallStructured).mock.calls[0][4] as string
-    expect(system).toContain('video ad replication engine')
-    expect(system).not.toContain('No está flotando')
+    // Una vez, o dos si el sorteo vuelve con defectos (`FORENSE_REINTENTOS`): el fixture no trae cortes.
+    expect(geminiCallStructured).toHaveBeenCalled()
   })
 })

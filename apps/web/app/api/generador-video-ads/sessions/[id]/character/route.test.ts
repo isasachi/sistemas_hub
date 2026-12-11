@@ -4,14 +4,8 @@ vi.mock('@/lib/video-ads/db', () => ({
   getVideoSession: vi.fn(),
   updateVideoSession: vi.fn(),
 }))
-vi.mock('@/lib/gemini', () => ({
-  callStructured: vi.fn(),
-  // El respaldo del avatar. Sin stubearlo, el primer test que haga fallar al primario muere con
-  // "No 'geminiGenerateImage' export is defined on the mock" en vez de medir la rama.
-  geminiGenerateImage: vi.fn(),
-  NANO_BANANA_PRO: 'gemini-3-pro-image',
-}))
-vi.mock('@/lib/llm-openai', () => ({ openaiGenerateImage: vi.fn() }))
+vi.mock('@/lib/video-ads/llm', () => ({ callVideoAds: vi.fn(), forenseCrudo: vi.fn() }))
+vi.mock('@/lib/ai-sdk', () => ({ imagen: vi.fn() }))
 vi.mock('@/lib/storage', () => ({
   uploadToStorage: vi.fn().mockResolvedValue('https://x.supabase.co/avatar-nuevo.png'),
   fetchAsBase64: vi.fn().mockResolvedValue({ data: 'YQ==', mimeType: 'image/png' }),
@@ -25,8 +19,8 @@ vi.mock('@/lib/product-hunter/session', () => ({ readUserId: vi.fn().mockResolve
 import { NextRequest } from 'next/server'
 import { POST } from './route'
 import { getVideoSession, updateVideoSession } from '@/lib/video-ads/db'
-import { callStructured, geminiGenerateImage } from '@/lib/gemini'
-import { openaiGenerateImage } from '@/lib/llm-openai'
+import { callVideoAds as callStructured } from '@/lib/video-ads/llm'
+import { imagen } from '@/lib/ai-sdk'
 import { checkGenQuota, recordGenQuota } from '@/lib/gen-quota'
 import type { VideoSessionResponse } from '@/lib/video-ads/types'
 
@@ -59,7 +53,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(checkGenQuota).mockResolvedValue({ blocked: null, credits: null })
   vi.mocked(callStructured).mockResolvedValue(IDENTIDAD as never)
-  vi.mocked(openaiGenerateImage).mockResolvedValue('YXZhdGFy')
+  vi.mocked(imagen).mockResolvedValue({ data: Buffer.from('avatar'), mediaType: 'image/png', model: 'gpt-image-2.5-sunburst' })
 })
 
 describe('POST character', () => {
@@ -82,7 +76,7 @@ describe('POST character', () => {
     const res = await POST(req(), ctx())
     expect(res.status).toBe(409)
     expect(checkGenQuota).not.toHaveBeenCalled()
-    expect(openaiGenerateImage).not.toHaveBeenCalled()
+    expect(imagen).not.toHaveBeenCalled()
   })
 
   // El paso del guión reintenta siempre; si eso cobrara, el disparo en segundo plano
@@ -96,7 +90,7 @@ describe('POST character', () => {
     const res = await POST(req({ characterUrl: 'https://x/foto-A.png' }), ctx())
     expect(await res.json()).toMatchObject({ avatarUrl: 'https://x/avatar-A.png' })
     expect(checkGenQuota).not.toHaveBeenCalled()
-    expect(openaiGenerateImage).not.toHaveBeenCalled()
+    expect(imagen).not.toHaveBeenCalled()
     expect(recordGenQuota).not.toHaveBeenCalled()
   })
 
@@ -111,7 +105,7 @@ describe('POST character', () => {
 
     const res = await POST(req({ characterUrl: 'https://x/foto-B.png' }), ctx())
     expect(res.status).toBe(200)
-    expect(openaiGenerateImage).toHaveBeenCalled()
+    expect(imagen).toHaveBeenCalled()
     expect(updateVideoSession).toHaveBeenCalledWith('s1', expect.objectContaining({
       character_url: 'https://x/foto-B.png',
       avatar_url: 'https://x.supabase.co/avatar-nuevo.png',
@@ -132,41 +126,27 @@ describe('POST character', () => {
   it('pide la imagen en 9:16', async () => {
     vi.mocked(getVideoSession).mockResolvedValue(session({ character_url: 'https://x/foto-A.png' }))
     await POST(req(), ctx())
-    expect(openaiGenerateImage).toHaveBeenCalledWith(expect.anything(), 2, { aspectRatio: '9:16' })
+    expect(vi.mocked(imagen).mock.calls[0][0].aspectRatio).toBe('9:16')
   })
 
-  // ⚠️ ESTA RAMA ES EL MOTIVO DEL ARREGLO, así que sin test no está hecha: está medido que el
-  // modelo de imagen de OpenAI rechaza por moderación ~1 de cada 3 avatares con la MISMA foto y
-  // el MISMO prompt, y hasta el 2026-09-17 ese tercio volvía como "no se pudo construir el
-  // personaje" con la cuota ya cobrada.
+  // ⚠️ ESTA RAMA ES EL MOTIVO DEL ARREGLO DEL 2026-09-17: está medido que el modelo de imagen de
+  // OpenAI rechaza por moderación ~1 de cada 3 avatares con la MISMA foto y el MISMO prompt, y
+  // hasta entonces ese tercio volvía como "no se pudo construir el personaje" con la cuota ya
+  // cobrada. Desde el AI SDK (2026-12-11) la caída al respaldo —por error o por imagen vacía— vive
+  // en `imagen()` y la cuida `lib/ai-sdk.test.ts`; acá se cuida que el avatar la DECLARE bien.
   describe('respaldo del avatar', () => {
-    it('si el primario TIRA, el avatar lo hace nano-banana-pro con el mismo prompt y ratio', async () => {
+    it('declara nano-banana-pro de respaldo, sin regla de idioma y con la ley de topes', async () => {
       vi.mocked(getVideoSession).mockResolvedValue(session({ character_url: 'https://x/foto-A.png' }))
-      vi.mocked(openaiGenerateImage).mockRejectedValueOnce(Object.assign(new Error('moderation_blocked'), { code: 'moderation_blocked' }))
-      vi.mocked(geminiGenerateImage).mockResolvedValue('B64_RESPALDO')
-
-      const res = await POST(req(), ctx())
-
-      expect(res.status).toBe(200)
-      const prompt = vi.mocked(openaiGenerateImage).mock.calls[0][0]
-      expect(geminiGenerateImage).toHaveBeenCalledWith('gemini-3-pro-image', prompt, 2, { aspectRatio: '9:16' })
-    })
-
-    // Vacío no tira, así que sin esta rama el avatar se subía como 0 bytes.
-    it('una respuesta VACÍA del primario también cae al respaldo', async () => {
-      vi.mocked(getVideoSession).mockResolvedValue(session({ character_url: 'https://x/foto-A.png' }))
-      vi.mocked(openaiGenerateImage).mockResolvedValueOnce('')
-      vi.mocked(geminiGenerateImage).mockResolvedValue('B64_RESPALDO')
-
       await POST(req(), ctx())
-      expect(geminiGenerateImage).toHaveBeenCalled()
+      expect(vi.mocked(imagen).mock.calls[0][0]).toMatchObject({
+        respaldo: 'gemini-3-pro-image', reglaIdioma: false, maxRetries: 0, imageSizeGoogle: '2K', timeoutGoogleMs: 60_000,
+      })
     })
 
     // Si los DOS fallan es un 500 de verdad: no hay avatar que subir.
-    it('si el respaldo también falla, responde 500', async () => {
+    it('si el primario y el respaldo fallan, responde 500', async () => {
       vi.mocked(getVideoSession).mockResolvedValue(session({ character_url: 'https://x/foto-A.png' }))
-      vi.mocked(openaiGenerateImage).mockRejectedValue(new Error('moderación'))
-      vi.mocked(geminiGenerateImage).mockRejectedValue(new Error('también falló'))
+      vi.mocked(imagen).mockRejectedValue(new Error('también falló'))
 
       expect((await POST(req(), ctx())).status).toBe(500)
     })

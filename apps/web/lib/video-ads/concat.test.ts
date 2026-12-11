@@ -79,6 +79,46 @@ describe('concatenarClips', () => {
     expect(err).toMatch(/Audio: aac/)
   }, 60_000)
 
+  // EL MONTAJE DEL EDITOR (2026-12-11). Con un recorte se recodifica: `-c copy` solo corta en
+  // keyframes. Se mide la duración REAL del archivo, que es lo que un corte mal hecho rompe.
+  it('recorta: cada tramo dura lo que dice su desde/hasta', async () => {
+    const bytes = await concatenarClips([
+      { videoUrl: `${base}/a.mp4`, desde: 0.5, hasta: 1.5 },
+      { videoUrl: `${base}/b.mp4`, desde: 0, hasta: 2 },
+    ])
+    const salida = join(dir, 'recorte.mp4')
+    await writeFile(salida, bytes)
+    // 1 s + 2 s, con un fotograma de tolerancia.
+    expect(dur(salida)).toBeGreaterThan(2.9)
+    expect(dur(salida)).toBeLessThan(3.1)
+    const err = spawnSync(ffmpegPath!, ['-i', salida], { encoding: 'utf8' }).stderr
+    expect(err.match(/Stream #0:\d/g) ?? []).toHaveLength(2)
+    expect(err).toMatch(/720x1280/)
+  }, 120_000)
+
+  it('el mismo clip en dos tramos separados (cortar y mover una parte)', async () => {
+    const bytes = await concatenarClips([
+      { videoUrl: `${base}/b.mp4`, desde: 0, hasta: 1 },
+      { videoUrl: `${base}/a.mp4`, desde: 0, hasta: 2 },
+      { videoUrl: `${base}/b.mp4`, desde: 2, hasta: 3 },
+    ])
+    const salida = join(dir, 'repetido.mp4')
+    await writeFile(salida, bytes)
+    expect(dur(salida)).toBeGreaterThan(3.9)
+    expect(dur(salida)).toBeLessThan(4.1)
+  }, 120_000)
+
+  it('reordenar sin recortes sigue sin recodificar y respeta el orden nuevo', async () => {
+    const bytes = await concatenarClips([{ videoUrl: `${base}/b.mp4` }, { videoUrl: `${base}/a.mp4` }])
+    const salida = join(dir, 'invertido.mp4')
+    await writeFile(salida, bytes)
+    expect(dur(salida)).toBeGreaterThan(4.9)
+    // El primer cuadro es AZUL (b), no rojo (a): el orden del array manda.
+    const px = spawnSync(ffmpegPath!, ['-loglevel', 'error', '-i', salida, '-frames:v', '1', '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])
+    const [r, , b] = px.stdout
+    expect(b).toBeGreaterThan(r)
+  }, 60_000)
+
   it('sin clips lanza SinClips y no un error genérico', async () => {
     await expect(concatenarClips([])).rejects.toBeInstanceOf(SinClips)
   })

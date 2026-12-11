@@ -89,6 +89,13 @@ export interface VideoSessionResponse {
   character_prompt: string | null
   consistency_block: string | null
   voice_profile: VoiceProfile | null
+  /**
+   * Storyboard, prompts e imagen ancla por toma (migración 20261211000001). Es el INTERRUPTOR del
+   * camino nuevo: con él la sesión se renderiza un clip por toma desde su ancla (huella v15); sin
+   * él, por `buildLotePrompt` (v14). Se lee con `TomasVisualesSchema` (anclas.ts). Opcional: las
+   * filas anteriores a la columna no lo traen.
+   */
+  tomas_visuales?: unknown
   // FASE 5
   lotes: Lote[] | null
   video_url: string | null   // primer lote listo: sirve de miniatura en el dashboard

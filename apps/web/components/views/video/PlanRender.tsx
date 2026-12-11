@@ -90,6 +90,15 @@ function ClipGuion({
           {tomasLabel(clip.tomas.map((t) => t.n))} · {clip.duracionSeg} s
         </p>
       </header>
+      {/* La escena de la que arranca el clip (imagen ancla), en las sesiones de un clip por toma. */}
+      {clip.anclaUrl && (
+        <img
+          src={clip.anclaUrl}
+          alt={`Escena de la que arranca el clip ${clip.n}`}
+          loading="lazy"
+          className="mt-4 aspect-[9/16] w-24 rounded-md border border-line object-cover"
+        />
+      )}
       {clip.tomas.map((t) => (
         <dl key={t.n} className="m-0 flex flex-col gap-2 border-b border-line py-4 last:border-b-0 last:pb-0">
           {editando ? (

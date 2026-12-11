@@ -18,6 +18,8 @@ import {
   actualizarSesion, borrarSesion, crearSesionRow, getSesionRow, listarSesionRows, type SesionRow,
 } from './sesiones-db'
 import { aVideoSesion, clipsDelPlan, edicionesDe, estadoDe, renderLanzadoEn } from './sesion-vista'
+import { claveDelUnido, hayRecortes, MontajeSchema, montajePorDefecto, validarMontaje, type Segmento } from './montaje'
+import type { ClipListo } from './concat'
 
 export class VideoError extends Error {
   constructor(message: string, readonly status = 400) {
@@ -283,6 +285,39 @@ export async function reintentarClip(ctx: Ctx, id: string, clip: number): Promis
   if (!r.ok) throw new VideoError(await mensajeDe(r), r.status)
   await ctx.lanzar({ tipo: 'sondeo', id }).catch((e) => console.error('[video] no se pudo lanzar el sondeo', e))
   return obtener(ctx, id)
+}
+
+// ─── El editor: el montaje ───────────────────────────────────────────────────
+
+/**
+ * Guarda el orden y los recortes del video final. Solo con todos los clips listos (el editor se abre
+ * ahí). No gasta: opera sobre clips ya pagados. Un montaje igual al de siempre se guarda como `null`.
+ */
+export async function guardarMontaje(ctx: Ctx, id: string, montaje: Segmento[]): Promise<VideoSesion> {
+  const row = await filaDe(ctx.userId, id)
+  if (estadoDe(row) !== 'listo') throw new VideoError('El editor se abre cuando todos los clips están listos. Espera a que terminen.', 409)
+  const duraciones = (row.lotes ?? []).map((l) => l.duracionSeg)
+  const error = validarMontaje(montaje, duraciones)
+  if (error) throw new VideoError(error)
+  const deSiempre = JSON.stringify(montaje) === JSON.stringify(montajePorDefecto(duraciones))
+  await actualizarSesion(id, { montaje: deSiempre ? null : montaje })
+  return obtener(ctx, id)
+}
+
+/**
+ * Los tramos del video unido, ya resueltos a URLs, y la clave de su caché. `null` si falta algún
+ * clip. Con montaje guardado, el video es el del editor; sin él, todos los clips en orden.
+ */
+export async function unidoDe(userId: string, id: string): Promise<{ tramos: ClipListo[]; clave: string } | null> {
+  const row = await filaDe(userId, id)
+  const urls = (row.lotes ?? []).map((l) => l.videoUrl ?? '')
+  if (!urls.length || urls.some((u) => !u)) return null
+  const m = MontajeSchema.safeParse(row.montaje)
+  const montaje = m.success && !validarMontaje(m.data, (row.lotes ?? []).map((l) => l.duracionSeg)) ? m.data : null
+  const tramos: ClipListo[] = montaje
+    ? montaje.map((s) => ({ videoUrl: urls[s.clip - 1], ...(hayRecortes([s], (row.lotes ?? []).map((l) => l.duracionSeg)) ? { desde: s.desde, hasta: s.hasta } : {}) }))
+    : urls.map((videoUrl) => ({ videoUrl }))
+  return { tramos, clave: claveDelUnido(urls, montaje) }
 }
 
 // ─── Descargas ───────────────────────────────────────────────────────────────

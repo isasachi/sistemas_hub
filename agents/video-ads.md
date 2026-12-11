@@ -8,9 +8,84 @@
 > de Google declarado por pieza. **Lo MEDIDO acá sigue valiendo** (qué prompt rechaza qué modelo,
 > qué encuadre se modera, qué campo vuelve vacío): lo que cambió es por dónde sale cada llamada.
 
-🟢 **LA VISTA NUEVA (2026-10-19) corre sobre el MISMO motor.** La lógica de las rutas `sessions/[id]/*` (forense, personaje, plantilla, guion, render, sondeo, re-render) se MOVIÓ sin cambios a `lib/video-ads/motor.ts`: las rutas viejas la llaman (y sus tests siguen cuidando los lotes pagados) y la vista nueva la corre en workflows (`lib/video-ads/workflows/`, rutas `videos/*`). Lo nuevo vive en `sesiones.ts` (reglas de cada acción), `sesion-vista.ts` (la fila → lo que lee la vista; puro, con tests) y `producto.ts` (el escaneo del producto, ahora desde la foto propia de la ficha). Decisiones del dueño del 2026-10-19: sin cuota de video en la vista (no existe desde el 2026-09-07); solo lo que se DICE es editable (lo que se VE entra en la huella); se puede rehacer un clip listo (otro render en KIE); la foto del personaje se acepta durante el desglose y el avatar se construye al terminar (reclamo atómico `video_reclamar_avatar`); un video nuevo desde uno renderizado hereda el avatar; la adaptación exige la foto del personaje (la FASE 0 la marca crítica) y la foto propia del producto. El transporte de los modelos (`lib/gemini`) NO cambió todavía: pasarlo al AI SDK exige mandar el MISMO JSON Schema y medir con `probe-forense-hechos` / `probe-conteo` antes y después (ver los riesgos de `.catch`/`.nullable` más abajo).
+🟢 **LA VISTA NUEVA (2026-10-19) corre sobre el MISMO motor.** La lógica de las rutas `sessions/[id]/*` (forense, personaje, plantilla, guion, render, sondeo, re-render) se MOVIÓ sin cambios a `lib/video-ads/motor.ts`: las rutas viejas la llaman (y sus tests siguen cuidando los lotes pagados) y la vista nueva la corre en workflows (`lib/video-ads/workflows/`, rutas `videos/*`). Lo nuevo vive en `sesiones.ts` (reglas de cada acción), `sesion-vista.ts` (la fila → lo que lee la vista; puro, con tests) y `producto.ts` (el escaneo del producto, ahora desde la foto propia de la ficha). Decisiones del dueño del 2026-10-19: sin cuota de video en la vista (no existe desde el 2026-09-07); solo lo que se DICE es editable (lo que se VE entra en la huella); se puede rehacer un clip listo (otro render en KIE); la foto del personaje se acepta durante el desglose y el avatar se construye al terminar (reclamo atómico `video_reclamar_avatar`); un video nuevo desde uno renderizado hereda el avatar; la adaptación exige la foto del personaje (la FASE 0 la marca crítica) y la foto propia del producto. El transporte de los modelos pasó al AI SDK el 2026-12-11 (ver "La rama por toma", abajo, para el cómo y la medición).
 
-🔴 **LEE ESTO ANTES QUE CUALQUIER SECCIÓN DE ABAJO: ESTE ÁRBOL ES UN REINICIO, Y EL DOCUMENTO NO SE REINICIÓ CON ÉL (2026-09-07).** El commit `a3a25d6` (2026-09-04, *"el generador vuelve a su primera versión funcional (fb71891)"*) devolvió el generador a la versión del 13 de agosto y borró 15.406 líneas, por COSTO: Wan a 720P cobra `precio × (entrada + salida)`, ~$7,20 por anuncio de 45 s. Después se re-portaron FASE 2 y 3 y se construyó encima el arco *"la coreografía llega entera al render"*. **El motor de este árbol es `grok-imagine-video-1-5-preview`** (prompt 4.096, clips 1–15 s, 720p, hasta 7 imágenes) y el prompt del lote va en ESPAÑOL. **No existen acá**: `wan/3-0-video`, `tramo.ts`, `motion.ts`/`MotionTimeline`, `anchors.ts` (imágenes ancla), `concat.ts`, `micro`/`objetoEnMano`, `hablantes`/`personajes`/`vozEnOff`, `mergeMicroCortes`/`MIN_TOMA_SEG`, `reconciliarConVentana`, `verificarDialogos`/`verificarAcciones`/`coreografiaEscasa`, `acceptRewrite`/`buildCoherenceInstruction`, `limpiarDialogos`, la escala de encuadre del forense, el contrato de idioma (campos visuales en inglés), los nichos de ropa y el avatar por nano-banana. Las secciones que los describen como cableados hablan de `main` y de `video-prompt-maestro` (PR #107) / `origin/video-wan-3`. **Lo que SÍ sigue valiendo de esas secciones es lo MEDIDO sobre grok**, porque es el mismo motor: ~15 renders sin ejecutar la coreografía de aplicación, prosa vs candado de movimiento sin efecto (A 2/6, B 1/6), un beat por clip que no replica (1 de 3), anclas de pose correctas en píxeles y el clip que no arranca ahí (2/2), el bloque de escenario en texto que hace derivar el fondo (2/2), y el experimento de 4 motores donde solo los que reciben el VIDEO como señal (Kling, xAI Edit, Seedance; después Wan con el prompt real de `buildLotePrompt`) copian la coreografía.
+🟢 **LA RAMA POR TOMA (2026-12-11) — un clip por toma desde su imagen ANCLA, y un editor.** Refactor
+guiado por un prompt maestro del dueño y una prueba suya fuera del hub (grok por KIE + nano-banana:
+el clip respetó el ancla y la voz, n = 1, en off). Lo de abajo es lo construido y lo MEDIDO; el diario
+completo quedó en `docs/refactors/video-ads-2026-12-11.md` (local, `docs/` no se versiona).
+
+**El interruptor es por DATOS (`plan-render.ts`, `planDeRender`):** sesión con `tomas_visuales` → un
+clip por toma, UNA imagen (su ancla) en el render, huella `v15-toma`; sin él → los lotes de siempre
+(avatar + producto, `buildLotePrompt`, huella v14, byte-idéntica: hay test). Con escenas a medias o de
+otro avatar/producto no renderiza y lo dice: nunca cae al camino viejo en silencio. Toda sesión
+adaptada desde el 2026-12-11 va por la rama nueva; las guardadas no cambian.
+
+**El pipeline nuevo (último paso de `adaptarWorkflow`, `pasoAnclas`; la adaptación se cierra recién con
+las escenas):**
+1. **Storyboard** (`storyboard.ts`): una llamada de video APARTE del forense (que no se tocó: agregarle
+   campos que solapan con `sujeto`/`fondo` es la ley de "el campo nuevo vuelve vacío"). Por corte:
+   `persona` (rostro / sin_rostro / ninguna) → `evidenciaVoz` → `quienHabla` (persona_en_cuadro /
+   voz_en_off / nadie), `espacio` (número por lugar físico), `producto`, `primerCuadro`, `movimiento`.
+2. **Prompts de toma** (`prompts-toma.ts`): el par del hub redacta `promptImagen` (autónomo) y
+   `promptMovimiento`; el código verifica (`autonomo.ts`) y la LÍNEA DE VOZ la arma el código.
+3. **Anclas** (`anclas.ts`, `visuales.ts`): nano-banana-2 → nano-banana-pro, en dos olas (la primera
+   toma de cada espacio; las demás reciben esa ancla como referencia del lugar), deduplicadas por
+   (espacio, referencias, texto). Reusa storyboard y prompts si no cambiaron ventanas, avatar ni
+   producto (`huellaVisual`) y genera solo las que faltan. Costo del HUB (no créditos, no KIE):
+   `video-storyboard`, `video-prompts-toma`, `video-ancla` en `ph_gen_usage`.
+4. **Render por toma** (`render-toma.ts`): `buildTaskBody` sin `aspect_ratio` con una sola imagen
+   (inválido en KIE; el clip hereda el 9:16 del ancla). Una toma > 15 s o > 300 car se parte por frases
+   y los fragmentos comparten ancla (el segundo no arranca donde terminó el primero).
+
+**Lo medido con `scripts/probe-toma-ancla.ts` (sesión `8c50ac34`, ~17 renders pagados con la key de la
+cuenta del dueño) — cada regla de abajo tiene su verificador en `autonomo.ts`:**
+
+- ✅ **La voz en cámara como HECHO VISIBLE pegado al movimiento hace hablar a la persona: 7/7**
+  (rondas 2 y 3) contra **2/4** con el rótulo aparte de la ronda 1 (`La joven está diciendo: «…»` en
+  su párrafo: los dos draw 1 salieron con voz en off). Forma vigente: `…movimiento. Mientras tanto la
+  joven mueve los labios y dice en voz alta, en español y con acento …: «…»`. La voz en off va aparte.
+  El sujeto sale del PERFIL VOCAL del avatar, no del original (puede ser de otro sexo).
+- ❌→✅ **Gráficos de edición:** el storyboard describió "una imagen comparativa superpuesta" y el ancla
+  salió con un "BEFORE / AFTER" en inglés pegado. Regla "solo la escena FILMADA" en las dos
+  instrucciones + `fugasDeGrafico`. Re-medido: ancla limpia.
+- ❌→✅ **Encuadre:** "pasa a tomar el bote en primer plano … a la cámara" sobre un ancla que es un
+  REFLEJO en el espejo → grok sacó a la persona del espejo y rearmó el baño (2/2). Regla "el
+  movimiento ocurre dentro del plano del ancla" + `fugasDeEncuadre` (primer plano, plano X, zoom,
+  acercamiento, pasa a, corta a…). Re-medido: mismo baño hasta el final (2/2).
+- ❌ **Escenario en el prompt de video, otra vez:** "…reflejada en el espejo CIRCULAR" hizo abrir el clip
+  en OTRO baño (0/2 arrancaron del ancla). Es lo medido abajo (2/2, 2026-08) por otra puerta. Regla
+  "nombra el objeto con una palabra, no describas cómo es" + `fugasDeEscenario` (lista cerrada: se
+  amplía agregando palabras).
+- ⚠️ **"La mano toma el tarro…" sin dueño NO es un defecto:** se leyó como "tercera mano en primera
+  persona" y se prohibió en una ronda; el dueño juzgó ESE clip (toma 7, ronda 2) PERFECTO en sus dos
+  draws, y la regla se quitó. No la reintroduzcas sin un defecto reportado.
+- ⚠️ **Arranque desde el ancla por ronda: 5/6 · 2/4 · 1/3.** Bajó cuando la voz se pegó al
+  movimiento y cuando los textos cambiaron; correlación con n chico, sin A/B que la separe. El dueño
+  priorizó que la persona hable; el arranque exacto queda como riesgo abierto.
+- ⚠️ **`quienHabla` es estable en 13/16 cortes** (3 tiradas; con el booleano `vozEnOff` de antes: 4/16
+  vs 0/16 en cámara). Los inestables son las selfies en el espejo. Como la línea en cámara SÍ hace
+  hablar a la persona, una toma en off mal clasificada saldrá con la persona hablando. Sin verdad de
+  terreno todavía.
+
+**Transporte al AI SDK (`llm.ts`):** `callVideoAds(name, out, dominio, parts, verificar?)` con el par,
+`maxRetries: 0`, Gemini 90 s / OpenAI 30 s, el schema de SALIDA (`schemas-out.ts`: todo en `required`,
+test con `io:'input'`) y re-parse con el de DOMINIO (que aplica los `.catch`). El forense y el
+storyboard van por `callVideoGemini` (Gemini solo). Medido con `scripts/probe-forense-transporte.ts`
+(3 tiradas por brazo, `00471f8a`): SDK directo 12/12 cortes con hechos, 0 rellenos, 5 defectos; AI SDK
+13/13, 0, 4. El avatar por `imagen()` ya no recibe la regla de idioma en el respaldo (antes sí).
+
+**R5 en el avatar:** la instrucción de identidad ya no dice "video original" ni pasa `forensic.sujeto`
+(las facciones de la persona del anuncio ajeno); `promptCreacion` se verifica con `correccionDeFugas`.
+
+**El editor (`components/views/video/Editor.tsx`, `lib/video-ads/montaje.ts`):** con todos los clips
+listos, reproductor continuo (dos `<video>` alternados) y línea de tiempo para reordenar, cortar,
+recortar y quitar. El montaje (`video_sessions.montaje`, `[{clip, desde, hasta}]`) NO toca `lotes`.
+"Descargar en un video" lo aplica: sin recortes sigue `-c copy`; con recortes, `trim/atrim` + re-encode
+(con copy el corte solo cae en keyframes, ~2 s de error). Tests con ffmpeg real. Sin verificar: la
+reproducción continua con clips reales.
+
+🔴 **LEE ESTO ANTES QUE CUALQUIER SECCIÓN DE ABAJO: ESTE ÁRBOL ES UN REINICIO, Y EL DOCUMENTO NO SE REINICIÓ CON ÉL (2026-09-07).** El commit `a3a25d6` (2026-09-04, *"el generador vuelve a su primera versión funcional (fb71891)"*) devolvió el generador a la versión del 13 de agosto y borró 15.406 líneas, por COSTO: Wan a 720P cobra `precio × (entrada + salida)`, ~$7,20 por anuncio de 45 s. Después se re-portaron FASE 2 y 3 y se construyó encima el arco *"la coreografía llega entera al render"*. **El motor de este árbol es `grok-imagine-video-1-5-preview`** (prompt 4.096, clips 1–15 s, 720p, hasta 7 imágenes) y el prompt del lote va en ESPAÑOL. **No existen acá**: `wan/3-0-video`, `tramo.ts`, `motion.ts`/`MotionTimeline`, `anchors.ts` (imágenes ancla), `micro`/`objetoEnMano`, `hablantes`/`personajes`/`vozEnOff` (el `vozEnOff` de `storyboard.ts`, 2026-12-11, es OTRO: lo deriva `quienHabla`), `mergeMicroCortes`/`MIN_TOMA_SEG`, `reconciliarConVentana`, `verificarDialogos`/`verificarAcciones`/`coreografiaEscasa`, `acceptRewrite`/`buildCoherenceInstruction`, `limpiarDialogos`, la escala de encuadre del forense, el contrato de idioma (campos visuales en inglés), los nichos de ropa y el avatar por nano-banana. (`concat.ts` SÍ existe: se restauró después del reinicio, ver más abajo.) Las secciones que los describen como cableados hablan de `main` y de `video-prompt-maestro` (PR #107) / `origin/video-wan-3`. **Lo que SÍ sigue valiendo de esas secciones es lo MEDIDO sobre grok**, porque es el mismo motor: ~15 renders sin ejecutar la coreografía de aplicación, prosa vs candado de movimiento sin efecto (A 2/6, B 1/6), un beat por clip que no replica (1 de 3), anclas de pose correctas en píxeles y el clip que no arranca ahí (2/2), el bloque de escenario en texto que hace derivar el fondo (2/2), y el experimento de 4 motores donde solo los que reciben el VIDEO como señal (Kling, xAI Edit, Seedance; después Wan con el prompt real de `buildLotePrompt`) copian la coreografía.
 
 **Veredicto sobre el techo, con esa evidencia:** con grok, *replicar el patrón de movimiento con exacta precisión* está tocado y medido — la representación textual del movimiento es una palanca muerta con n ≥ 12 renders. Lo que quedaba de margen en este árbol era de PIPELINE, no de motor, y se cerró en la ronda de abajo. Para el movimiento fino la única vía con evidencia es un motor que reciba el tramo del original (Wan a 480P costaría ~$3,60 por anuncio de 45 s; Seedance-2-fast ~$3,16; grok ~$1), y es decisión de costo del dueño del repo.
 

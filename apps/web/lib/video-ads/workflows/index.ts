@@ -6,8 +6,8 @@
 // de KIE lo hacía el navegador: con la pestaña cerrada, el mp4 no se copiaba al bucket.
 import { sleep } from 'workflow'
 import {
-  estadoAvatar, fallarAdaptacion, pasoAnalizar, pasoAvatar, pasoGuion, pasoPlantilla, pasoPrepararAdaptacion,
-  pasoReclamarSondeo, pasoSoltarSondeo, pasoSondear,
+  cerrarAdaptacion, errorDeAnclas, estadoAvatar, fallarAdaptacion, pasoAnalizar, pasoAnclas, pasoAvatar, pasoGuion, pasoPlantilla,
+  pasoPrepararAdaptacion, pasoReclamarSondeo, pasoSoltarSondeo, pasoSondear,
 } from './pasos'
 
 /** El desglose y, si la foto del personaje llegó mientras tanto, su avatar. */
@@ -27,7 +27,10 @@ export async function avatarWorkflow(id: string) {
 const ESPERAS_AVATAR = 24
 const PAUSA_AVATAR = '5s'
 
-/** Producto → (espera al avatar) → plantilla → guion. Lo que falla deja el motivo para la vista. */
+/**
+ * Producto → (espera al avatar) → plantilla → guion → escenas (una imagen ancla por toma). Lo que
+ * falla deja el motivo para la vista; la adaptación se cierra solo con las escenas listas.
+ */
 export async function adaptarWorkflow(id: string) {
   'use workflow'
   let falla: string | null
@@ -47,6 +50,13 @@ export async function adaptarWorkflow(id: string) {
   if (falla) { await fallarAdaptacion(id, falla); return 'error' }
   falla = await pasoGuion(id)
   if (falla) { await fallarAdaptacion(id, falla); return 'error' }
+  // 'saltado' = otro trabajo ya las está generando (reclamo atómico): el plan las muestra al terminar
+  // y el check "Escenas" bloquea la aprobación mientras tanto.
+  if ((await pasoAnclas(id)) === 'error') {
+    await fallarAdaptacion(id, (await errorDeAnclas(id)) ?? 'No pudimos preparar las escenas del video. Vuelve a adaptar.')
+    return 'error'
+  }
+  await cerrarAdaptacion(id)
   return 'listo'
 }
 

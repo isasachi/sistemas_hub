@@ -26,6 +26,12 @@ export interface SesionRow extends VideoSessionResponse {
   adaptacion_desde: string | null
   adaptacion_error: string | null
   sondeo_hasta: string | null
+  /** Las anclas por toma (migración 20261211000001): generando | listas | error. */
+  anclas_estado: 'generando' | 'listas' | 'error' | null
+  anclas_desde: string | null
+  anclas_error: string | null
+  /** El montaje del editor (migración 20261211000002): orden y recortes; null = el de siempre. */
+  montaje: import('./montaje').Segmento[] | null
   actualizada_en: string
 }
 
@@ -71,6 +77,13 @@ export async function borrarSesion(id: string, userId: string): Promise<boolean>
 /** El avatar de ESTA foto lo construye un solo trabajo (función SQL atómica). */
 export async function reclamarAvatar(id: string, url: string): Promise<boolean> {
   const { data, error } = await getDb().rpc('video_reclamar_avatar', { p_id: id, p_url: url })
+  if (error) throw new Error(error.message)
+  return data === true
+}
+
+/** Las anclas de una sesión las genera un solo trabajo (función SQL atómica; uno caído vence a los 15 min). */
+export async function reclamarAnclas(id: string): Promise<boolean> {
+  const { data, error } = await getDb().rpc('video_reclamar_anclas', { p_id: id })
   if (error) throw new Error(error.message)
   return data === true
 }

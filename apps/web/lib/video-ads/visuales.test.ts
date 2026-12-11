@@ -1,0 +1,89 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const analizarStoryboard = vi.fn()
+const escribirPromptsToma = vi.fn()
+const recordGenQuota = vi.fn()
+vi.mock('./storyboard', async (orig) => ({ ...(await orig<typeof import('./storyboard')>()), analizarStoryboard }))
+vi.mock('./prompts-toma', async (orig) => ({ ...(await orig<typeof import('./prompts-toma')>()), escribirPromptsToma }))
+vi.mock('@/lib/gen-quota', () => ({ recordGenQuota: (...a: unknown[]) => recordGenQuota(...a) }))
+vi.mock('@/lib/storage', () => ({
+  headStorageFile: vi.fn(),
+  fetchAsBase64: vi.fn(async (url: string) => ({ data: Buffer.from(url).toString('base64'), mimeType: 'image/png' })),
+  uploadToStorage: vi.fn(),
+}))
+vi.mock('@/lib/ai-sdk', () => ({ imagen: vi.fn() }))
+
+const { prepararVisuales, huellaVisual, visualesVigentes, anclasListas } = await import('./visuales')
+
+const CORTES = [
+  { n: 1, tiempo: '00:00 - 00:03', dialogo: 'hola' },
+  { n: 2, tiempo: '00:03 - 00:05', dialogo: '' },
+]
+const sesion = (over: Record<string, unknown> = {}) => ({
+  id: 's1',
+  reference_video_url: 'https://b/ref.mp4',
+  forensic_analysis: { cortes: CORTES },
+  adapted: { tomas: CORTES.map((c) => ({ n: c.n, tiempoOriginal: c.tiempo, duracionSeg: 3, locucion: c.dialogo })) },
+  product_scan: { productDescription: 'Un tubo morado.' },
+  product_name: 'Crema',
+  avatar_url: 'https://b/avatar.png',
+  product_url: 'https://b/producto.png',
+  consistency_block: 'Mujer de 27',
+  tomas_visuales: null,
+  ...over,
+}) as never
+
+const storyboard = {
+  cortes: [
+    { n: 1, vozEnOff: false, espacio: 1, persona: 'rostro', producto: false, primerCuadro: 'joven', movimiento: 'habla' },
+    { n: 2, vozEnOff: true, espacio: 2, persona: 'sin_rostro', producto: true, primerCuadro: 'tubo', movimiento: 'gira' },
+  ],
+}
+const deps = () => ({
+  generar: vi.fn(async (texto: string) => ({ data: Buffer.from(texto), mediaType: 'image/png', model: 'gemini-3.1-flash-image' })),
+  subir: vi.fn(async (_i: unknown, nombre: string) => `https://b/${nombre}.png`),
+  bajar: vi.fn(async (url: string) => ({ data: Buffer.from(url), mediaType: 'image/png' })),
+})
+
+beforeEach(() => {
+  analizarStoryboard.mockReset().mockResolvedValue(storyboard)
+  escribirPromptsToma.mockReset().mockResolvedValue({
+    tomas: [{ n: 1, promptImagen: 'una joven', promptMovimiento: 'sonríe' }, { n: 2, promptImagen: 'un tubo', promptMovimiento: 'gira' }],
+  })
+  recordGenQuota.mockReset()
+})
+
+describe('prepararVisuales', () => {
+  it('storyboard → prompts → anclas, con la huella y lo que se ve por toma', async () => {
+    const r = await prepararVisuales(sesion(), 'u1', deps())
+    expect(r.fallidas).toEqual([])
+    expect(r.generadas).toBe(2)
+    expect(r.visuales.huella).toBe(huellaVisual(sesion() as never))
+    expect(r.visuales.tomas[1]).toMatchObject({ n: 2, espacio: 2, persona: 'sin_rostro', producto: true, vozEnOff: true, ancla: 'https://b/ancla-2.png' })
+    expect(anclasListas(r.visuales)).toBe(true)
+    // el costo queda registrado: storyboard, prompts y una fila por ancla
+    expect(recordGenQuota.mock.calls.map((c) => c[1])).toEqual(['video-storyboard', 'video-prompts-toma', 'video-ancla', 'video-ancla'])
+  })
+
+  it('con la misma huella reusa storyboard y prompts y genera SOLO las anclas que faltan', async () => {
+    const primera = await prepararVisuales(sesion(), 'u1', deps())
+    const guardado = { ...primera.visuales, tomas: primera.visuales.tomas.map((t) => (t.n === 2 ? { ...t, ancla: null } : t)) }
+    const d = deps()
+    analizarStoryboard.mockClear(); escribirPromptsToma.mockClear()
+    const r = await prepararVisuales(sesion({ tomas_visuales: guardado }), 'u1', d)
+    expect(analizarStoryboard).not.toHaveBeenCalled()
+    expect(escribirPromptsToma).not.toHaveBeenCalled()
+    expect(d.generar).toHaveBeenCalledTimes(1)
+    expect(r.visuales.tomas.every((t) => t.ancla)).toBe(true)
+  })
+
+  it('otro avatar cambia la huella: se rehace todo', async () => {
+    const primera = await prepararVisuales(sesion(), 'u1', deps())
+    expect(visualesVigentes(sesion({ tomas_visuales: primera.visuales, avatar_url: 'https://b/otro.png' }))).toBeNull()
+  })
+
+  it('sin avatar o sin producto no arranca (no se paga un storyboard que no se va a poder usar)', async () => {
+    await expect(prepararVisuales(sesion({ avatar_url: null }), 'u1', deps())).rejects.toThrow(/avatar/)
+    expect(analizarStoryboard).not.toHaveBeenCalled()
+  })
+})

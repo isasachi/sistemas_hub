@@ -11,11 +11,8 @@ import { createClient } from '@supabase/supabase-js'
 import { readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Part } from '@google/genai'
-import { geminiCallStructured } from '@/lib/gemini'
-import { VIDEO_SYSTEM_PROMPT } from '@/lib/video-ads/llm'
-import { buildForensicInstruction, normalizarHechos, repairCutTiming, MIN_VISIBLE_SEG, type ForensicReport } from '@/lib/video-ads/forensic'
-import { ForensicReportSchema } from '@/lib/video-ads/types'
+import { forenseCrudo } from '@/lib/video-ads/llm'
+import { normalizarHechos, repairCutTiming, MIN_VISIBLE_SEG, type ForensicReport } from '@/lib/video-ads/forensic'
 import { fetchAsBase64, headStorageFile } from '@/lib/storage'
 import { MAX_VIDEO_MB } from '@/lib/video-ads/limits'
 import { defectosDelForense } from '@/lib/video-ads/lotes'
@@ -28,11 +25,11 @@ async function main() {
   const url = data.reference_video_url as string
 
   await headStorageFile(url, MAX_VIDEO_MB * 1024 * 1024)
-  const parts: Part[] = [
-    // Inline, igual que la ruta real: el SDK de Google no acepta una URL de Supabase.
-    { inlineData: await fetchAsBase64(url, MAX_VIDEO_MB * 1024 * 1024) },
-    { text: buildForensicInstruction() },
-  ]
+  // Inline, igual que la ruta real: Google no acepta una URL de Supabase. Por el camino real del
+  // forense (AI SDK, Gemini solo) desde el 2026-12-11; el brazo de control del transporte viejo
+  // vive en `probe-forense-transporte.ts`.
+  const inline = await fetchAsBase64(url, MAX_VIDEO_MB * 1024 * 1024)
+  const video = { data: Buffer.from(inline.data, 'base64'), mediaType: inline.mimeType }
   // El forense es ESTOCÁSTICO: un sorteo vuelve con dos hechos por corte y el siguiente
   // con uno solo (varias cláusulas adentro) y sin decir dónde queda el frasco. Un corte de
   // más de 8 s con un solo hecho es la firma del colapso; no se persiste, se vuelve a tirar.
@@ -46,7 +43,7 @@ async function main() {
   let mejor = Infinity
   for (let intento = 1; intento <= (flag === '--desde' ? 1 : 3); intento++) {
     if (flag === '--desde') { crudo = JSON.parse(await readFile(guardado, 'utf8')); break }
-    const tirada = await geminiCallStructured('forensic_report', ForensicReportSchema, parts, 3, VIDEO_SYSTEM_PROMPT)
+    const tirada = await forenseCrudo(video)
     const defectos = defectosDelForense(tirada)
     if (defectos.length < mejor) { crudo = tirada; mejor = defectos.length; await writeFile(guardado, JSON.stringify(tirada)) }
     if (!defectos.length || !escribir) break

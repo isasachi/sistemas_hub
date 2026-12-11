@@ -77,7 +77,9 @@ export function buildTaskBody(input: VideoTaskInput) {
       prompt: input.prompt,
       duration: clampDuration(input.durationSec),
       resolution: resolutionFor(),
-      aspect_ratio: '9:16',
+      // Con UNA sola imagen (el ancla del render por toma, render-toma.ts) KIE declara el parámetro
+      // inválido y el video hereda el ratio de la imagen, que ya es 9:16. Con dos o más, se fuerza.
+      ...(input.images.length === 1 ? {} : { aspect_ratio: '9:16' as const }),
       nsfw_checker: true,
     },
   }

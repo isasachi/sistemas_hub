@@ -14,7 +14,8 @@ import { analizarReferencia, construirPersonaje, extraerPlantilla, adaptarGuion,
 import { escanearProducto } from '../producto'
 import { buildValidationMatrix } from '../validation'
 import { isInFlight } from '../lote-ui'
-import { actualizarSesion, getSesionInterna, reclamarAvatar, reclamarSondeo, type SesionRow } from '../sesiones-db'
+import { actualizarSesion, getSesionInterna, reclamarAnclas, reclamarAvatar, reclamarSondeo, type SesionRow } from '../sesiones-db'
+import { prepararVisuales } from '../visuales'
 
 const MAX_FOTO = 10 * 1024 * 1024
 
@@ -136,8 +137,21 @@ export async function pasoGuion(id: string): Promise<string | null> {
   const row = await cargar(id)
   const r = await adaptarGuion(id, row.user_id)
   if (!r.ok) return mensajeDe(r)
-  await actualizarSesion(id, { adaptacion_estado: null, adaptacion_error: null })
+  // La adaptación NO se cierra acá: falta preparar las escenas (`pasoAnclas`), y la vista tiene que
+  // seguir en "adaptando" hasta que estén. La cierra `cerrarAdaptacion`.
   return null
+}
+
+/** El motivo que dejó `pasoAnclas` al fallar, para la vista. */
+export async function errorDeAnclas(id: string): Promise<string | null> {
+  'use step'
+  return (await cargar(id)).anclas_error
+}
+
+/** Cierra la adaptación: guion y escenas listos, la vista pasa al plan. */
+export async function cerrarAdaptacion(id: string): Promise<void> {
+  'use step'
+  await actualizarSesion(id, { adaptacion_estado: null, adaptacion_error: null })
 }
 
 export async function fallarAdaptacion(id: string, mensaje: string): Promise<void> {
@@ -169,4 +183,33 @@ export async function pasoSondear(id: string): Promise<{ enCurso: boolean }> {
 export async function pasoSoltarSondeo(id: string): Promise<void> {
   'use step'
   await actualizarSesion(id, { sondeo_hasta: null })
+}
+
+// ─── Las anclas por toma (2026-12-11) ────────────────────────────────────────
+
+/**
+ * Storyboard → prompts de toma → una imagen ancla por toma, en `tomas_visuales`. Gasta (video, texto
+ * e imágenes del hub), así que NO tira: deja el estado para la vista. Un reintento genera solo las
+ * anclas que faltan (`prepararVisuales` reusa lo guardado si la huella coincide).
+ *
+ * Es el último paso de `adaptarWorkflow` (cableado el 2026-12-11, tras la sonda P10 de
+ * docs/refactors/video-ads-2026-12-11.md): toda sesión adaptada desde entonces renderiza un clip por
+ * toma (`plan-render.ts`).
+ */
+export async function pasoAnclas(id: string): Promise<'listas' | 'error' | 'saltado'> {
+  'use step'
+  try {
+    if (!(await reclamarAnclas(id))) return 'saltado'
+    const row = await cargar(id)
+    const r = await prepararVisuales(row, row.user_id)
+    const falla = r.fallidas.length
+      ? `No salieron las escenas de ${r.fallidas.length === 1 ? 'la toma' : 'las tomas'} ${r.fallidas.join(', ')}. Vuelve a intentarlo.`
+      : null
+    await actualizarSesion(id, { tomas_visuales: r.visuales, anclas_estado: falla ? 'error' : 'listas', anclas_error: falla })
+    return falla ? 'error' : 'listas'
+  } catch (e) {
+    console.error(`[video] anclas de ${id} fallaron`, e)
+    await actualizarSesion(id, { anclas_estado: 'error', anclas_error: 'No pudimos preparar las escenas del video. Vuelve a intentarlo.' }).catch(() => {})
+    return 'error'
+  }
 }

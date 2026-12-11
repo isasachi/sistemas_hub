@@ -10,8 +10,9 @@ import { useFicha, useHub } from "@/lib/client/HubProvider";
 import { useAction, useAsync, usePoll } from "@/lib/client/hooks";
 import { plural } from "@/lib/client/format";
 import type { HistoryEntry } from "@/lib/client/types";
-import type { ClipPlan, VideoEntrada, VideoSesion } from "@/lib/client/ports";
+import type { ClipPlan, SegmentoMontaje, VideoEntrada, VideoSesion } from "@/lib/client/ports";
 import { Clips, ClipsSkeleton } from "./Clips";
+import { Editor } from "./Editor";
 import { PersonajeCard, ReferenciaCard } from "./PanelCards";
 import { PlanRender } from "./PlanRender";
 import { bajar, enCurso, leerMeta, renderLanzado } from "./util";
@@ -27,13 +28,13 @@ function subtitulo(s: VideoSesion | null): string {
     case "lista_para_adaptar":
       return "Tu referencia ya está desglosada. Escribe el ángulo y adapta el guion: adaptar no gasta.";
     case "adaptando":
-      return "Estamos escribiendo el guion con la estructura de tu referencia.";
+      return "Estamos escribiendo el guion con la estructura de tu referencia y preparando la escena de cada toma.";
     case "esperando_aprobacion":
       return "El guion ya tiene la estructura de tu referencia. Revisa el plan antes de renderizar: es el único paso que gasta.";
     case "renderizando":
       return "El plan está aprobado y los clips se están renderizando en tu cuenta de KIE.";
     case "listo":
-      return "Tu video está listo. Descarga los clips por separado o unidos en un solo video.";
+      return "Tu video está listo. Ármalo en el editor —orden y recortes— y descárgalo en un solo video, o baja los clips por separado.";
     case "parcial":
       return "El render terminó a medias. Reintenta los clips que faltan.";
   }
@@ -216,6 +217,11 @@ export function VideoView() {
     );
   });
   useEffect(() => setAviso(null), [visible?.id]);
+  const guardarMontaje = useAction(async (m: SegmentoMontaje[]) => {
+    if (!visible) return false;
+    aplicar(await port.guardarMontaje(visible.id, m));
+    return true;
+  });
 
   const reintentarUno = async (n: number) => {
     setReintentandoN(n);
@@ -385,7 +391,7 @@ export function VideoView() {
       <div className="flex flex-col gap-10">
         <Progreso
           titulo="Escribiendo el guion"
-          detalle={`Adaptamos ${visible.referencia?.analisis.estado === "lista" ? plural(visible.referencia.analisis.cortes, "corte", "cortes") : "los cortes"} a tu producto, con tu ángulo. No gasta.`}
+          detalle={`Adaptamos ${visible.referencia?.analisis.estado === "lista" ? plural(visible.referencia.analisis.cortes, "corte", "cortes") : "los cortes"} a tu producto, con tu ángulo, y preparamos la escena de cada toma. No gasta.`}
           progreso={visible.adaptacion ?? 0}
         />
         <ClipsSkeleton />
@@ -394,6 +400,19 @@ export function VideoView() {
   } else {
     cuerpo = (
       <div className="flex flex-col gap-10">
+        {visible.estado === "listo" && (
+          <Editor
+            key={`editor-${visible.id}`}
+            s={visible}
+            a={{
+              guardar: async (m) => (await guardarMontaje.run(m)) === true,
+              guardando: guardarMontaje.pending,
+              descargar: () => void descargar.run("unido"),
+              descargando: descargar.pending,
+              error: guardarMontaje.error ?? descargar.error,
+            }}
+          />
+        )}
         <PlanRender
           key={visible.id}
           s={visible}

@@ -63,6 +63,12 @@ export interface ClipPlan {
   n: number;
   duracionSeg: number;
   tomas: TomaGuion[];
+  /**
+   * La escena de la que arranca el clip (imagen ancla), en las sesiones que generan un clip por
+   * toma. `null` en las demás, o mientras se prepara. Opcional: el mock y las sesiones viejas no la
+   * traen.
+   */
+  anclaUrl?: string | null;
 }
 
 /** Verificaciones previas al render. Las calcula el backend, no el modelo. */
@@ -70,14 +76,25 @@ export interface CheckPlan {
   /**
    * `foto`: la foto del producto del usuario (su mockup de marca o una que subió).
    * `guion`: sin partes marcadas por completar (una marca que llega al render se lee en voz alta).
+   * `escenas`: la imagen de la que arranca cada clip, en las sesiones de un clip por toma.
    */
-  id: "referencia" | "producto" | "foto" | "personaje" | "guion" | "restricciones";
+  id: "referencia" | "producto" | "foto" | "personaje" | "guion" | "escenas" | "restricciones";
   label: string;
   ok: boolean;
   /** Si falla, ¿impide aprobar? */
   bloquea: boolean;
   /** Qué hacer cuando falla: "Sube una foto del personaje". */
   ayuda?: string;
+}
+
+/**
+ * Un tramo del video final (editor): un clip ya renderizado, entero o recortado. `clip` es 1-based;
+ * `desde`/`hasta` en segundos dentro de ese clip. Un clip puede aparecer varias veces o ninguna.
+ */
+export interface SegmentoMontaje {
+  clip: number;
+  desde: number;
+  hasta: number;
 }
 
 export interface PlanRender {
@@ -132,6 +149,11 @@ export interface VideoSesion {
   plan: PlanRender | null;
   /** Un estado por clip del plan, en el mismo orden. Vacío sin plan. */
   clips: ClipRender[];
+  /**
+   * Cómo arma el editor el video final (orden y recortes), o null = todos los clips en orden y
+   * enteros. Es lo que baja "Descargar en un video".
+   */
+  montaje: SegmentoMontaje[] | null;
 }
 
 /** Lo que la vista necesita saber de la cuenta antes de aprobar. */
@@ -209,4 +231,10 @@ export interface VideoPort {
    * en el adaptador simulado. Lanza si no hay nada listo para descargar.
    */
   descargar(sesionId: string, modo: "clips" | "unido", clip?: number): Promise<{ nombre: string; url: string }[]>;
+
+  /**
+   * Guarda el montaje del editor (orden y recortes). Solo con todos los clips listos; no gasta (opera
+   * sobre videos ya pagados). Lanza con el motivo si un tramo se sale de su clip o es muy corto.
+   */
+  guardarMontaje(sesionId: string, montaje: SegmentoMontaje[]): Promise<VideoSesion>;
 }

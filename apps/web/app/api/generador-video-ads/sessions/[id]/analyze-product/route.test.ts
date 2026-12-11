@@ -9,8 +9,9 @@ vi.mock('@/lib/storage', () => ({
   uploadToStorage: vi.fn().mockResolvedValue('https://x.supabase.co/product.jpg'),
 }))
 
-vi.mock('@/lib/gemini', () => ({
-  callStructured: vi.fn(),
+vi.mock('@/lib/video-ads/llm', () => ({
+  callVideoAds: vi.fn(),
+  forenseCrudo: vi.fn(),
 }))
 
 vi.mock('@/lib/gen-quota', () => ({
@@ -25,7 +26,7 @@ vi.mock('@/lib/product-hunter/session', () => ({
 import { NextRequest } from 'next/server'
 import { POST } from './route'
 import { getVideoSession, updateVideoSession } from '@/lib/video-ads/db'
-import { callStructured } from '@/lib/gemini'
+import { callVideoAds as callStructured } from '@/lib/video-ads/llm'
 import type { VideoSessionResponse } from '@/lib/video-ads/types'
 
 // Fix de la revisión final (Hallazgo 1 + 2):

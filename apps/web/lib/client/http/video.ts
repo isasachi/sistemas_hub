@@ -130,6 +130,10 @@ export const httpVideo: VideoPort = {
     return sesion(await api<{ sesion: VideoSesion }>(url(sesionId, `/clips/${clip}`), { method: "POST", timeoutMs: LENTO_MS }));
   },
 
+  async guardarMontaje(sesionId, montaje) {
+    return sesion(await api<{ sesion: VideoSesion }>(url(sesionId, "/montaje"), { method: "PUT", body: { montaje } }));
+  },
+
   async descargar(sesionId, modo, clip) {
     const q = new URLSearchParams({ modo });
     if (clip) q.set("clip", String(clip));

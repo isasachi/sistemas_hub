@@ -42,7 +42,7 @@ sistemas_hub/                (git root — package.json con "workspaces": ["apps
 - **LLM:** los DOS SDK directos — **texto/visión: Gemini primario con OpenAI de respaldo; imagen: OpenAI primario con un respaldo de Google por pieza** — ver "Motor de modelos". KIE quedó SOLO para el render de video con Grok. Anthropic (`@anthropic-ai/sdk`) solo para `buscador-productos` (en `apps/worker`).
 - **UI:** tema oscuro sobre el granate de la marca. **El sistema de diseño está en `BRANDBOOK.md` (raíz) y se implementa en `apps/web/app/globals.css` — léelo antes de tocar color o tipografía.** En corto: granate `#1E0811` de lienzo, carmesí `#BD1347` de acción (solo relleno; para texto va `#E8467A`), crema `#F6F2EB` de tinta y prestigio; Poppins de titulares (h1–h6 y `.lp-serif`), Lato de cuerpo/UI/cifras y Bodoni Moda **solo** para el logotipo. Cada tool tiene su `accentColor`. Iconos de `lucide-react`. Strings de usuario en español.
   ⚠️ **Las fuentes se piden con `<link>` en `apps/web/app/layout.tsx`, NO con `@import` en `globals.css`:** Turbopack elimina los `@import url(...)` externos al compilar la hoja y el sitio se servía sin un solo `@font-face`, cayendo entero a la serif por defecto del navegador (medido: las familias del chrome daban exactamente el mismo ancho que `serif`). **Poppins y Lato van en el PRIMER `<link>`**, el del chrome: son las dos fuentes de render crítico. El segundo `<link>` es el catálogo tipográfico del contenido que se genera para el cliente (`lib/landing/niches.ts`); borrarlo rompe esas previews, pero ya no se lleva puesta la tipografía del sitio.
-- **Capas de la UI (refactor 2026-10-14):** primitivas del sistema en `apps/web/components/ds` (barrel `@/components/ds`; los tokens son las clases `bg-canvas/panel/raised/overlay`, `text-ink*`, `bg-action` / `text-action-text`, `text-h1…label` del bloque "TOKENS DE PRODUCTO" de `globals.css` — si agregas una escala ahí, regístrala también en `lib/utils.ts` o `cn()` la borra); armazón en `components/shell` (menú, barra con la FICHA ACTIVA, créditos, trabajos); piezas de herramienta en `components/tool`; una vista por herramienta en `components/views/<tool>`. Cada herramienta es UNA página y sus sesiones se abren con `?s=<id>`. ⚠️ **Las vistas no llaman `/api/*`:** consumen los puertos de `apps/web/lib/client/ports` y hoy corren contra el adaptador simulado (`lib/client/mock`). Se recablea en `lib/client/adapters.ts` — ver `lib/client/README.md`. **Ya cableados: fichas (`/api/fichas`, tabla `fichas`; la que nace del buscador se completa desde la tienda del anunciante, ver `agents/buscador-productos.md`), buscador (incluye guardados), créditos, calculadora (análisis por ficha), anuncios (lotes por workflow, ver `agents/anuncios.md`), branding (marcas por workflow, `lib/branding/marcas.ts`), video (workflows sobre `lib/video-ads/motor.ts`, ver `agents/video-ads.md`) y landing (motor v2 por workflow, `lib/landing-v2/landings.ts`, ver `agents/landing.md`).** La foto del producto del usuario sale de Branding (su mockup) o la sube él: video no genera sin ella; anuncios además acepta la de la tienda (`fotoDelProducto`).
+- **Capas de la UI (refactor 2026-10-14):** primitivas del sistema en `apps/web/components/ds` (barrel `@/components/ds`; los tokens son las clases `bg-canvas/panel/raised/overlay`, `text-ink*`, `bg-action` / `text-action-text`, `text-h1…label` del bloque "TOKENS DE PRODUCTO" de `globals.css` — si agregas una escala ahí, regístrala también en `lib/utils.ts` o `cn()` la borra); armazón en `components/shell` (menú, barra con la FICHA ACTIVA, créditos, trabajos); piezas de herramienta en `components/tool`; una vista por herramienta en `components/views/<tool>`. Cada herramienta es UNA página y sus sesiones se abren con `?s=<id>`. ⚠️ **Las vistas no llaman `/api/*`:** consumen los puertos de `apps/web/lib/client/ports` y hoy corren contra el adaptador simulado (`lib/client/mock`). Se recablea en `lib/client/adapters.ts` — ver `lib/client/README.md`. **Ya cableados: fichas (`/api/fichas`, tabla `fichas`; la que nace del buscador se completa desde la tienda del anunciante, ver `agents/buscador-productos.md`), buscador (incluye guardados), créditos, calculadora (análisis por ficha), anuncios (lotes por workflow, ver `agents/anuncios.md`), branding (marcas por workflow, `lib/branding/marcas.ts`), video (workflows sobre `lib/video-ads/motor.ts`; desde el 2026-12-11 un clip por toma desde su imagen ancla y un editor con montaje, ver `agents/video-ads.md`) y landing (motor v2 por workflow, `lib/landing-v2/landings.ts`, ver `agents/landing.md`).** La foto del producto del usuario sale de Branding (su mockup) o la sube él: video no genera sin ella; anuncios además acepta la de la tienda (`fotoDelProducto`).
 - **Tests:** Vitest por workspace (`npm test -w apps/web`, `npm test -w apps/worker`; `npm test` corre ambos).
 
 ## Motor de modelos — los DOS SDK directos (2026-09-17)
@@ -68,7 +68,7 @@ al modelo que ya respondió, para que el peor caso quepa en los 300 s de la ruta
 par del hub "por consistencia"**: el probe `scripts/probe-landing-v2-director-texto.ts` compara los
 dos (`director,base`).
 
-**Dos tools ya piden ese par por el AI SDK y no por `callStructured`:** landing v2 (`lib/landing-v2/models.ts`) y anuncios (`lib/ai-sdk.ts` — `structured`/`reasoning`), con providers directos, las mismas keys y **sin Gateway**. **Anuncios pide también la IMAGEN por el AI SDK** (`imagen()`: el mismo sunburst primario y el respaldo de Google declarado por pieza; 2026-10-16) y corre sus lotes en el **Workflow SDK** (`lib/anuncios/workflows/`). Las tools generativas que se toquen de acá en adelante van por el AI SDK (decisión del dueño, 2026-10-16). Mismo par, misma regla de timeout y respaldo logueado. ⚠️ **Lo que cambia es el contrato del schema:** el AI SDK convierte zod con `io: 'input'`, así que un `.catch`/`.nullish()`/`.optional()` saca el campo del `required`. Los schemas que viajan por ahí van aparte, todo en `required` y lo opcional `.nullable()` (ver `agents/anuncios.md`, "Arquitectura").
+**Tres tools ya piden ese par por el AI SDK y no por `callStructured`:** landing v2 (`lib/landing-v2/models.ts`), anuncios (`lib/ai-sdk.ts` — `structured`/`reasoning`) y video (`lib/video-ads/llm.ts`, 2026-12-11: texto, visión, el forense y el storyboard con el video inline; avatar y anclas por `imagen()`), con providers directos, las mismas keys y **sin Gateway**. **Anuncios pide también la IMAGEN por el AI SDK** (`imagen()`: el mismo sunburst primario y el respaldo de Google declarado por pieza; 2026-10-16) y corre sus lotes en el **Workflow SDK** (`lib/anuncios/workflows/`). Las tools generativas que se toquen de acá en adelante van por el AI SDK (decisión del dueño, 2026-10-16). Mismo par, misma regla de timeout y respaldo logueado. ⚠️ **Lo que cambia es el contrato del schema:** el AI SDK convierte zod con `io: 'input'`, así que un `.catch`/`.nullish()`/`.optional()` saca el campo del `required`. Los schemas que viajan por ahí van aparte, todo en `required` y lo opcional `.nullable()` (ver `agents/anuncios.md`, "Arquitectura").
 
 **En IMAGEN el primario también es uno solo —`gpt-image-2.5-sunburst`— y lo que cambia por pieza
 es el RESPALDO**, que se declara en el call site (`generateImage(parts, n, { respaldo })`). No hay
@@ -105,14 +105,22 @@ a nada.)
 | landing: placa canónica de talento | sunburst | **nano-banana-pro** | es la cara que se repite en las 8 secciones |
 | **landing: placa de ZONA** | **nano-banana-2** | **ninguno** | ver abajo |
 | video: avatar | sunburst | **nano-banana-pro** | es el ancla de identidad en cada lote |
+| **video: ancla de toma** | **nano-banana-2** | nano-banana-pro | ver abajo |
 
-⚠️ **La placa de zona es la ÚNICA pieza que no pasa por `generateImage`** — va derecho a
+⚠️ **La placa de zona no pasa por `generateImage`** — va derecho a
 `geminiGenerateImage(NANO_BANANA_2, …)`, sin primario de OpenAI y sin respaldo. Está medido que
 el modelo de imagen de OpenAI la rechaza **4 de 4** (`moderation_blocked`,
 `safety_violations=[sexual]`, `moderation_stage: output`): un encuadre de cuerpo sin rostro cae del
 lado prohibido de su filtro y no hay forma de pedirlo que no lo haga. **No le agregues un respaldo
 "por las dudas": el único candidato es justo el que rechaza.** La placa canónica (retrato, CON
 cara) no tiene ese problema y va por el camino normal.
+
+⚠️ **El ancla de toma del video tampoco empieza en sunburst, por el mismo motivo** (2026-12-11):
+cada toma arranca de una imagen, y este tipo de anuncio está lleno de encuadres de cuerpo sin rostro
+(una pierna, una mano con el producto) — lo que el modelo de OpenAI rechaza 4 de 4 en la placa de
+zona. Va por `imagen()` con `primarioGoogle: NANO_BANANA_2` y respaldo nano-banana-pro (los dos de
+Google, que no moderan esos encuadres), y `reglaIdioma: false`: la `SPANISH_RULE` le traduciría la
+etiqueta del producto. Ver `agents/video-ads.md`, "La rama por toma".
 
 ⚠️ **El avatar del video SÍ tiene respaldo, y su ausencia fue un bug real.** Está medido que el
 modelo de imagen de OpenAI rechaza por moderación **~1 de cada 3 avatares** con la misma foto y el
@@ -122,11 +130,12 @@ agrega la regla de idioma de textos visibles y el avatar no lleva una sola letra
 
 ### Los dos sitios de texto SIN respaldo
 
-- **El forense del video** (`analyze-reference`): el modelo de respaldo no procesa video, así que
-  no hay a qué caer. ⚠️ **Y el video va INLINE, en base64**: el SDK de Google solo acepta un
+- **El forense del video** (`analyze-reference`) **y su storyboard** (`storyboard.ts`): el modelo
+  de respaldo no procesa video, así que no hay a qué caer (`callVideoGemini`, `lib/video-ads/llm.ts`). ⚠️ **Y el video va INLINE, en base64**: el SDK de Google solo acepta un
   `fileUri` de su propia Files API, no una URL de Supabase. Por eso `MAX_VIDEO_MB` no es un
   capricho —el request se come el archivo en memoria y el base64 lo infla ~33 %— y se comprueba
-  con un **HEAD** antes de bajarlo.
+  con un **HEAD** antes de bajarlo. Por el AI SDK el video viaja como file part binario y
+  `@ai-sdk/google` lo manda como `inlineData` (verificado en su `convertToGoogleMessages`).
 - **La caja del producto de landing** (`extractProductBox`): `box_2d [0-1000]` es el formato en el
   que Gemini está entrenado y el respaldo devuelve cajas cortadas. Un recorte mal hecho es PEOR
   que no recortar, y el caller ya sabe caerse al render completo cuando esto devuelve `null`.
@@ -202,6 +211,13 @@ reintenta contra el mismo modelo** —`isPermanentOpenAiError` y `esTimeoutGemin
 respaldo. Los topes están dimensionados para que el peor caso de `generate-image` (todo colgado)
 sume 290 s; **subir uno es bajar otro** (la cuenta está en `lib/gemini.ts`).
 
+⚠️ **Por el AI SDK la ley NO viene puesta:** `structured`/`reasoning`/`imagen` de `lib/ai-sdk.ts`
+conservan el default del SDK (**2 reintentos** contra el mismo modelo, también ante un timeout) salvo
+que el caller pase `maxRetries: 0`, y `structured` usa un tope único de 60 s salvo `timeoutMs` por
+modelo. **Video lo pasa** (`maxRetries: 0`, Gemini 90 s / OpenAI 30 s; 2026-12-11). Anuncios,
+branding, fichas y landing **todavía no**: cambiar el default es una línea en `ai-sdk.ts`, pero
+cambia el comportamiento de cuatro tools y queda como decisión aparte.
+
 ⚠️ **El diseño de los schemas cuenta con esto:** lo que el modelo DEBE llenar se declara
 `.nullable()`, no `.nullish()` (ver las leyes de más abajo).
 
@@ -234,7 +250,7 @@ decisión con su medición detrás. Y **no se cargan solas**: hay que leerlas.
 
 | antes de tocar… | lee |
 |---|---|
-| `apps/web/lib/video-ads/**`, `app/api/generador-video-ads/**`, `tools/generador-video-ads/**` | `agents/video-ads.md` |
+| `apps/web/lib/video-ads/**`, `app/api/generador-video-ads/**`, `tools/generador-video-ads/**`, `components/views/video/**` | `agents/video-ads.md` |
 | `app/api/generador-anuncios/**`, `tools/generador-anuncios/**`, `lib/prompts/step5.md`, `lib/anuncios/**` | `agents/anuncios.md` |
 | `lib/landing-v2/**`, `lib/landing/**`, `app/api/generador-landing/**`, `app/api/landing-v2/**`, `tools/generador-landing/**`, `components/views/landing/**` | `agents/landing.md` |
 | `apps/worker/**`, `packages/shared/{db,prescore,keywords,ficha-tienda}.ts`, `app/api/buscador-productos/**`, `lib/fichas/**`, `lib/client/http/buscador.ts`, `components/views/buscador/**` | `agents/buscador-productos.md` |
@@ -248,6 +264,9 @@ cableado de otras ramas. Lee el titular en rojo del principio antes que nada —
 
 ⚠️ **Lo revertido vive en `agents/archivo/video-motores-revertidos.md`** (Veo 3.1, el experimento de
 4 motores, `wan/3-0-video`, el `MotionTimeline`/candado de movimiento y las anclas de pose).
+⚠️ **Las anclas de pose NO son las anclas de toma de hoy:** aquéllas iban como TERCERA imagen de
+referencia junto al avatar y el producto y el clip no arrancaba ahí; las de toma (2026-12-11) son la
+ÚNICA imagen del render y su arranque está medido (`agents/video-ads.md`, "La rama por toma").
 Verificado ausente del árbol. **Lo MEDIDO ahí sigue valiendo** —son ~20 renders pagados— y está
 resumido en la cabecera del archivo; el cableado que describe, no. No implementes contra él.
 
@@ -291,7 +310,7 @@ que respalda cada una está en el doc que se nombra.
 - **No aflojes `alignSlots`** para tolerar paráfrasis: así empieza a atribuir mal los tramos. → `video-ads.md`
 - **No aflojes `esEstadoDeManos`**: lo leen el reparto, el andamiaje de frontera y los dos guards del forense. Se amplía agregando palabras, no aflojando patrones. Mismo criterio para `VERBOS_ACCION`, `VERBOS_TRAMO` y `PIEZAS`. → `video-ads.md`
 - **La puesta en cuadro: no lo intentes una cuarta vez sin cambiar de modelo o de paso.** 0/4, 0/5, 0/6 y 0/6 en tres formas distintas. → `video-ads.md`
-- **Las anclas de pose: no lo intentes otra vez por el lado del texto.** Construido, medido y revertido; es el techo del modo de referencia. → `video-ads.md`
+- **Las anclas de pose como imagen de REFERENCIA (junto al avatar y el producto): no lo intentes otra vez por el lado del texto.** Construido, medido y revertido; es el techo del modo de referencia. Distinto es el ancla como ÚNICA imagen del render (la rama por toma, 2026-12-11), que sí arranca del ancla. → `video-ads.md`
 - **No partas los lotes por número de beats** (`n=3`: ganó 1 vez, perdió 2, incluida la prueba diseñada a su favor) ni **subas `LOTE_MAX_SEC` sin medirlo**. → `video-ads.md`
 - **`vertical.ts` no es dead code**: es el salvavidas documentado para el caso de una sola imagen. Mismo criterio con `trust-bar.ts` en landing. → `video-ads.md`, `landing.md`
 - **En `normalizeSlots` no reintroduzcas** el desmarcado de huecos numéricos ni la fusión de enumeraciones: las dos van contra la plantilla de referencia. → `video-ads.md`

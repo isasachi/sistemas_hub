@@ -12,15 +12,16 @@
 // devuelve sin tocar.
 import { getVideoSession, updateVideoSession, claimFreshLotes } from './db'
 import { fetchAsBase64, headStorageFile, PayloadTooLargeError, uploadToStorage } from '@/lib/storage'
-import { geminiCallStructured, geminiGenerateImage, NANO_BANANA_PRO } from '@/lib/gemini'
-import { openaiGenerateImage } from '@/lib/llm-openai'
+import { imagen } from '@/lib/ai-sdk'
+import { NANO_BANANA_PRO } from '@/lib/modelos'
 import { checkGenQuota, recordGenQuota } from '@/lib/gen-quota'
-import { ForensicReportSchema } from './types'
-import { buildForensicInstruction, repairCutTiming, normalizarCamara, normalizarHechos, MIN_VISIBLE_SEG } from './forensic'
-import { callVideoAds, VIDEO_SYSTEM_PROMPT } from './llm'
+import { repairCutTiming, normalizarCamara, normalizarHechos, MIN_VISIBLE_SEG } from './forensic'
+import { callVideoAds, forenseCrudo } from './llm'
+import { CharacterIdentityOut, SlotValuesOut, TemplateDraftOut } from './schemas-out'
+import { correccionDeFugas } from './autonomo'
 import { MAX_VIDEO_MB } from './limits'
 import { STEP } from './steps'
-import { defectosDelForense, normalizarManosDeCamara, type Lote } from './lotes'
+import { defectosDelForense, normalizarManosDeCamara, type Lote, type LoteImage } from './lotes'
 import { CharacterIdentitySchema, buildIdentityInstruction, buildCharacterParts, vozDe, promptDeAvatar } from './character'
 import { TemplateDraftSchema, buildTemplateInstruction } from './template'
 import { validateTemplate, assembleTemplate, normalizeSlots, extractSlots, fillTemplate, rejectBadValues, acceptScaffoldFix, quitarRotuloDeToma, type Slot } from './fill'
@@ -28,9 +29,9 @@ import { canProceed } from './validation'
 import { resyncTomaDurations, SlotValuesSchema, buildAdaptInstruction, AdaptedScriptSchema, type AdaptedScript } from './adapt'
 import { extractPending } from './pending'
 import { createVideoTask, getTaskDetail, KIE_PROMPT_MAX, SIN_KEY } from './kie'
-import { totalDuration, resumeSeed, mergeRescue, isPaidResume, renderDone, insumosDeRender, promptDeLote } from './render-lotes'
+import { totalDuration, resumeSeed, mergeRescue, isPaidResume, renderDone } from './render-lotes'
+import { planDeRender, type PlanDeRender } from './plan-render'
 import { isInFlight } from './lote-ui'
-import type { Part } from '@google/genai'
 
 export type Resultado<T> =
   | { ok: true; data: T }
@@ -83,20 +84,18 @@ export async function analizarReferencia(id: string, userId: string | null, leer
     // Files API —una URL de Supabase no le sirve—, así que la única forma de mandárselo es el
     // `inlineData`. ⚠️ Por eso `MAX_VIDEO_MB` no es un capricho: el request se come el archivo
     // entero en memoria y el base64 lo infla ~33%.
-    const parts: Part[] = [
-      { inlineData: await fetchAsBase64(videoUrl, MAX_VIDEO_MB * 1024 * 1024) },
-      { text: buildForensicInstruction() },
-    ]
+    const inline = await fetchAsBase64(videoUrl, MAX_VIDEO_MB * 1024 * 1024)
+    const video = { data: Buffer.from(inline.data, 'base64'), mediaType: inline.mimeType }
     // El system prompt es el del VIDEO, no el default de `lib/gemini` (el motor de anuncios
     // ESTÁTICOS, que ordena declarar si el producto flota). El forense mira un video: esa orden le
     // contamina los campos de coreografía ("El producto no está flotando." en seis accionVisual).
     // El forense es ESTOCÁSTICO y un sorteo con defecto estructural cuesta un render entero con la
     // key del usuario. Se vuelve a tirar UNA vez y se conserva el sorteo con menos defectos.
-    let analysis = normalizarCamara(await geminiCallStructured('forensic_report', ForensicReportSchema, parts, 3, VIDEO_SYSTEM_PROMPT))
+    let analysis = normalizarCamara(await forenseCrudo(video))
     let defectos = defectosDelForense(analysis)
     for (let i = 0; i < FORENSE_REINTENTOS && defectos.length; i++) {
       console.warn(`[video-ads/analyze-reference] sesión ${id}: forense con defectos estructurales, se vuelve a tirar:`, defectos)
-      const otro = normalizarCamara(await geminiCallStructured('forensic_report', ForensicReportSchema, parts, 3, VIDEO_SYSTEM_PROMPT))
+      const otro = normalizarCamara(await forenseCrudo(video))
       const otros = defectosDelForense(otro)
       if (otros.length < defectos.length) { analysis = otro; defectos = otros }
     }
@@ -178,12 +177,17 @@ export async function construirPersonaje(id: string, userId: string | null, char
       },
       session.forensic_analysis,
     )
-    const identity = await callVideoAds('character_identity', CharacterIdentitySchema, buildCharacterParts(instruction, image))
+    // `promptCreacion` va tal cual al generador de imagen: si nombra una fuente ("el video
+    // original"), se le devuelve al modelo nombrada (R5, 2026-12-11).
+    const identity = await callVideoAds(
+      'character_identity', CharacterIdentityOut, CharacterIdentitySchema, buildCharacterParts(instruction, image),
+      (i) => correccionDeFugas({ promptCreacion: i.promptCreacion }),
+    )
 
     // El acabado se pega en código: es lo único que llega al generador de imagen.
     const promptImagen = promptDeAvatar(identity.promptCreacion)
-    const b64 = await avatarConRespaldo(promptImagen)
-    const avatarUrl = await uploadToStorage(id, Buffer.from(b64, 'base64'), 'image/png', 'avatar')
+    const avatar = await avatarConRespaldo(promptImagen)
+    const avatarUrl = await uploadToStorage(id, avatar.data, avatar.mediaType, 'avatar')
 
     const voiceProfile = vozDe(identity)
     await updateVideoSession(id, {
@@ -207,18 +211,25 @@ export async function construirPersonaje(id: string, userId: string | null, char
  *
  * ⚠️ EL RESPALDO NO ES DECORATIVO: está medido que el modelo de imagen de OpenAI rechaza por
  * moderación ~1 de cada 3 avatares con la misma foto y el mismo prompt.
- * ⚠️ NO pasa por `generateImage` a propósito: el PRIMARIO tiene que recibir exactamente el prompt
- * medido, y `generateImage` le agrega la regla de idioma (el avatar no lleva una sola letra).
+ * ⚠️ SIN la regla de idioma (`reglaIdioma: false`): los modelos tienen que recibir exactamente el
+ * prompt medido, y el avatar no lleva una sola letra. Desde el AI SDK (2026-12-11) eso vale para
+ * los DOS: con los SDK directos el respaldo (`geminiGenerateImage`) sí la agregaba.
+ *
+ * Por el AI SDK con la ley del repo: sin reintentos contra el mismo modelo, 90 s al primario y
+ * 60 s al de Google, que recibe '2K' como pedía `geminiGenerateImage` con ratio.
  */
-async function avatarConRespaldo(prompt: string): Promise<string> {
-  try {
-    const b64 = await openaiGenerateImage([{ text: prompt }], 2, { aspectRatio: '9:16' })
-    if (b64) return b64
-    console.warn('[video-ads/character] gpt-image-2.5-sunburst vacío → respaldo nano-banana-pro')
-  } catch (e) {
-    console.warn('[video-ads/character] gpt-image-2.5-sunburst falló → respaldo nano-banana-pro', e)
-  }
-  return geminiGenerateImage(NANO_BANANA_PRO, [{ text: prompt }], 2, { aspectRatio: '9:16' })
+function avatarConRespaldo(prompt: string) {
+  return imagen({
+    name: 'video_avatar',
+    imagenes: [],
+    texto: prompt,
+    aspectRatio: '9:16',
+    respaldo: NANO_BANANA_PRO,
+    reglaIdioma: false,
+    maxRetries: 0,
+    imageSizeGoogle: '2K',
+    timeoutGoogleMs: 60_000,
+  })
 }
 
 // ─── FASE 2: la plantilla ────────────────────────────────────────────────────
@@ -251,7 +262,7 @@ export async function extraerPlantilla(id: string, userId: string | null): Promi
   }
 
   try {
-    const draft = await callVideoAds('template_draft', TemplateDraftSchema, [{ text: buildTemplateInstruction(forensic) }])
+    const draft = await callVideoAds('template_draft', TemplateDraftOut, TemplateDraftSchema, [{ text: buildTemplateInstruction(forensic) }])
     // Las tomas se arman con los cortes del forense, no con lo que devuelva el modelo.
     const armada = assembleTemplate(draft, forensic.cortes)
     // Se acotan los huecos ANTES de persistir (en la misma escritura): `extractSlots`/`fillTemplate`
@@ -293,7 +304,7 @@ export async function adaptarGuion(id: string, userId: string | null): Promise<R
 
   try {
     const slots = extractSlots(session.template)
-    const { valores, acciones, ajustes } = await callVideoAds('slot_values', SlotValuesSchema, [
+    const { valores, acciones, ajustes } = await callVideoAds('slot_values', SlotValuesOut, SlotValuesSchema, [
       {
         text: buildAdaptInstruction(
           session.template,
@@ -438,10 +449,16 @@ export async function generarLotes(id: string, userId: string | null, resume: bo
   if (marcadores.length || adapted.variablesPendientes.length)
     return falla(409, `El guión tiene variables sin completar: ${[...new Set([...marcadores, ...adapted.variablesPendientes])].join(', ')}`)
 
-  // Insumos resueltos UNA vez y compartidos con `rehacerLote`: son parte del prompt de CADA lote y
-  // de la huella.
-  const insumos = insumosDeRender(session, adapted, session.voice_profile)
-  const { agrupados, camaras, huella } = insumos
+  // El camino (lotes de siempre o un clip por toma desde su ancla) y sus insumos, resueltos UNA vez
+  // y por la misma función que `rehacerLote` (`planDeRender`): son parte del prompt de CADA clip y de
+  // la huella.
+  let plan: PlanDeRender
+  try {
+    plan = planDeRender(session, adapted, session.voice_profile)
+  } catch (err) {
+    return falla(409, err instanceof Error ? err.message : 'No se pudo preparar el render.')
+  }
+  const { lotes: agrupados, huella } = plan
   if (!agrupados.length) return falla(409, 'El guión no tiene tomas')
 
   const base: Lote[] = agrupados.map((l) => ({ ...l, scriptHash: huella }))
@@ -496,11 +513,12 @@ export async function generarLotes(id: string, userId: string | null, resume: bo
     for (const [i, lote] of seed.entries()) {
       if (lote.taskId) { lotes.push(lote); continue } // reanudado: ya pagado, no se recrea
 
-      // Prompt y duración por una sola fuente (`promptDeLote`), la misma que usa `rehacerLote`.
+      // Prompt, duración e imágenes por una sola fuente (`plan.armar`), la misma que usa `rehacerLote`.
       let prompt: string
       let durationSec: number
+      let images: LoteImage[]
       try {
-        ({ prompt, durationSec } = promptDeLote(lote, camaras[i], insumos))
+        ({ prompt, durationSec, images } = plan.armar(i))
       } catch (err) {
         promptError = err instanceof Error ? err.message : 'No se pudo armar el prompt del lote.'
         break
@@ -511,7 +529,7 @@ export async function generarLotes(id: string, userId: string | null, resume: bo
         break
       }
 
-      const taskId = await createVideoTask({ images: insumos.images, prompt, durationSec }, kieKey)
+      const taskId = await createVideoTask({ images, prompt, durationSec }, kieKey)
       creados++
       lotes.push({ ...lote, duracionSeg: durationSec, prompt, taskId, status: 'waiting', videoUrl: null, failMsg: null })
       // Fila por lote: visibilidad del costo real. No topa nada.
@@ -637,14 +655,13 @@ export async function rehacerLote(id: string, userId: string | null, n: number, 
   if (isInFlight(guardados[i])) return falla(409, `El lote ${n} todavía se está renderizando`)
   if (!session.adapted || !session.voice_profile) return falla(409, 'Completa los pasos anteriores')
 
-  let insumos: ReturnType<typeof insumosDeRender>
-  let prompt: string
-  let durationSec: number
+  let plan: PlanDeRender
+  let armado: ReturnType<PlanDeRender['armar']>
   try {
-    insumos = insumosDeRender(session, AdaptedScriptSchema.parse(session.adapted), session.voice_profile)
-    if (insumos.agrupados.length !== guardados.length)
-      return falla(409, `El guión cambió y ahora produce ${insumos.agrupados.length} lotes en vez de ${guardados.length}: genera el video de nuevo.`)
-    ;({ prompt, durationSec } = promptDeLote(insumos.agrupados[i], insumos.camaras[i], insumos))
+    plan = planDeRender(session, AdaptedScriptSchema.parse(session.adapted), session.voice_profile)
+    if (plan.lotes.length !== guardados.length)
+      return falla(409, `El guión cambió y ahora produce ${plan.lotes.length} clips en vez de ${guardados.length}: genera el video de nuevo.`)
+    armado = plan.armar(i)
   } catch (err) {
     return falla(400, err instanceof Error ? err.message : 'No se pudo armar el lote')
   }
@@ -654,7 +671,7 @@ export async function rehacerLote(id: string, userId: string | null, n: number, 
 
   let taskId: string
   try {
-    taskId = await createVideoTask({ images: insumos.images, prompt, durationSec }, kieKey)
+    taskId = await createVideoTask({ images: armado.images, prompt: armado.prompt, durationSec: armado.durationSec }, kieKey)
   } catch (err) {
     console.error('[video-ads/rerender-lote]', err)
     return falla(502, 'KIE no aceptó la tarea. Intenta de nuevo.')
@@ -662,8 +679,8 @@ export async function rehacerLote(id: string, userId: string | null, n: number, 
 
   // Solo se toca ESTE lote; los hermanos conservan su clip y su huella.
   const nuevo: Lote = {
-    ...insumos.agrupados[i], duracionSeg: durationSec, prompt, taskId,
-    status: 'waiting', videoUrl: null, failMsg: null, scriptHash: insumos.huella,
+    ...plan.lotes[i], duracionSeg: armado.durationSec, prompt: armado.prompt, taskId,
+    status: 'waiting', videoUrl: null, failMsg: null, scriptHash: plan.huella,
   }
   const lotes = guardados.map((l, k) => (k === i ? nuevo : l))
   await updateVideoSession(id, { lotes, render_done: renderDone(lotes) })

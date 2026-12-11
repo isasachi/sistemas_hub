@@ -4,7 +4,11 @@
 // Todo lo que la vista muestra como estado se DERIVA de columnas que escribe el motor (forense,
 // guion, lotes) o los workflows (analizando, adaptando, avatar). Nada se guarda dos veces.
 import type { CheckPlan, ClipPlan, ClipRender, PlanRender, VideoEstado, VideoSesion } from '@/lib/client/ports/video'
-import { groupIntoLotes, type Lote } from './lotes'
+import type { Lote } from './lotes'
+import { lotesDelPlan, vaPorToma } from './plan-render'
+import { anclasListas, visualesVigentes } from './visuales'
+import { TomasVisualesSchema } from './anclas'
+import { MontajeSchema } from './montaje'
 import { isInFlight } from './lote-ui'
 import { extractPending } from './pending'
 import type { SesionRow } from './sesiones-db'
@@ -52,20 +56,27 @@ export function estadoDe(row: SesionRow, ahora = Date.now()): VideoEstado {
  * (`groupIntoLotes` hace un `flatMap` toma por toma), así que la cuenta es exacta. Emparejar por
  * `tiempoOriginal` no sirve: dos tomas pueden compartir ventana.
  */
-export function clipsDelPlan(row: Pick<SesionRow, 'adapted' | 'forensic_analysis' | 'lotes'>): ClipPlan[] {
+export function clipsDelPlan(row: Pick<SesionRow, 'adapted' | 'forensic_analysis' | 'lotes' | 'tomas_visuales'>): ClipPlan[] {
   if (!row.adapted) return []
   const tomas = row.adapted.tomas
   const cortes = row.forensic_analysis?.cortes ?? []
-  const lotes = renderLanzadoEn(row.lotes) ? row.lotes! : groupIntoLotes(tomas, cortes)
+  // El reparto del plan sale de la MISMA decisión que el render (`lotesDelPlan`, plan-render.ts):
+  // lotes de siempre, o un clip por toma en las sesiones con escenas.
+  const lotes = renderLanzadoEn(row.lotes) ? row.lotes! : lotesDelPlan(row, tomas, cortes)
   const duenos = tomas.flatMap((t, j) => {
-    const partes = groupIntoLotes([t], cortes).reduce((n, l) => n + l.tomas.length, 0)
+    const partes = lotesDelPlan(row, [t], cortes).reduce((n, l) => n + l.tomas.length, 0)
     return Array.from({ length: partes }, () => j)
   })
+  // La escena (imagen ancla) de cada toma, si ya está: el usuario aprueba viendo de dónde arranca
+  // cada clip.
+  const tv = TomasVisualesSchema.safeParse(row.tomas_visuales)
+  const anclaDe = new Map(tv.success ? tv.data.tomas.map((t) => [t.n, t.ancla]) : [])
   let k = 0
   return lotes.map((l) => ({
     n: l.n,
     duracionSeg: l.duracionSeg,
     tomas: l.tomas.map((t) => ({ n: t.n, indice: duenos[k++] ?? tomas.length - 1, dice: t.locucion, seVe: t.accionVisual })),
+    anclaUrl: anclaDe.get(l.tomas[0]?.n) ?? null,
   }))
 }
 
@@ -110,6 +121,14 @@ function checksDe(row: SesionRow, ficha: FichaParaVideo, avatarListo: boolean): 
       id: 'guion', ok: pendientes.length === 0, bloquea: true, label: 'Guion completo',
       ayuda: `Completa en "Editar guion" lo que falta: ${pendientes.join(', ')}`,
     },
+    // Solo en las sesiones de un clip por toma: sin la escena de cada toma no hay de dónde arrancar.
+    ...(vaPorToma(row)
+      ? [{
+          id: 'escenas' as const, ok: anclasListas(visualesVigentes(row)), bloquea: true,
+          label: 'Escenas del video preparadas',
+          ayuda: row.anclas_error ?? 'Vuelve a adaptar para preparar las escenas que faltan',
+        }]
+      : []),
     {
       id: 'restricciones', ok: true, bloquea: false,
       label: row.constraints?.trim() ? 'Restricciones aplicadas al guion' : 'Sin restricciones',
@@ -193,9 +212,11 @@ export function aVideoSesion(row: SesionRow, ficha: FichaParaVideo, ahora = Date
     referencia,
     personaje,
     entrada: { angulo: row.angle ?? '', problema: row.problem ?? '', restricciones: row.constraints ?? '' },
-    adaptacion: adaptandoVivo ? avance(row.adaptacion_desde, ahora, 150_000) : null,
+    // Guion (~2,5 min) + escenas: storyboard ~30 s, prompts y dos olas de imágenes (~1,5 min).
+    adaptacion: adaptandoVivo ? avance(row.adaptacion_desde, ahora, 240_000) : null,
     adaptacionError,
     plan,
     clips,
+    montaje: (() => { const m = MontajeSchema.safeParse(row.montaje); return m.success ? m.data : null })(),
   }
 }

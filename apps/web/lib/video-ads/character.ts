@@ -142,7 +142,7 @@ export function buildIdentityInstruction(
     '',
     'LA FOTO ADJUNTA ES EL PERSONAJE. Es la única fuente de su apariencia: edad',
     'aparente, tono de piel, cabello, complexión y rasgos salen de ahí, nunca de una',
-    'descripción escrita ni del video original (su protagonista es otra persona).',
+    'descripción escrita.',
     '',
     // Lo que NO se copia es la CARA. El vestuario y el lugar no son identidad: son la
     // escenografía del anuncio que se está replicando. "Equivalente" era la latitud por
@@ -150,10 +150,14 @@ export function buildIdentityInstruction(
     // pared crema y un suéter rosa — y como esta imagen es Image1 en TODOS los lotes y
     // el prompt del lote ya no describe el escenario, si no está en la imagen no está
     // en ningún lado. Medido en píxeles (AGENTS.md, 2026-08-26).
-    'CONTEXTO DEL VIDEO ORIGINAL — el vestuario y el escenario se COPIAN, no se reinterpretan:',
-    `  Sujeto observado: ${forensic.sujeto}`,
-    `  Vestuario observado: ${forensic.vestuario}`,
-    `  Lugar observado: ${forensic.fondo}`,
+    //
+    // ⚠️ Sin "video original" ni "sujeto observado" (2026-12-11, R5 del refactor): lo que el LLM
+    // lee acá lo copia a `promptCreacion`, que va TAL CUAL a un generador de imagen que no conoce
+    // ningún video. Y la descripción del sujeto es la de la persona del anuncio ajeno —sus
+    // facciones incluidas—: la apariencia sale SOLO de la foto.
+    'ESCENOGRAFÍA DEL ANUNCIO — el vestuario y el escenario se COPIAN, no se reinterpretan:',
+    `  Vestuario: ${forensic.vestuario}`,
+    `  Lugar: ${forensic.fondo}`,
     'Reproduce los ELEMENTOS que ese texto nombra —prendas y colores, superficies, muebles,',
     'tipo y temperatura de luz—, no un lugar ni una ropa "del mismo estilo". Si dice pared',
     'crema y puerta de madera oscura, eso es lo que va detrás. El lugar va DETRÁS del',
@@ -177,14 +181,16 @@ export function buildIdentityInstruction(
     '',
     'El prompt debe incluir: edad aparente, sexo / presentación, rasgos faciales, forma',
     'del rostro, ojos, cejas, nariz, labios, piel, cabello (corte, color, textura),',
-    'complexión, proporciones observables, el vestuario del video original, accesorios,',
-    'postura y expresión neutras, la luz y el lugar del video original de fondo,',
+    'complexión, proporciones observables, el vestuario de la escenografía, accesorios,',
+    'postura y expresión neutras, la luz y el lugar de la escenografía de fondo,',
     // El encuadre sale del ORIGINAL, no de un valor fijo: esta imagen es Image1 en todos
     // los lotes y la imagen le gana al texto, así que su encuadre se vuelve el del
     // anuncio entero. Medido sobre un anuncio en primer plano: con "plano medio" fijo
     // los cuatro clips salieron con la persona mucho más lejos que el original.
-    `el MISMO encuadre con el que abre el original — ${encuadreDeApertura(forensic)} — sin`,
-    'abrirlo ni cerrarlo, sin teléfonos ni trípodes a la vista, relación de aspecto vertical 9:16.',
+    `este encuadre exacto — ${encuadreDeApertura(forensic)} — sin abrirlo ni cerrarlo, sin`,
+    'teléfonos ni trípodes a la vista, relación de aspecto vertical 9:16.',
+    '`promptCreacion` lo lee un generador de imagen que no sabe que existe ningún video: describe',
+    'la escena como un dato, sin decir de dónde sale (nada de "original", "referencia" ni "el video").',
     '',
     // ⚠️ El acabado NO se le pide al LLM: se anexa en código (`REALISMO_AVATAR`). Lo que
     // sí hace falta es que no lo contradiga — describiendo a una persona para un anuncio,

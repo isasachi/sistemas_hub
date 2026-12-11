@@ -24,6 +24,14 @@ const openai = createOpenAI({ apiKey: process.env.OPENAI_API_KEY })
 // El tipo del modelo de proveedor sin importar `@ai-sdk/provider` (dep transitiva, no declarada).
 export type LanguageModelV4 = ReturnType<typeof openai.chat>
 export type Par = readonly [LanguageModelV4, LanguageModelV4]
+/**
+ * Un modelo SOLO, sin respaldo: para los sitios donde el respaldo no puede hacer el trabajo (el
+ * forense del video: `gpt-5.4-nano` no acepta video). Se escribe aparte para que se lea como lo que es.
+ */
+export type Solo = readonly [LanguageModelV4]
+/** Tope por llamada: uno para todos, o uno por modelo (`modelId` → ms). */
+export type Timeout = number | ((modelId: string) => number)
+const msPara = (t: Timeout, modelId: string) => (typeof t === 'number' ? t : t(modelId))
 
 // `.chat()` y no el default (Responses): lo medido contra `gpt-5.4-nano` es chat.completions con
 // json_schema strict (AGENTS.md, "Motor de modelos").
@@ -74,11 +82,17 @@ export async function structured<T>(opts: {
   intentos?: number
   /** Opciones por proveedor (p. ej. el thinking de Gemini). Cada proveedor ignora las claves ajenas. */
   providerOptions?: ProviderOptions
-  timeoutMs?: number
-  /** El par [primario, respaldo]; por defecto el del hub. */
-  models?: Par
+  timeoutMs?: Timeout
+  /** El par [primario, respaldo]; por defecto el del hub. Un solo modelo = sin respaldo. */
+  models?: Par | Solo
+  /**
+   * Reintentos del PROPIO AI SDK contra el mismo modelo (su default es 2). Pasá `0` para cumplir la
+   * ley del repo: un timeout no se reintenta contra el mismo modelo, va de una al respaldo (AGENTS.md,
+   * "Motor de modelos", 2026-12-01). Sin el campo se conserva el default por compatibilidad.
+   */
+  maxRetries?: number
 }): Promise<{ output: T; model: string }> {
-  const { schema, system, validate, intentos = 2, providerOptions, timeoutMs = TIMEOUT_TEXTO_MS, models = [primario, respaldo] } = opts
+  const { schema, system, validate, intentos = 2, providerOptions, timeoutMs = TIMEOUT_TEXTO_MS, models = [primario, respaldo], maxRetries } = opts
   let correccion: string | null = null
   let last: { output: T; model: string } | null = null
   let lastError: unknown = null
@@ -98,13 +112,17 @@ export async function structured<T>(opts: {
           model, system, messages,
           output: Output.object({ schema, name: opts.name }),
           providerOptions,
-          abortSignal: AbortSignal.timeout(timeoutMs),
+          ...(maxRetries === undefined ? {} : { maxRetries }),
+          abortSignal: AbortSignal.timeout(msPara(timeoutMs, model.modelId)),
         })
         got = { output: output as T, model: model.modelId }
         break
       } catch (e) {
         lastError = e
-        if (model === models[0] && !last) console.warn(`[ai-sdk] ${opts.name}: ${models[0].modelId} falló → respaldo ${models[1].modelId}`, e)
+        if (model === models[0] && !last) {
+          if (models[1]) console.warn(`[ai-sdk] ${opts.name}: ${models[0].modelId} falló → respaldo ${models[1].modelId}`, e)
+          else console.warn(`[ai-sdk] ${opts.name}: ${models[0].modelId} falló (sin respaldo)`, e)
+        }
       }
     }
     // Un reintento de corrección que falla entero devuelve lo último válido; el caller verifica.
@@ -163,18 +181,37 @@ export async function imagen(opts: {
   respaldo: RespaldoImagen
   timeoutMs?: number
   /**
-   * `false` SOLO cuando el texto de la imagen de referencia tiene que quedar como está: el rebranding
-   * cambia el nombre de la marca y nada más, y la `SPANISH_RULE` (que manda traducir todo texto de las
-   * referencias y se impone a lo demás) le traduciría la etiqueta. Por defecto se agrega.
+   * `false` en dos casos, y solo esos: (1) el rebranding, donde el texto de la referencia tiene que
+   * quedar como está (cambia el nombre de la marca y nada más, y la `SPANISH_RULE` —que manda
+   * traducir todo texto de las referencias y se impone a lo demás— le traduciría la etiqueta); (2) el
+   * avatar del video, que no lleva una sola letra y cuyo prompt está medido tal cual. Por defecto se
+   * agrega.
    */
   reglaIdioma?: boolean
+  /** Reintentos del AI SDK contra el MISMO modelo. Default 2 por compatibilidad; `0` cumple la ley. */
+  maxRetries?: number
+  /**
+   * Resolución que se le pide al modelo de Google (`imageConfig.imageSize`). Sin el campo, la del
+   * modelo; `generateImage` de `lib/gemini.ts` pedía '2K' cada vez que había ratio.
+   */
+  imageSizeGoogle?: '1K' | '2K'
+  /** Tope del intento de Google; por defecto el mismo `timeoutMs`. La ley pide 60 s para Gemini imagen. */
+  timeoutGoogleMs?: number
+  /**
+   * Un modelo de Google como PRIMARIO en vez de sunburst. Solo para piezas medidas donde el de OpenAI
+   * es el que no sirve: un encuadre de cuerpo sin rostro lo rechaza 4/4 por moderación (la "placa de
+   * zona" de landing, AGENTS.md), y las anclas de video son justo eso (2026-12-11).
+   */
+  primarioGoogle?: RespaldoImagen
 }): Promise<{ data: Buffer; mediaType: string; model: string }> {
-  const { imagenes, aspectRatio, respaldo, timeoutMs = TIMEOUT_IMAGEN_MS, reglaIdioma = true } = opts
+  const { imagenes, aspectRatio, respaldo, timeoutMs = TIMEOUT_IMAGEN_MS, reglaIdioma = true, maxRetries = 2, imageSizeGoogle } = opts
+  const timeoutGoogleMs = opts.timeoutGoogleMs ?? timeoutMs
   const text = reglaIdioma ? `${opts.texto}\n\n${SPANISH_RULE}` : opts.texto
   const prompt = imagenes.length ? { text, images: imagenes.map((i) => i.data) } : text
+  const deGoogle = (modelId: RespaldoImagen) => ({ model: google.image(modelId), modelId, aspectRatio, ms: timeoutGoogleMs })
   const intentos = [
-    { model: openai.image(IMAGEN_PRIMARIO), modelId: IMAGEN_PRIMARIO, size: sizeFor(aspectRatio) },
-    { model: google.image(respaldo), modelId: respaldo, aspectRatio },
+    opts.primarioGoogle ? deGoogle(opts.primarioGoogle) : { model: openai.image(IMAGEN_PRIMARIO), modelId: IMAGEN_PRIMARIO, size: sizeFor(aspectRatio), ms: timeoutMs },
+    deGoogle(respaldo),
   ] as const
   let lastError: unknown = new Error(`${opts.name}: la imagen volvió vacía`)
   for (const [i, intento] of intentos.entries()) {
@@ -182,15 +219,17 @@ export async function imagen(opts: {
       const { image } = await generateImage({
         model: intento.model,
         prompt,
-        ...('size' in intento ? { size: intento.size } : { aspectRatio: intento.aspectRatio }),
-        maxRetries: 2,
-        abortSignal: AbortSignal.timeout(timeoutMs),
+        ...('size' in intento
+          ? { size: intento.size }
+          : { aspectRatio: intento.aspectRatio, ...(imageSizeGoogle ? { providerOptions: { google: { imageConfig: { imageSize: imageSizeGoogle } } } } : {}) }),
+        maxRetries,
+        abortSignal: AbortSignal.timeout(intento.ms),
       })
       if (image?.uint8Array?.length) return { data: Buffer.from(image.uint8Array), mediaType: image.mediaType ?? 'image/png', model: intento.modelId }
     } catch (e) {
       lastError = e
     }
-    if (i === 0) console.warn(`[ai-sdk] ${opts.name}: ${IMAGEN_PRIMARIO} falló → respaldo ${respaldo}`, lastError)
+    if (i === 0) console.warn(`[ai-sdk] ${opts.name}: ${intentos[0].modelId} falló → respaldo ${respaldo}`, lastError)
   }
   throw lastError
 }
