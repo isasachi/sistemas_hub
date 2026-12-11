@@ -53,16 +53,20 @@ const arte = (layout: AdLayout, paleta = PALETA[layout.kind]): AdArte => ({ layo
 
 // ── Plantillas del equipo ────────────────────────────────────────────────
 
-const KIND_DE: Record<PlantillaId, Kind> = { "antes-despues": "antes_despues", pizarra: "pizarra", "linea-tiempo": "linea_tiempo", vidrio: "vidrio" };
+const KIND_DE: Partial<Record<PlantillaId, Kind>> = { "antes-despues": "antes_despues", pizarra: "pizarra", "linea-tiempo": "linea_tiempo", vidrio: "vidrio" };
 
 // El MISMO catálogo que sirve el backend (`lib/anuncios/catalogo.ts`), con la miniatura exportada del canvas.
-const PLANTILLAS: (PlantillaAnuncio & { kind: Kind })[] = CATALOGO.map((p) => ({
+const PLANTILLAS: (PlantillaAnuncio & { kind: Kind; retirada: boolean })[] = CATALOGO.map((p) => ({
   id: p.id,
   nombre: p.nombre,
+  descripcion: p.descripcion,
   testimoniosRequeridos: p.testimoniosRequeridos,
+  pideOferta: p.pideOferta,
   condicion: p.condicion,
   miniatura: urlPlantilla(p.archivo),
-  kind: KIND_DE[p.id],
+  retirada: !!p.retirada,
+  // Los conceptos creativos no tienen dibujo propio en el simulado: se pintan como formato libre.
+  kind: KIND_DE[p.id] ?? "libre",
 }));
 
 /** La miniatura de un tipo de pieza (formato libre no tiene plantilla). */
@@ -618,7 +622,7 @@ function copySimulado(f: Ficha, variante: number): { A: CopyBloque[]; B: CopyBlo
 export const mockAnuncios: AnunciosPort = {
   async plantillas() {
     await delay(150);
-    return PLANTILLAS.map(({ kind: _k, ...p }) => ({ ...p }));
+    return PLANTILLAS.filter((p) => !p.retirada).map(({ kind: _k, retirada: _r, ...p }) => ({ ...p }));
   },
 
   async ultimo(fichaId) {

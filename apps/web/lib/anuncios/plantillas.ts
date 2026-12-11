@@ -12,83 +12,18 @@
 // pero tienen que ser un fragmento LITERAL de un testimonio de la ficha — `verificarCasillas`).
 // Lo que no tiene dato se BORRA de la pieza (`omitir`), nunca se rellena.
 import { z } from 'zod'
-import type { Ficha } from '@/lib/client/types'
-import type { PlantillaId } from './catalogo'
-import type { MarketResearch } from './schemas'
+import { esConceptoId, type PlantillaId } from './catalogo'
+import { CONCEPTOS } from './conceptos'
+import { precioAntes, s, sellosDe, SIN_INVENTAR, soles, type Contexto, type Formato, type Linea, type ScanProducto } from './comun'
 
-export type Formato = PlantillaId | 'libre'
-
-// ─── El contexto que comparten todas las piezas de un lote ───────────────────
-
-export interface Oferta {
-  /** "40 % de descuento + 2 regalos". null = no hay oferta: esa parte no se dibuja. */
-  texto: string | null
-  /** El descuento como número, si lo es ("40" o "40 %"): sirve para el precio tachado. */
-  pct: number | null
-  /** Hay regalos: la línea de tiempo dibuja la caja de regalo junto al producto. */
-  regalos: boolean
-}
-
-export interface ScanProducto {
-  productDescription: string
-  brandingDescription: string | null
-  brandColors: string[] | null
-}
-
-export interface Contexto {
-  ficha: Pick<Ficha, 'nombre' | 'problema' | 'beneficios' | 'publico' | 'precio' | 'testimonios' | 'confianza'>
-  oferta: Oferta
-  /** Tráfico frío: no te conoce todavía — sin oferta, sin precio, CTA de conocer. */
-  frio: boolean
-  angulo: { titulo: string; descripcion: string; gancho: string } | null
-  research: MarketResearch | null
-  scan: ScanProducto | null
-}
-
-/** "40" → 40; "40 %", "40%" → 40; cualquier otra cosa → null. */
-export function pctDe(descuento: string): number | null {
-  const m = descuento.trim().match(/^(\d{1,2}(?:[.,]\d+)?)\s*%?$/)
-  if (!m) return null
-  const n = Number(m[1].replace(',', '.'))
-  return n > 0 && n < 100 ? n : null
-}
-
-/** La oferta tal como la escribió el usuario, lista para imprimirse. Vacío = no hay oferta. */
-export function ofertaDe(o: { descuento: string; regalos: string }): Oferta {
-  const pct = pctDe(o.descuento)
-  const d = pct !== null ? `${pct} % de descuento` : o.descuento.trim()
-  const r = o.regalos.trim()
-  const regalo = /^\d+$/.test(r) ? `${r} ${r === '1' ? 'regalo' : 'regalos'}` : r ? `${r} de regalo` : ''
-  const partes = [d, regalo].filter(Boolean)
-  return { texto: partes.length ? partes.join(' + ') : null, pct, regalos: !!r }
-}
-
-/** "S/ 89" · "S/ 89.90". */
-export const soles = (n: number) => `S/ ${Number.isInteger(n) ? n : n.toFixed(2)}`
-
-/** El precio de antes, derivado del descuento. Solo si los dos son números de verdad. */
-export function precioAntes(precio: number, pct: number | null): number | null {
-  if (!pct || !(precio > 0)) return null
-  return Math.round(precio / (1 - pct / 100))
-}
-
-/** Hasta tres sellos de confianza reales, de la ficha. Vacío = la franja se borra. */
-export function sellosDe(c: Ficha['confianza']): string[] {
-  return [c.envio, c.entrega, c.pagos.length ? c.pagos.slice(0, 2).join(' o ') : '', c.garantia]
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .slice(0, 3)
-}
+export { pctDe, ofertaDe, soles, precioAntes, sellosDe } from './comun'
+export type { Formato, Oferta, ScanProducto, Contexto } from './comun'
 
 // ─── Las casillas de cada plantilla ──────────────────────────────────────────
 //
 // ⚠️ Schemas "de salida" (ley del repo): todo en `required`, sin `.min`/`.max`/`.optional`. Las
 // cuentas (3 síntomas, 2 citas) las verifica `verificarCasillas` y se reintenta con la corrección.
 // ⚠️ Cada regla va en el `.describe` de SU campo: una regla lejos de su campo es una sugerencia.
-
-const s = (d: string) => z.string().describe(d)
-
-const SIN_INVENTAR = 'Nunca inventes cifras, plazos, porcentajes, reseñas, premios, garantías ni ingredientes: solo lo que dice la ficha.'
 
 export const CASILLAS = {
   'antes-despues': z.object({
@@ -129,6 +64,7 @@ export const CASILLAS = {
     escena: s('Qué se muestra: la escena o ilustración principal, con el producto, que cuenta el ángulo. Una o dos frases concretas.'),
     cta: s('El botón: 2 a 4 palabras que empiezan con un verbo. Solo menciona oferta, descuento o promoción si el pedido trae una oferta; si no, habla del producto. En tráfico frío, invita a conocerlo.'),
   }),
+  ...(Object.fromEntries(Object.entries(CONCEPTOS).map(([id, d]) => [id, d.casillas])) as Record<keyof typeof CONCEPTOS, z.ZodObject<z.ZodRawShape>>),
 } as const satisfies Record<Formato, z.ZodTypeAny>
 
 export type Casillas<F extends Formato = Formato> = z.infer<(typeof CASILLAS)[F]>
@@ -165,6 +101,7 @@ export function verificarCasillas(f: Formato, anuncios: Record<string, unknown>[
   // Un botón que promete una oferta que el lote no tiene (medido 2026-10-17: "Obtén la oferta" sin oferta).
   const sinOferta = ctx.frio || !ctx.oferta.texto
   anuncios.forEach((a, i) => {
+    if (esConceptoId(f)) errores.push(...(CONCEPTOS[f].verificar?.(a, ctx, i) ?? []))
     if (sinOferta && typeof a.cta === 'string' && /oferta|descuento|promo|gratis|%|rebaja|2x1|3x2/i.test(a.cta))
       errores.push(`Anuncio ${i + 1}: "cta" menciona una oferta y este anuncio NO tiene oferta. Escribe un botón sobre el producto.`)
     if (f === 'pizarra') {
@@ -189,12 +126,15 @@ export function verificarCasillas(f: Formato, anuncios: Record<string, unknown>[
     }
   })
   // Que los anuncios del lote no sean el mismo con otro número.
-  const clave = f === 'vidrio' ? 'testimonios' : f === 'linea-tiempo' ? 'cita' : 'titulo'
+  const clave = claveDe(f)
   const vistos = anuncios.map((a) => norm(JSON.stringify(a[clave] ?? '')))
-  if (n > 1 && new Set(vistos).size < vistos.length && !(f === 'vidrio' && ctx.ficha.testimonios.length <= 2) && !(f === 'linea-tiempo' && ctx.ficha.testimonios.length < n))
+  if (n > 1 && new Set(vistos).size < vistos.length && !((f === 'vidrio' || f === 'espejo-empanado') && ctx.ficha.testimonios.length <= 2) && !(f === 'linea-tiempo' && ctx.ficha.testimonios.length < n) && !(f === 'resena' && ctx.ficha.testimonios.length < n))
     errores.push(`Los ${n} anuncios repiten "${clave}": cada uno tiene que decir algo distinto (otro dolor u otro beneficio).`)
   return errores.length ? errores.join('\n') : null
 }
+
+/** El campo que distingue a los anuncios de un lote (el que no se puede repetir). */
+export const claveDe = (f: Formato): string => (esConceptoId(f) ? CONCEPTOS[f].clave : f === 'vidrio' ? 'testimonios' : f === 'linea-tiempo' ? 'cita' : 'titulo')
 
 // ─── La instrucción de imagen ────────────────────────────────────────────────
 
@@ -208,7 +148,7 @@ interface Def {
   roles: string
 }
 
-const DEFS: Record<PlantillaId, Def> = {
+const DEFS: Record<Exclude<PlantillaId, keyof typeof CONCEPTOS>, Def> = {
   'antes-despues': {
     composicion:
       'Light cream background. Top: a huge condensed all-caps headline, centered, with a one-line subhead in the accent color under it. ' +
@@ -267,14 +207,9 @@ const DEFS: Record<PlantillaId, Def> = {
   },
 }
 
-interface Linea {
-  /** Qué casilla de la plantilla reemplaza (el texto entre corchetes que se ve en la imagen 1). */
-  reemplaza: string
-  texto: string
-}
-
 /** El copy aprobado de una pieza, casilla por casilla, y lo que se borra. */
 export function copyDePieza(id: PlantillaId, c: Casillas, ctx: Contexto): { lineas: Linea[]; dibujar: string[]; omitir: string[] } {
+  if (esConceptoId(id)) return CONCEPTOS[id].copy(c as Record<string, unknown>, ctx)
   const oferta = ctx.frio ? null : ctx.oferta.texto
   const omitir: string[] = []
   const dibujar: string[] = []
@@ -356,7 +291,8 @@ function paleta(roles: string, scan: ScanProducto | null): string {
  * imagen 2 = el producto (la `PRODUCT_RULE` que se agrega después habla de esas dos).
  */
 export function instruccionPlantilla(id: PlantillaId, c: Casillas, ctx: Contexto): string {
-  const def = DEFS[id]
+  const concepto = esConceptoId(id)
+  const def: Def = concepto ? CONCEPTOS[id] : DEFS[id]
   const { lineas, dibujar, omitir } = copyDePieza(id, c, ctx)
   return [
     'Create a finished static social-media ad, 4:5 portrait.',
@@ -364,10 +300,20 @@ export function instruccionPlantilla(id: PlantillaId, c: Casillas, ctx: Contexto
     // Medido 2026-10-17: sin esto el anuncio rellenó el hueco de la oferta con los sellos de la
     // infografía de la tienda.
     'THE ONLY TEXT IN THE AD IS THE APPROVED COPY LISTED BELOW. Never add any other text, badge, seal, award, ranking, rating, guarantee or claim — not from the inputs, not invented. If a template area has no copy, leave it as clean background.',
-    `IMAGE 1 is a TEMPLATE wireframe made by our design team. Reproduce its layout exactly: ${def.composicion}`,
-    'How to read the template: words in [square brackets] are copy slots — replace each with the approved copy below and never render a bracket. ' +
-      'Dashed outlines, grey line-art faces and grey labels ("Ilustración · …", "Etapa …", "[PRODUCTO]", "de la ficha", "+ regalo", "Foto de fondo · …", "Mano sosteniendo…") only mark WHERE something goes: ' +
-      'draw the real thing there and never render the dashed outlines, the placeholder line-art or those labels.',
+    ...(concepto
+      ? [
+          // La base de un concepto es un anuncio terminado (nano-banana-pro), no un wireframe: se copia
+          // su escena y su estética, y lo genérico (el envase "[PRODUCTO]", la persona) se reemplaza.
+          `IMAGE 1 is a finished TEMPLATE ad made by our design team. Reproduce its layout, scene, art style, lighting and typography: ${def.composicion}`,
+          'How to read the template: words in [square brackets] are copy slots — replace each with the approved copy below and never render a bracket. ' +
+            'Every plain white container labeled "[PRODUCTO]" is a stand-in: put the REAL product from image 2 in its place, at the same size and position, and never render the white container or that label.',
+        ]
+      : [
+          `IMAGE 1 is a TEMPLATE wireframe made by our design team. Reproduce its layout exactly: ${def.composicion}`,
+          'How to read the template: words in [square brackets] are copy slots — replace each with the approved copy below and never render a bracket. ' +
+            'Dashed outlines, grey line-art faces and grey labels ("Ilustración · …", "Etapa …", "[PRODUCTO]", "de la ficha", "+ regalo", "Foto de fondo · …", "Mano sosteniendo…") only mark WHERE something goes: ' +
+            'draw the real thing there and never render the dashed outlines, the placeholder line-art or those labels.',
+        ]),
     `ART DIRECTION: ${def.direccion}`,
     ...dibujar.map((d) => `  - ${d}`),
     `PEOPLE: everyone shown belongs to this target audience: ${ctx.ficha.publico || 'adults of the product\'s market'}. The same person keeps the same identity across panels.`,
@@ -375,7 +321,7 @@ export function instruccionPlantilla(id: PlantillaId, c: Casillas, ctx: Contexto
     paleta(def.roles, ctx.scan),
     ctx.scan ? `PRODUCT: ${ctx.scan.productDescription}${ctx.scan.brandingDescription ? ` Label text: ${ctx.scan.brandingDescription}` : ''}` : null,
     'APPROVED COPY — render these exact Spanish words, each in its slot, with correct accents, and no other text:',
-    ...lineas.map((l) => `  - replaces "${l.reemplaza}": "${l.texto}"`),
+    ...lineas.map((l) => `  - replaces ${l.reemplaza.startsWith('the ') ? l.reemplaza : `"${l.reemplaza}"`}: "${l.texto}"`),
     omitir.length ? `REMOVE from the layout (no data for them): ${omitir.join('; ')}. Rebalance the spacing so nothing looks missing.` : null,
   ].filter((l): l is string => !!l).join('\n')
 }
@@ -417,6 +363,7 @@ export const REDACTOR_SYSTEM = [
 ].join('\n')
 
 const QUE_ES: Record<Formato, string> = {
+  ...(Object.fromEntries(Object.entries(CONCEPTOS).map(([id, d]) => [id, d.que])) as Record<keyof typeof CONCEPTOS, string>),
   'antes-despues': 'Un antes/después: dos paneles de la MISMA persona, el de la izquierda con el problema y el de la derecha con el resultado. Los dos lados NO son intercambiables.',
   pizarra: 'Una pizarra comparativa escrita a marcador: el lado "sin" el producto (síntomas) contra el lado "con" (beneficios), dos listas, los componentes y un cierre.',
   'linea-tiempo': 'Una línea de tiempo de tres etapas de la misma persona, encabezada por la cita REAL de un cliente, con el bloque de oferta.',
@@ -486,7 +433,7 @@ export const CONCIENCIA_TEXTO = {
   caliente: 'tráfico CALIENTE: ya conoce el producto; le falta un empujón. Los ángulos empujan a comprar ahora.',
 } as const
 
-export function promptAngulos(opts: { ctx: Contexto; nicho: string; conciencia: keyof typeof CONCIENCIA_TEXTO; formatos: { id: Formato; nombre: string; que: string }[]; propio: string | null }): string {
+export function promptAngulos(opts: { ctx: Contexto; nicho: string; conciencia: keyof typeof CONCIENCIA_TEXTO; formatos: { id: Formato; nombre: string; que: string; cuando: string }[]; propio: string | null }): string {
   const { ctx, propio } = opts
   return [
     'Propón los ángulos de un lote de anuncios estáticos para este producto.',
@@ -500,13 +447,21 @@ export function promptAngulos(opts: { ctx: Contexto; nicho: string; conciencia: 
     ctx.research ? `Cómo nombra el problema este mercado: ${ctx.research.pains.join(' | ')}` : null,
     '',
     'Plantillas disponibles (elige con "formato"):',
-    ...opts.formatos.map((f) => `  - ${f.id}: ${f.nombre} — ${f.que}`),
+    ...opts.formatos.map((f) => `  - ${f.id}: ${f.nombre} — ${f.que} Funciona ${f.cuando}`),
     '',
     propio
       ? `El usuario ya definió el ángulo: «${propio}». Devuelve UN solo ángulo, con ese mismo título, y elige la plantilla que mejor lo cuenta.`
       : 'Devuelve EXACTAMENTE 3 ángulos distintos entre sí (otro dolor, otro deseo u otra objeción), cada uno con la plantilla que mejor lo cuenta. No repitas la misma plantilla en los tres salvo que ninguna otra sirva.',
     SIN_INVENTAR,
   ].filter((l) => l !== null).join('\n')
+}
+
+/** Cuándo funciona cada formato: el conocimiento con el que se eligen los de los ángulos. */
+export function cuandoDe(f: Formato): string {
+  if (esConceptoId(f)) return CONCEPTOS[f].cuando
+  if (f === 'vidrio') return 'para dar prueba social con dos testimonios reales; tráfico tibio.'
+  if (f === 'libre') return 'solo si ningún otro formato cuenta el ángulo.'
+  return 'como alternativa a los demás formatos.'
 }
 
 export { QUE_ES }

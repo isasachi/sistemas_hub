@@ -121,13 +121,17 @@ export interface Anuncio {
 export interface PlantillaAnuncio {
   id: string;
   nombre: string;
+  /** Qué es, en una línea (el selector la muestra bajo el nombre). */
+  descripcion: string;
   /** Testimonios reales que pide la ficha (0 = ninguno). */
   testimoniosRequeridos: 0 | 1 | 2;
+  /** Sin descuento ni regalos no se puede generar: el titular ES la oferta. */
+  pideOferta: boolean;
   /** "Pide una cita real de cliente". null = sin condición. */
   condicion: string | null;
   /**
-   * La plantilla exportada del canvas de Claude Design, con sus casillas a la
-   * vista ("[PROBLEMA]"). Es la misma imagen que ve el modelo de referencia.
+   * La plantilla base con sus casillas a la vista ("[PROBLEMA]"). Es la misma
+   * imagen que ve el modelo de imagen como referencia.
    */
   miniatura: string;
 }

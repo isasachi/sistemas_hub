@@ -62,7 +62,7 @@ beforeEach(() => {
   m.creditosPorLote.mockResolvedValue(new Map())
 })
 
-const plantilla = (over: Record<string, unknown> = {}) => ({ modo: 'plantilla' as const, plantillaId: 'antes-despues', oferta: { descuento: '40', regalos: '' }, cantidad: 3, ...over })
+const plantilla = (over: Record<string, unknown> = {}) => ({ modo: 'plantilla' as const, plantillaId: 'antes-despues-foto', oferta: { descuento: '40', regalos: '' }, cantidad: 3, ...over })
 
 describe('crear un lote de plantilla', () => {
   it('crea N piezas en cola, lanza UN workflow con todas y no cobra al crear', async () => {
@@ -83,7 +83,7 @@ describe('crear un lote de plantilla', () => {
   })
 
   it('una plantilla que pide testimonios se rechaza si la ficha no los tiene', async () => {
-    await expect(crearLote(ctx, FICHA, plantilla({ plantillaId: 'vidrio' }))).rejects.toMatchObject({ status: 409 })
+    await expect(crearLote(ctx, FICHA, plantilla({ plantillaId: 'espejo-empanado' }))).rejects.toMatchObject({ status: 409 })
   })
 
   it('sin ninguna foto (ni de la tienda) no se genera', async () => {
@@ -96,6 +96,11 @@ describe('crear un lote de plantilla', () => {
     await expect(crearLote(ctx, FICHA, plantilla())).rejects.toMatchObject({ status: 404 })
   })
 
+  it('una plantilla retirada ya no se puede pedir, y la que pide oferta no sale sin oferta', async () => {
+    await expect(crearLote(ctx, FICHA, plantilla({ plantillaId: 'antes-despues' }))).rejects.toMatchObject({ status: 400 })
+    await expect(crearLote(ctx, FICHA, plantilla({ plantillaId: 'oferta-urgencia', oferta: { descuento: '', regalos: '' } }))).rejects.toMatchObject({ status: 409 })
+  })
+
   it('sin sesión no se genera', async () => {
     await expect(crearLote({ ...ctx, owner: null }, FICHA, plantilla())).rejects.toMatchObject({ status: 401 })
   })
@@ -106,10 +111,10 @@ describe('crear un lote sin base', () => {
   const angulo = (formato: string) => ({ formato, titulo: 'T', descripcion: 'D', gancho: 'G' })
 
   it('propone 3 ángulos (gratis), reparte las piezas y lanza un grupo por ángulo', async () => {
-    m.structured.mockResolvedValue({ output: { resumen: 'Abre con el problema.', angulos: [angulo('antes-despues'), angulo('pizarra'), angulo('libre')] }, model: 'g' })
+    m.structured.mockResolvedValue({ output: { resumen: 'Abre con el problema.', angulos: [angulo('antes-despues-foto'), angulo('pizarra-marcador'), angulo('libre')] }, model: 'g' })
     const lote = await crearLote(ctx, FICHA, sinBase(null, 6))
     if (lote.modo !== 'sin_base') throw new Error('modo')
-    expect(lote.angulos.map((a) => a.formato)).toEqual(['Antes → después', 'Pizarra comparativa', 'Formato libre'])
+    expect(lote.angulos.map((a) => a.formato)).toEqual(['Antes y después', 'Pizarra', 'Formato libre'])
     expect(lote.angulos.every((a) => a.anuncios.length === 2)).toBe(true)
     // Sin testimonios: las plantillas que los piden quedan fuera del enum Y se dice en el resumen.
     expect(lote.resumen.faltanTestimonios).toBe(true)
@@ -119,7 +124,7 @@ describe('crear un lote sin base', () => {
   })
 
   it('con un ángulo propio: un solo ángulo con todas las piezas y el título del usuario', async () => {
-    m.structured.mockResolvedValue({ output: { resumen: 'r', angulos: [{ ...angulo('pizarra'), titulo: 'otro' }] }, model: 'g' })
+    m.structured.mockResolvedValue({ output: { resumen: 'r', angulos: [{ ...angulo('pizarra-marcador'), titulo: 'otro' }] }, model: 'g' })
     const lote = await crearLote(ctx, FICHA, sinBase('Nadie nota que lo llevas', 3))
     if (lote.modo !== 'sin_base') throw new Error('modo')
     expect(lote.angulos).toHaveLength(1)

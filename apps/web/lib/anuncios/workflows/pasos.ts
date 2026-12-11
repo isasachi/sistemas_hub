@@ -26,7 +26,7 @@ import {
   angulosDe, getLoteRowInterno, getPieza, piezasDe, updateLote, updatePieza, type AnguloRow, type Insumos, type LoteRow, type PiezaRow,
 } from '../lotes-db'
 import {
-  instruccionLibre, instruccionPlantilla, loteSchema, ofertaDe, PRODUCT_RULE_LIBRE, promptRedactor, REDACTOR_SYSTEM, verificarCasillas,
+  claveDe, instruccionLibre, instruccionPlantilla, loteSchema, ofertaDe, PRODUCT_RULE_LIBRE, promptRedactor, REDACTOR_SYSTEM, verificarCasillas,
   type Casillas, type Contexto, type Formato,
 } from '../plantillas'
 import { recortarProducto } from '../recorte'
@@ -132,7 +132,7 @@ export async function redactar(loteId: string, piezaIds: string[], anguloId: str
   // Lo que ya dicen las otras piezas del grupo (un "2 más" no repite los titulares de antes).
   const evitar = todas
     .filter((p) => p.casillas && p.angulo_id === anguloId && !piezaIds.includes(p.id))
-    .map((p) => String((p.casillas as Record<string, unknown>).titulo ?? (p.casillas as Record<string, unknown>).cita ?? ''))
+    .map((p) => { const v = (p.casillas as Record<string, unknown>)[claveDe(f)]; return Array.isArray(v) ? v.join(' / ') : String(v ?? '') })
     .filter(Boolean)
   const plantilla = f !== 'libre' ? await fetchAsBase64(urlPlantilla(archivoDe(f, ctx))) : null
 

@@ -21,7 +21,7 @@ export interface AnunciosForm {
 
 export const FORM_INICIAL: AnunciosForm = {
   modo: "plantilla",
-  plantillaId: "antes-despues",
+  plantillaId: "antes-despues-foto",
   descuento: "",
   regalos: "",
   cantidadPlantilla: 3,

@@ -5,8 +5,8 @@
 // ⚠️ PERTENENCIA: toda lectura por id filtra por `user_id`. Las piezas y los ángulos se alcanzan
 // SOLO a través de su lote, que ya se filtró.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import type { Angulo, Anuncio, AnuncioEstado, Entrada, Lote, LoteResumen } from '@/lib/client/ports/anuncios'
-import { CATALOGO, nombreDeFormato, plantillaDelCatalogo, urlPlantilla } from './catalogo'
+import type { Angulo, Anuncio, AnuncioEstado, Entrada, Lote, LoteResumen, PlantillaAnuncio } from '@/lib/client/ports/anuncios'
+import { nombreDeFormato, plantillaDelCatalogo, urlPlantilla, VIGENTES } from './catalogo'
 import type { Casillas } from './plantillas'
 
 export type Modo = 'plantilla' | 'sin_base' | 'referencia'
@@ -283,11 +283,13 @@ export function aFila(l: LoteRow, piezas: PiezaRow[], creditos: number, extra: {
 }
 
 /** El catálogo, como lo pide el front. */
-export function plantillasParaElFront() {
-  return CATALOGO.map((p) => ({
+export function plantillasParaElFront(): PlantillaAnuncio[] {
+  return VIGENTES.map((p) => ({
     id: p.id,
     nombre: p.nombre,
+    descripcion: p.descripcion,
     testimoniosRequeridos: p.testimoniosRequeridos,
+    pideOferta: p.pideOferta,
     condicion: p.condicion,
     miniatura: urlPlantilla(p.archivo),
   }))

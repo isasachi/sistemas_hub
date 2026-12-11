@@ -12,14 +12,14 @@ import { deleteSession } from '@/lib/db'
 import { getFichaRow, nombresDeFichas, toFicha } from '@/lib/fichas/db'
 import type { Descarga, Entrada, EntradaPlantilla, EntradaSinBase, Lote } from '@/lib/client/ports/anuncios'
 import type { Ficha } from '@/lib/client/types'
-import { CATALOGO, disponiblesPara, esPlantillaId, plantillaDelCatalogo } from './catalogo'
+import { disponiblesPara, esPlantillaId, plantillaDelCatalogo, VIGENTES } from './catalogo'
 import { exigirCreditos, type Ctx } from './cobro'
 import { AnunciosError } from './core'
 import {
   aFila, aLote, angulosDe, creditosPorLote, deleteLote, getLoteRow, insertAngulos, insertLote, insertPiezas, listLoteRows, moverPiezas,
   getPieza, piezasDe, updateAngulo, updateLote, updatePieza, type LoteFila, type LoteRow,
 } from './lotes-db'
-import { angulosSchema, CONCIENCIA_TEXTO, ofertaDe, promptAngulos, QUE_ES, REDACTOR_SYSTEM, type Contexto, type Formato } from './plantillas'
+import { angulosSchema, CONCIENCIA_TEXTO, cuandoDe, ofertaDe, promptAngulos, QUE_ES, REDACTOR_SYSTEM, type Contexto, type Formato } from './plantillas'
 import { crearReferencia, filaReferencia, leerReferencia } from './referencia'
 
 export type { Ctx }
@@ -89,9 +89,11 @@ export async function crearLote(ctx: Ctx, fichaId: string, entrada: Entrada): Pr
 
 async function crearPlantilla(ctx: Ctx, ficha: Ficha, e: EntradaPlantilla): Promise<Lote> {
   const p = esPlantillaId(e.plantillaId) ? plantillaDelCatalogo(e.plantillaId)! : null
-  if (!p) throw new AnunciosError('Esa plantilla ya no existe. Elige otra.', 400)
+  if (!p || p.retirada) throw new AnunciosError('Esa plantilla ya no existe. Elige otra.', 400)
   if (p.testimoniosRequeridos > ficha.testimonios.length)
     throw new AnunciosError('Esa plantilla pide testimonios reales. Agrégalos a la ficha o elige otra.', 409)
+  if (p.pideOferta && !ofertaDe(e.oferta).texto)
+    throw new AnunciosError('Esa plantilla necesita una oferta: escribe el descuento o los regalos.', 409)
   const n = Math.min(4, Math.max(1, Math.round(e.cantidad)))
   await exigirCreditos(ctx.owner, n)
   const entrada: EntradaPlantilla = { modo: 'plantilla', plantillaId: p.id, oferta: { descuento: e.oferta.descuento.trim().slice(0, 60), regalos: e.oferta.regalos.trim().slice(0, 60) }, cantidad: n }
@@ -116,14 +118,16 @@ async function crearSinBase(ctx: Ctx, ficha: Ficha, e: EntradaSinBase): Promise<
 
   // Proponer los ángulos es texto y NO se cobra (lo dice el botón). Va antes de crear el lote para
   // que la vista los muestre desde la primera respuesta ("Descartar antes de generar").
-  const disponibles = disponiblesPara(ficha.testimonios.length)
+  // Los formatos del catálogo son el conocimiento de los ángulos: la vista no los muestra (decisión
+  // del dueño, 2026-12-11). Sin base no lleva oferta, así que quedan fuera los que la piden.
+  const disponibles = disponiblesPara(ficha.testimonios.length).filter((p) => !p.pideOferta)
   const formatos: Formato[] = [...disponibles.map((p) => p.id), 'libre']
   const esperados = propio ? 1 : 3
   const { output, model } = await structured({
     name: 'angulos', schema: angulosSchema(formatos), system: REDACTOR_SYSTEM,
     content: [{ type: 'text', text: promptAngulos({
       ctx: ctxAngulos(ficha), nicho: e.nicho, conciencia: e.conciencia, propio,
-      formatos: formatos.map((id) => ({ id, nombre: id === 'libre' ? 'Formato libre' : plantillaDelCatalogo(id)!.nombre, que: QUE_ES[id] })),
+      formatos: formatos.map((id) => ({ id, nombre: id === 'libre' ? 'Formato libre' : plantillaDelCatalogo(id)!.nombre, que: QUE_ES[id], cuando: cuandoDe(id) })),
     }) }],
     validate: (o) => (o.angulos.length === esperados ? null : `Devuelve EXACTAMENTE ${esperados} ${esperados === 1 ? 'ángulo' : 'ángulos'} en "angulos".`),
     intentos: 2,
@@ -132,10 +136,10 @@ async function crearSinBase(ctx: Ctx, ficha: Ficha, e: EntradaSinBase): Promise<
   if (angulos.length !== esperados) throw new AnunciosError('No pudimos proponer los ángulos. Vuelve a intentarlo.', 502)
   console.log(`[anuncios] ángulos por ${model}`)
 
-  const faltanTestimonios = CATALOGO.some((p) => p.testimoniosRequeridos > ficha.testimonios.length)
+  const faltanTestimonios = VIGENTES.some((p) => p.testimoniosRequeridos > ficha.testimonios.length)
   const resumen = {
     titulo: 'Cómo se armó este lote',
-    texto: [output.resumen.trim(), faltanTestimonios ? 'Las plantillas con testimonios quedaron fuera: tu ficha no tiene los suficientes.' : ''].filter(Boolean).join(' '),
+    texto: [output.resumen.trim(), faltanTestimonios ? 'Los formatos con testimonios quedaron fuera: tu ficha no tiene los suficientes.' : ''].filter(Boolean).join(' '),
     faltanTestimonios,
   }
   const lote = await insertLote({

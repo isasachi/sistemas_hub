@@ -1,9 +1,9 @@
 "use client";
 
-import { useRef } from "react";
-import { Check, ImagePlus } from "lucide-react";
+import { useRef, useState } from "react";
+import { Check, ImagePlus, LayoutTemplate } from "lucide-react";
 import { CATEGORIES } from "@ph/shared";
-import { Button, ChipGroup, Input, RadioCard, Segmented, Select, Skeleton, StatusLine } from "@/components/ds";
+import { Button, ChipGroup, Dialog, Input, RadioCard, Segmented, Select, Skeleton, StatusLine } from "@/components/ds";
 import { FichaCard, GenerateBar, PanelSection } from "@/components/tool/ToolLayout";
 import { plural } from "@/lib/client/format";
 import { motivoPorFicha } from "@/lib/client/requisitos";
@@ -54,13 +54,76 @@ function PlantillaCard({
         )}
       </span>
       <span className="text-ui font-bold leading-snug text-ink">{p.nombre}</span>
+      {p.descripcion && <span className="-mt-1 text-small leading-snug text-ink-subtle">{p.descripcion}</span>}
       {p.condicion && (
-        <span className="-mt-1 text-small text-ink-subtle">
+        <span className="-mt-1 text-small font-bold text-ink-muted">
           {p.condicion}
           {motivo && <span className="block text-ink-faint">{motivo}</span>}
         </span>
       )}
     </button>
+  );
+}
+
+/**
+ * La plantilla elegida y el botón que abre el catálogo. Son muchas (los conceptos creativos, 2026-12-11):
+ * el panel muestra solo la elegida y el catálogo entero vive en un diálogo.
+ */
+function SelectorPlantilla({
+  plantillas,
+  elegida,
+  ficha,
+  onElegir,
+}: {
+  plantillas: PlantillaAnuncio[] | undefined;
+  elegida: PlantillaAnuncio | undefined;
+  ficha: Ficha | null;
+  onElegir: (id: string) => void;
+}) {
+  const [abierto, setAbierto] = useState(false);
+  if (!plantillas) return <Skeleton className="h-24" />;
+  return (
+    <>
+      {elegida ? (
+        <div className="flex items-start gap-4 rounded-control border border-line-strong bg-raised p-3">
+          {/* eslint-disable-next-line @next/next/no-img-element -- imagen del catálogo en Storage */}
+          <img src={elegida.miniatura} alt="" className="block aspect-[4/5] w-20 shrink-0 rounded-[6px] bg-panel object-cover" />
+          <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+            <span className="text-ui font-bold leading-snug text-ink">{elegida.nombre}</span>
+            <span className="text-small leading-snug text-ink-subtle">{elegida.descripcion}</span>
+            <Button size="sm" variant="secondary" className="mt-2" icon={<LayoutTemplate className="h-4 w-4" aria-hidden />} onClick={() => setAbierto(true)}>
+              Cambiar plantilla
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <Button variant="secondary" block icon={<LayoutTemplate className="h-4 w-4" aria-hidden />} onClick={() => setAbierto(true)}>
+          Elegir plantilla
+        </Button>
+      )}
+      <Dialog
+        open={abierto}
+        onClose={() => setAbierto(false)}
+        title="Elige una plantilla"
+        description={`${plural(plantillas.length, "plantilla", "plantillas")} que salen de anuncios que ya están funcionando.`}
+        width={920}
+      >
+        <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4">
+          {plantillas.map((p) => (
+            <PlantillaCard
+              key={p.id}
+              p={p}
+              selected={p.id === elegida?.id}
+              bloqueada={plantillaBloqueada(p, ficha)}
+              onSelect={() => {
+                onElegir(p.id);
+                setAbierto(false);
+              }}
+            />
+          ))}
+        </div>
+      </Dialog>
+    </>
   );
 }
 
@@ -149,6 +212,8 @@ export function PanelAnuncios({
         ? "Elige una plantilla."
         : esPlantilla && bloqueadaElegida
           ? "Esa plantilla pide testimonios reales. Agrégalos a la ficha o elige otra."
+          : esPlantilla && elegida?.pideOferta && !form.descuento.trim() && !form.regalos.trim()
+            ? "Esa plantilla necesita una oferta: escribe el descuento o los regalos."
           : faltaAngulo
             ? "Escribe tu ángulo o elige «Estoy testeando»."
             : null;
@@ -189,26 +254,8 @@ export function PanelAnuncios({
         </>
       ) : esPlantilla ? (
         <>
-          <PanelSection label="Plantillas del equipo" id="anuncios-plantillas" hint="Salen de anuncios que ya están funcionando. El equipo las actualiza.">
-            {plantillas ? (
-              <div className="grid grid-cols-2 gap-x-3 gap-y-5">
-                {plantillas.map((p) => (
-                  <PlantillaCard
-                    key={p.id}
-                    p={p}
-                    selected={p.id === form.plantillaId}
-                    bloqueada={plantillaBloqueada(p, ficha)}
-                    onSelect={() => set({ plantillaId: p.id })}
-                  />
-                ))}
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-3">
-                {[0, 1, 2, 3].map((i) => (
-                  <Skeleton key={i} className="aspect-[4/5]" />
-                ))}
-              </div>
-            )}
+          <PanelSection label="Plantilla" id="anuncios-plantillas" hint="Salen de anuncios que ya están funcionando. El equipo las actualiza.">
+            <SelectorPlantilla plantillas={plantillas} elegida={elegida} ficha={ficha} onElegir={(plantillaId) => set({ plantillaId })} />
           </PanelSection>
 
           <PanelSection label="Producto" id="anuncios-producto">
@@ -218,7 +265,11 @@ export function PanelAnuncios({
           <PanelSection
             label="Oferta de esta plantilla"
             id="anuncios-oferta"
-            hint="Solo lo que ofreces de verdad. Si lo dejas vacío, esa parte no se dibuja."
+            hint={
+              elegida?.pideOferta
+                ? "Esta plantilla necesita la oferta: es su titular. Solo lo que ofreces de verdad."
+                : "Solo lo que ofreces de verdad. Si lo dejas vacío, esa parte no se dibuja."
+            }
           >
             <div className="grid grid-cols-2 gap-3">
               <div className="flex min-w-0 flex-col gap-2">

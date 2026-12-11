@@ -38,10 +38,8 @@ function AnguloCard({
   return (
     <Card pad="lg" className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.55fr)]">
       <div className="flex min-w-0 flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <SectionLabel as="span">{a.propio ? "Tu ángulo" : `Ángulo ${a.numero}`}</SectionLabel>
-          <span className="rounded-chip border border-line-strong px-2 py-0.5 text-caption font-bold text-ink-head">{a.formato}</span>
-        </div>
+        {/* El formato que eligió la IA no se muestra: en "sin base" las plantillas son conocimiento, no una opción (decisión del dueño, 2026-12-11). */}
+        <SectionLabel as="span">{a.propio ? "Tu ángulo" : `Ángulo ${a.numero}`}</SectionLabel>
         <h3 id={headingId} className="m-0 text-h3">
           {a.titulo}
         </h3>

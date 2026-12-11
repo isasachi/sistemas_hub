@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { CATALOGO } from './catalogo'
+import { CATALOGO, CONCEPTO_IDS, plantillaDelCatalogo, VIGENTES, type ConceptoId } from './catalogo'
+import { CONCEPTOS } from './conceptos'
 import {
-  angulosSchema, CASILLAS, copyDePieza, instruccionLibre, instruccionPlantilla, loteSchema, ofertaDe, pctDe, precioAntes, promptRedactor,
+  angulosSchema, CASILLAS, copyDePieza, cuandoDe, instruccionLibre, instruccionPlantilla, loteSchema, ofertaDe, pctDe, precioAntes, promptAngulos, promptRedactor, QUE_ES,
   sellosDe, testimonioDe, verificarCasillas, type Casillas, type Contexto,
 } from './plantillas'
 
@@ -194,5 +195,94 @@ describe('el pedido al redactor', () => {
   })
   it('un "2 más" no repite los titulares que ya existen', () => {
     expect(promptRedactor('antes-despues', 2, ctx(), ['El cambio en tu espalda'])).toContain('"El cambio en tu espalda"')
+  })
+})
+
+// ─── Los conceptos creativos (2026-12-11) ────────────────────────────────────
+
+const t = 'Espalda recta todo el día'
+const FIXTURES: Record<ConceptoId, Record<string, unknown>> = {
+  'antes-despues-foto': { titulo: 'El cambio en tu espalda', bajada: 'De encorvado a erguido.', fotoAntes: 'espalda encorvada', fotoDespues: 'la misma espalda recta' },
+  progresion: { titulo: 'TU ESPALDA, SEMANA A SEMANA', etapas: [{ etiqueta: 'Antes', dibujo: 'encorvado' }, { etiqueta: 'Durante', dibujo: 'mejor' }, { etiqueta: 'Después', dibujo: 'recto' }] },
+  'stories-pregunta': { pregunta: '¿Qué haces para no terminar con dolor de espalda?', respuesta: t, escena: 'sala de su casa' },
+  prensa: { titular: 'El hábito de oficina que está torciendo la espalda de miles', bajada: t, foto: 'escritorio' },
+  'pizarra-marcador': { titulo: '¿Te duele la espalda?', dibujo: 'una espalda', beneficios: ['Espalda recta', 'Menos dolor', 'Más energía'], cta: 'Conócelo' },
+  'espejo-empanado': { testimonios: ['Ya no me duele la espalda', 'Me siento más derecha'] },
+  'ugc-texto': { gancho: 'POV: trabajas 8 horas sentado', experiencia: t, escena: 'escritorio' },
+  comparativa: { titulo: '¿Por qué este corrector?', ventajas: ['a', 'b', 'c', 'd'], desventajas: ['e', 'f', 'g', 'h'], alternativas: 'fajas genéricas' },
+  anatomica: { mito: 'No es la silla', verdad: 'Es tu postura', zona: 'la espalda', causas: ['hombros caídos', 'cuello adelante', 'lumbar tensa'], promesa: 'Espalda recta en minutos' },
+  resena: { testimonio: 'Ya no me duele la espalda después del trabajo', escena: 'sala' },
+  'producto-titular': { titulo: 'Tu espalda lo nota', bajada: 'Postura recta sin pensar', escena: 'oficina' },
+  'oferta-urgencia': { bajada: 'El corrector que endereza tu espalda' },
+  ingredientes: { titulo: 'Lo que hace por tu espalda', items: ['Ajustable', 'Transpirable', 'Discreto', 'Lavable'], cta: 'Conócelo' },
+  comunicado: { titulo: 'Llegó el corrector', parrafo1: t, parrafo2: t, parrafo3: 'Pruébalo hoy.' },
+  meme: { malo: 'Pagar sesiones de terapia cada semana', bueno: 'El corrector que usas mientras trabajas', personaje: 'oficinista' },
+}
+
+describe('conceptos creativos', () => {
+  it.each(CONCEPTO_IDS)('%s: la ficha completa pasa la verificación y la instrucción no deja corchetes en el copy', (id) => {
+    const c = ctx({ ficha: ficha({ confianza: { pagos: ['Yape'], entrega: '', envio: 'Envío gratis', garantia: '30 días de garantía' } }) })
+    expect(verificarCasillas(id, [FIXTURES[id]], 1, c)).toBeNull()
+    const { lineas } = copyDePieza(id, FIXTURES[id] as Casillas, c)
+    expect(lineas.length).toBeGreaterThan(0)
+    for (const l of lineas) expect(l.texto).not.toMatch(/[[\]]/)
+    expect(instruccionPlantilla(id, FIXTURES[id] as Casillas, c)).toContain('finished TEMPLATE ad')
+  })
+  it('cada concepto vigente está en el catálogo con su archivo', () => {
+    for (const id of CONCEPTO_IDS) expect(plantillaDelCatalogo(id)?.archivo).toBe(`concepto-${id}.jpg`)
+  })
+  it('las retiradas siguen resolviendo para los lotes viejos, pero no se ofrecen', () => {
+    for (const id of ['antes-despues', 'pizarra', 'linea-tiempo', 'vidrio']) {
+      expect(plantillaDelCatalogo(id)?.retirada).toBe(true)
+      expect(VIGENTES.some((p) => p.id === id)).toBe(false)
+      expect(CASILLAS[id as keyof typeof CASILLAS]).toBeDefined()
+    }
+  })
+  it('prensa: el medio es la marca y la sección dice "Publicidad"', () => {
+    const { lineas, omitir } = copyDePieza('prensa', FIXTURES.prensa as Casillas, ctx())
+    expect(lineas).toContainEqual({ reemplaza: '[MEDIO]', texto: 'Corrector de postura ajustable' })
+    expect(lineas).toContainEqual({ reemplaza: '[Sección]', texto: 'Publicidad' })
+    expect(omitir.join(' ')).toContain('[Autor]')
+  })
+  it('reseña: la cita tiene que ser literal y no se imprimen nombre, estrellas ni conteo', () => {
+    expect(verificarCasillas('resena', [{ testimonio: 'Me cambió la vida por completo', escena: 'sala' }], 1, ctx())).toMatch(/literal/)
+    const { omitir } = copyDePieza('resena', FIXTURES.resena as Casillas, ctx())
+    expect(omitir.join(' ')).toMatch(/Nombre del cliente.*stars.*reseñas/)
+  })
+  it('oferta y urgencia: el titular es la oferta del pedido y los sellos salen de la ficha', () => {
+    const { lineas, omitir } = copyDePieza('oferta-urgencia', FIXTURES['oferta-urgencia'] as Casillas, ctx())
+    expect(lineas).toContainEqual({ reemplaza: 'Oferta: 2x1 o XX % OFF', texto: '40 % de descuento + 2 regalos' })
+    expect(lineas.some((l) => l.texto.includes('Envío a todo el Perú'))).toBe(true)
+    expect(omitir).toEqual([])
+  })
+  it('sin garantía en la ficha, las líneas que la piden se borran', () => {
+    for (const id of ['antes-despues-foto', 'comparativa', 'producto-titular'] as const) {
+      const { lineas, omitir } = copyDePieza(id, FIXTURES[id] as Casillas, ctx())
+      expect(lineas.some((l) => /garant|Letra chica/i.test(l.reemplaza))).toBe(false)
+      expect(omitir.length).toBeGreaterThan(0)
+    }
+  })
+  it('progresión sin oferta borra el bloque de oferta; con oferta pone precio y tachado', () => {
+    expect(copyDePieza('progresion', FIXTURES.progresion as Casillas, ctx({ frio: true })).omitir.join(' ')).toContain('offer block')
+    const { lineas } = copyDePieza('progresion', FIXTURES.progresion as Casillas, ctx())
+    expect(lineas).toContainEqual({ reemplaza: '[PRECIO]', texto: 'S/ 89' })
+    expect(lineas).toContainEqual({ reemplaza: '[PRECIO ANTERIOR]', texto: 'S/ 148' })
+  })
+  it('ingredientes con 4 ítems borra las posiciones que sobran', () => {
+    expect(copyDePieza('ingredientes', FIXTURES.ingredientes as Casillas, ctx()).omitir.join(' ')).toContain('[Ingrediente o beneficio 5]')
+    expect(verificarCasillas('ingredientes', [{ ...FIXTURES.ingredientes, items: ['a', 'b'] }], 1, ctx())).toMatch(/de 4 a 6/)
+  })
+  it('los ángulos reciben cuándo funciona cada formato', () => {
+    const texto = promptAngulos({
+      ctx: ctx(), nicho: 'salud', conciencia: 'frio', propio: null,
+      formatos: (['anatomica', 'libre'] as const).map((id) => ({ id, nombre: id, que: QUE_ES[id], cuando: cuandoDe(id) })),
+    })
+    expect(texto).toContain(CONCEPTOS.anatomica.cuando)
+  })
+  it('espejo empañado: dos citas literales de dos testimonios distintos', () => {
+    const v = (a: string, b: string) => ({ testimonios: [a, b] })
+    expect(verificarCasillas('espejo-empanado', [v('Ya no me duele la espalda', 'más derecha en las videollamadas')], 1, ctx())).toBeNull()
+    expect(verificarCasillas('espejo-empanado', [v('Ya no me duele', 'me duele la espalda')], 1, ctx())).toMatch(/DOS testimonios distintos/)
+    expect(verificarCasillas('espejo-empanado', [v('Excelente producto', 'Lo recomiendo')], 1, ctx())).toMatch(/literal/)
   })
 })
