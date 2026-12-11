@@ -109,3 +109,20 @@ describe('las sesiones de un clip por toma (con escenas)', () => {
     expect(faltan.plan?.checks.find((c) => c.id === 'escenas')).toMatchObject({ ok: false, bloquea: true, ayuda: 'No salió la toma 2.' })
   })
 })
+
+describe('personaje sin foto', () => {
+  const listo = { avatar_url: 'avatar.png', consistency_block: 'c', voice_profile: {} as SesionRow['voice_profile'], avatar_estado: 'listo' as const }
+  it('antes de adaptar no hay personaje; el check dice cómo se crea', () => {
+    const s = aVideoSesion(fila({ adapted: ADAPTED, forensic_analysis: forense }), { tieneFoto: true }, AHORA)
+    expect(s.personaje).toBeNull()
+    expect(s.plan?.checks.find((c) => c.id === 'personaje')?.ayuda).toMatch(/desde la referencia/)
+  })
+  it('el avatar de la descripción cuenta como listo y se muestra en lugar de la foto', () => {
+    const s = aVideoSesion(fila({ ...listo, avatar_para: 'sin-foto' }), { tieneFoto: true }, AHORA)
+    expect(s.personaje).toMatchObject({ desdeReferencia: true, fotoUrl: 'avatar.png', avatar: { estado: 'listo' } })
+  })
+  it('una foto que llega después invalida el avatar de la descripción', () => {
+    const s = aVideoSesion(fila({ ...listo, avatar_para: 'sin-foto', character_url: 'foto1' }), { tieneFoto: true }, AHORA)
+    expect(s.personaje?.avatar.estado).toBe('construyendo')
+  })
+})

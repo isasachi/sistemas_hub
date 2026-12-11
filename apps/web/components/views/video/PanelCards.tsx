@@ -182,8 +182,8 @@ export function PersonajeCard({
     return (
       <DropZone
         accept="image/*"
-        title="Sube una foto del personaje"
-        detail={disabled ? "Primero sube el video de referencia." : "JPG o PNG, de frente y con buena luz."}
+        title="Sube una foto del personaje (opcional)"
+        detail={disabled ? "Primero sube el video de referencia." : "JPG o PNG, de frente y con buena luz. Sin foto, se crea desde la referencia."}
         icon={<ImageUp className="h-4 w-4" />}
         disabled={disabled || bloqueado}
         busy={busy}
@@ -197,7 +197,7 @@ export function PersonajeCard({
       <div className="flex aspect-[9/16] w-12 shrink-0 items-center justify-center overflow-hidden rounded-chip bg-overlay text-caption text-ink-subtle">
         {personaje.fotoUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={personaje.fotoUrl} alt="Foto del personaje" className="h-full w-full object-cover" />
+          <img src={personaje.fotoUrl} alt={personaje.desdeReferencia ? "Avatar del personaje" : "Foto del personaje"} className="h-full w-full object-cover" />
         ) : (
           <span aria-hidden>Foto</span>
         )}
@@ -220,7 +220,7 @@ export function PersonajeCard({
           </StatusLine>
         )}
       </div>
-      {!bloqueado && <CambiarButton accept="image/*" label="Cambiar la foto del personaje" onFile={onFile} busy={busy} />}
+      {!bloqueado && <CambiarButton accept="image/*" label={personaje.desdeReferencia ? "Subir una foto del personaje" : "Cambiar la foto del personaje"} onFile={onFile} busy={busy} />}
     </Card>
   );
 }

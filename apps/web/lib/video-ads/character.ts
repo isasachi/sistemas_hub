@@ -132,17 +132,42 @@ function encuadreDeApertura(forensic: ForensicReport): string {
   return forensic.cortes?.[0]?.camara?.trim() || 'plano medio, ángulo levemente bajo'
 }
 
+/**
+ * La clave del avatar de una sesión SIN foto del personaje (2026-12-11, decisión del dueño: la foto
+ * pasó a ser opcional). Ocupa el lugar de la URL de la foto en `avatar_para`, así el "¿es el avatar
+ * de lo que hay ahora?" sigue siendo una comparación: subir una foto después lo invalida.
+ */
+export const AVATAR_SIN_FOTO = 'sin-foto'
+
+/** De qué se construye el avatar de esta fila: la URL de su foto o, sin foto, la descripción. */
+export const claveAvatar = (row: { character_url: string | null }) => row.character_url ?? AVATAR_SIN_FOTO
+
 export function buildIdentityInstruction(
   inputs: UserInputs,
   forensic: ForensicReport,
+  opts: { sinFoto?: boolean } = {},
 ): string {
+  // Sin foto, el TIPO físico sale de la persona del anuncio que se replica (`sujeto` del desglose).
+  // La regla de la cara nueva vale igual: de ahí se toma el tipo, nunca las facciones.
+  const fuente = opts.sinFoto
+    ? [
+        'NO HAY FOTO DEL PERSONAJE. Su tipo físico sale de esta descripción de la persona que',
+        'protagoniza el anuncio que se replica:',
+        `  ${forensic.sujeto}`,
+        'De ahí salen la edad aparente, el sexo / presentación, el tono de piel, el cabello y la',
+        'complexión. Lo que la descripción no diga, complétalo coherente con el público objetivo.',
+      ]
+    : [
+        'LA FOTO ADJUNTA ES EL PERSONAJE. Es la única fuente de su apariencia: edad',
+        'aparente, tono de piel, cabello, complexión y rasgos salen de ahí, nunca de una',
+        'descripción escrita.',
+      ]
+  const origen = opts.sinFoto ? 'la descripción' : 'la foto'
   return [
     'Actúa como director creativo de anuncios UGC.',
     'Construye la identidad visual maestra del personaje y elige su perfil vocal.',
     '',
-    'LA FOTO ADJUNTA ES EL PERSONAJE. Es la única fuente de su apariencia: edad',
-    'aparente, tono de piel, cabello, complexión y rasgos salen de ahí, nunca de una',
-    'descripción escrita.',
+    ...fuente,
     '',
     // Lo que NO se copia es la CARA. El vestuario y el lugar no son identidad: son la
     // escenografía del anuncio que se está replicando. "Equivalente" era la latitud por
@@ -172,12 +197,11 @@ export function buildIdentityInstruction(
     '`promptCreacion`: un prompt autónomo, listo para un generador de imagen, que cree',
     'la foto del personaje.',
     '',
-    '⚠️ LA CARA ES NUEVA, NO LA DE LA FOTO. Toma de la foto el TIPO físico —rango de',
+    `⚠️ LA CARA ES NUEVA, NO LA DE ${origen.toUpperCase()}. Toma de ${origen} el TIPO físico —rango de`,
     'edad, complexión, tono de piel, corte y color de cabello, presentación— y construye',
     'con él a OTRA persona: distinta nariz, distinta boca, distintos ojos, distinta',
-    'mandíbula. La foto la pudo sacar el usuario de cualquier lado, así que reproducir',
-    'esa cara sería publicar la imagen de alguien que no dio permiso. Es un requisito',
-    'legal, no estético.',
+    'mandíbula. Reproducir la cara de alguien real sería publicar la imagen de quien no',
+    'dio permiso. Es un requisito legal, no estético.',
     '',
     'El prompt debe incluir: edad aparente, sexo / presentación, rasgos faciales, forma',
     'del rostro, ojos, cejas, nariz, labios, piel, cabello (corte, color, textura),',
@@ -200,7 +224,7 @@ export function buildIdentityInstruction(
     'el sistema al final del prompt. Y no uses vocabulario de publicidad de belleza —nada',
     'de piel "perfecta", "radiante", "luminosa", "impecable", "de porcelana", "sin poros"',
     'ni "sin imperfecciones"—: describe la piel de esta persona como es (tono, si es grasa',
-    'o seca, marcas o pecas que se vean en la foto), no como la de un catálogo.',
+    `o seca, marcas o pecas que se vean en ${origen}), no como la de un catálogo.`,
     'El 9:16 es el del anuncio: esta foto es el ancla visual del personaje en cada lote,',
     'así que su encuadre es el del video.',
     'Sin texto, sin logos, sin watermarks y sin el producto en el encuadre.',
@@ -210,7 +234,7 @@ export function buildIdentityInstruction(
     'accesorios— y no puede resumirse con "el mismo personaje", "igual al anterior" ni',
     '"idéntica persona": son referencias a un contexto que no existe.',
     '',
-    '`perfilVocal`: cuál de estos cuatro le corresponde al personaje de la foto, por su',
+    `\`perfilVocal\`: cuál de estos cuatro le corresponde al personaje de ${origen}, por su`,
     'sexo y su edad aparentes — mujer-joven, mujer-mayor, varon-joven, varon-mayor.',
     '',
     '`acento`: el acento con el que hablaría este personaje, inferido de él y del',
@@ -231,7 +255,9 @@ export function buildIdentityInstruction(
  */
 export function buildCharacterParts(
   instruction: string,
-  image: { data: string; mimeType: string },
+  image: { data: string; mimeType: string } | null,
 ): Part[] {
+  // Sin foto el texto ya trae la descripción (`buildIdentityInstruction` con `sinFoto`).
+  if (!image) return [{ text: instruction }]
   return [{ inlineData: { mimeType: image.mimeType, data: image.data } }, { text: instruction }]
 }

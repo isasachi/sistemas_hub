@@ -10,6 +10,17 @@
 
 🟢 **LA VISTA NUEVA (2026-10-19) corre sobre el MISMO motor.** La lógica de las rutas `sessions/[id]/*` (forense, personaje, plantilla, guion, render, sondeo, re-render) se MOVIÓ sin cambios a `lib/video-ads/motor.ts`: las rutas viejas la llaman (y sus tests siguen cuidando los lotes pagados) y la vista nueva la corre en workflows (`lib/video-ads/workflows/`, rutas `videos/*`). Lo nuevo vive en `sesiones.ts` (reglas de cada acción), `sesion-vista.ts` (la fila → lo que lee la vista; puro, con tests) y `producto.ts` (el escaneo del producto, ahora desde la foto propia de la ficha). Decisiones del dueño del 2026-10-19: sin cuota de video en la vista (no existe desde el 2026-09-07); solo lo que se DICE es editable (lo que se VE entra en la huella); se puede rehacer un clip listo (otro render en KIE); la foto del personaje se acepta durante el desglose y el avatar se construye al terminar (reclamo atómico `video_reclamar_avatar`); un video nuevo desde uno renderizado hereda el avatar; la adaptación exige la foto del personaje (la FASE 0 la marca crítica) y la foto propia del producto. El transporte de los modelos pasó al AI SDK el 2026-12-11 (ver "La rama por toma", abajo, para el cómo y la medición).
 
+🟢 **LA FOTO DEL PERSONAJE ES OPCIONAL (2026-12-11, decisión del dueño).** Sin foto, el avatar se
+construye AL ADAPTAR (no al terminar el desglose: una foto que llegue después lo dejaría inservible)
+desde el `sujeto` del forense — `buildIdentityInstruction(…, { sinFoto: true })`, sin part de imagen.
+La regla de la cara nueva no cambia: del sujeto se toma el TIPO físico, nunca las facciones. La clave
+`AVATAR_SIN_FOTO` ocupa en `avatar_para` el lugar de la URL de la foto, así que subir una foto después
+invalida ese avatar como cualquier cambio de foto; el reclamo atómico sin foto es un update
+condicional (`reclamarAvatarSinFoto`), no la función SQL (que exige `character_url = p_url`). Las
+rutas viejas `sessions/[id]/*` siguen marcando la foto como crítica en la FASE 0. **Sin medir con
+renders**: si el avatar sale demasiado parecido a la persona del original, el arreglo va en la
+instrucción, no en volver a exigir la foto.
+
 🟢 **LA RAMA POR TOMA (2026-12-11) — un clip por toma desde su imagen ANCLA, y un editor.** Refactor
 guiado por un prompt maestro del dueño y una prueba suya fuera del hub (grok por KIE + nano-banana:
 el clip respetó el ancla y la voz, n = 1, en off). Lo de abajo es lo construido y lo MEDIDO; el diario

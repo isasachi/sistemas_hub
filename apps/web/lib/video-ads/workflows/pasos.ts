@@ -14,7 +14,8 @@ import { analizarReferencia, construirPersonaje, extraerPlantilla, adaptarGuion,
 import { escanearProducto } from '../producto'
 import { buildValidationMatrix } from '../validation'
 import { isInFlight } from '../lote-ui'
-import { actualizarSesion, getSesionInterna, reclamarAnclas, reclamarAvatar, reclamarSondeo, type SesionRow } from '../sesiones-db'
+import { actualizarSesion, getSesionInterna, reclamarAnclas, reclamarAvatar, reclamarAvatarSinFoto, reclamarSondeo, type SesionRow } from '../sesiones-db'
+import { AVATAR_SIN_FOTO, claveAvatar } from '../character'
 import { prepararVisuales } from '../visuales'
 
 const MAX_FOTO = 10 * 1024 * 1024
@@ -52,23 +53,25 @@ export async function pasoAnalizar(id: string): Promise<'listo' | 'error'> {
 
 /**
  * Construye el avatar de la foto ACTUAL, si nadie lo está construyendo (reclamo atómico: lo pueden
- * pedir a la vez el análisis que termina y la foto que llega).
+ * pedir a la vez el análisis que termina y la foto que llega). Sin foto lo construye de la
+ * descripción del desglose, pero solo si se pide (`sinFoto`): lo pide la adaptación, no el análisis,
+ * para no gastar uno que la foto que suba el usuario después dejaría inservible.
  */
-export async function pasoAvatar(id: string): Promise<'listo' | 'error' | 'saltado'> {
+export async function pasoAvatar(id: string, opts: { sinFoto?: boolean } = {}): Promise<'listo' | 'error' | 'saltado'> {
   'use step'
   try {
     const row = await cargar(id)
-    const url = row.character_url
-    if (!url || !row.forensic_analysis) return 'saltado'
+    const url = claveAvatar(row)
+    if (!row.forensic_analysis || (url === AVATAR_SIN_FOTO && !opts.sinFoto)) return 'saltado'
     if (row.avatar_para === url && row.avatar_estado === 'listo') return 'listo'
-    if (!(await reclamarAvatar(id, url))) return 'saltado'
-    const r = await construirPersonaje(id, row.user_id, url)
+    if (!(await (url === AVATAR_SIN_FOTO ? reclamarAvatarSinFoto(id, url) : reclamarAvatar(id, url)))) return 'saltado'
+    const r = await construirPersonaje(id, row.user_id, row.character_url ?? undefined)
     // Mientras se construía pudo llegar otra foto: el resultado es de ESTA y así queda marcado.
     if (r.ok) {
       await actualizarSesion(id, { avatar_estado: 'listo', avatar_error: null, avatar_para: url })
       return 'listo'
     }
-    await actualizarSesion(id, { avatar_estado: 'error', avatar_error: `${await mensajeDe(r)} Sube otra foto o vuelve a intentarlo.` })
+    await actualizarSesion(id, { avatar_estado: 'error', avatar_error: `${await mensajeDe(r)} ${url === AVATAR_SIN_FOTO ? 'Vuelve a adaptar o sube una foto.' : 'Sube otra foto o vuelve a intentarlo.'}` })
     return 'error'
   } catch (e) {
     console.error(`[video] avatar de ${id} falló`, e)
@@ -77,12 +80,15 @@ export async function pasoAvatar(id: string): Promise<'listo' | 'error' | 'salta
   }
 }
 
-/** Cómo está el avatar de la foto actual (para que la adaptación lo espere). */
+/**
+ * Cómo está el avatar de la foto actual (para que la adaptación lo espere). 'sin_foto' = no hay foto
+ * y el de la descripción todavía no se pidió.
+ */
 export async function estadoAvatar(id: string): Promise<'listo' | 'construyendo' | 'error' | 'sin_foto'> {
   'use step'
   const row = await cargar(id)
-  if (!row.character_url) return 'sin_foto'
-  if (row.avatar_para !== row.character_url) return 'construyendo'
+  const clave = claveAvatar(row)
+  if (row.avatar_para !== clave) return clave === AVATAR_SIN_FOTO ? 'sin_foto' : 'construyendo'
   return row.avatar_estado === 'listo' ? 'listo' : row.avatar_estado === 'error' ? 'error' : 'construyendo'
 }
 
@@ -118,6 +124,7 @@ export async function pasoPrepararAdaptacion(id: string): Promise<string | null>
       characterEthnicity: '', accent: '', voice: '', constraints: row.constraints ?? '',
     },
     !!row.character_url,
+    true,
   )
   await actualizarSesion(id, { validation })
   return null

@@ -44,6 +44,8 @@ const filled = (s: string | null | undefined) => !!s && s.trim().length > 0
 export function buildValidationMatrix(
   inputs: UserInputs,
   hasCharacterImage: boolean,
+  /** Vista nueva: sin foto, el avatar sale de la descripción de la persona del desglose. */
+  deLaDescripcion = false,
 ): ValidationMatrix {
   const row = (
     variable: string,
@@ -62,7 +64,9 @@ export function buildValidationMatrix(
   // piel, cabello, facciones y complexión, y describirlo con palabras sería inferirlo.
   const personaje: ValidationRow = hasCharacterImage
     ? { variable: 'Personaje', valor: 'Imagen de referencia adjunta', fuente: 'REFERENCIA', estado: 'CONFIRMADA', critica: true }
-    : { variable: 'Personaje', valor: `${CONFIRMACION_REQUERIDA} foto del personaje`, fuente: 'REFERENCIA', estado: 'PENDIENTE', critica: true }
+    : deLaDescripcion
+      ? { variable: 'Personaje', valor: 'Avatar creado desde la descripción de la referencia', fuente: 'REFERENCIA', estado: 'CONFIRMADA', critica: true }
+      : { variable: 'Personaje', valor: `${CONFIRMACION_REQUERIDA} foto del personaje`, fuente: 'REFERENCIA', estado: 'PENDIENTE', critica: true }
 
   const rows: ValidationRow[] = [
     row('Producto', inputs.productName, 'USUARIO'),

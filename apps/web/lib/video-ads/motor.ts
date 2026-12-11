@@ -145,6 +145,8 @@ export async function analizarReferencia(id: string, userId: string | null, leer
  * cualquier lado, así que reproducir esa cara sería publicar la imagen de alguien que no dio
  * permiso. La foto queda en `character_url` (referencia) y el avatar en `avatar_url`.
  * Exige el forense: la identidad copia vestuario y escena del original.
+ * SIN foto (opcional desde el 2026-12-11) el tipo físico sale del `sujeto` del forense, con la
+ * misma regla de la cara nueva.
  */
 export async function construirPersonaje(id: string, userId: string | null, characterUrlPedida?: string): Promise<Resultado<{ avatarUrl: string; consistencyBlock: string; voiceProfile: unknown }>> {
   const session = await getVideoSession(id, userId)
@@ -152,7 +154,7 @@ export async function construirPersonaje(id: string, userId: string | null, char
   if (!session.forensic_analysis) return falla(409, 'Analiza el video de referencia primero')
 
   const characterUrl = characterUrlPedida ?? session.character_url
-  if (!characterUrl) return falla(409, 'Sube la foto del personaje primero')
+  const sinFoto = !characterUrl
 
   // Ya está construido PARA ESTA FOTO: se devuelve tal cual, ANTES del gate de cuota. ⚠️ La
   // comparación con `character_url` NO es de más: sin ella, cambiar la foto devolvía el avatar de
@@ -167,7 +169,7 @@ export async function construirPersonaje(id: string, userId: string | null, char
   try {
     // La foto va como part de imagen ANTES del texto: es la única fuente de la apariencia del
     // personaje. `fetchAsBase64` valida que el host sea el del bucket.
-    const image = await fetchAsBase64(characterUrl)
+    const image = characterUrl ? await fetchAsBase64(characterUrl) : null
     const instruction = buildIdentityInstruction(
       {
         productName: session.product_name ?? '', productDescription: session.what_it_does ?? '',
@@ -177,6 +179,7 @@ export async function construirPersonaje(id: string, userId: string | null, char
         constraints: session.constraints ?? '',
       },
       session.forensic_analysis,
+      { sinFoto },
     )
     // `promptCreacion` va tal cual al generador de imagen: si nombra una fuente ("el video
     // original"), se le devuelve al modelo nombrada (R5, 2026-12-11).
@@ -468,7 +471,7 @@ export async function generarLotes(id: string, userId: string | null, resume: bo
   const session = await getVideoSession(id, userId)
   if (!session) return falla(404, 'Not found')
   if (!session.adapted || !session.consistency_block || !session.voice_profile) return falla(409, 'Completa los pasos anteriores')
-  if (!session.character_url || !session.product_url) return falla(409, 'Faltan las imágenes de personaje y producto')
+  if (!(session.avatar_url ?? session.character_url) || !session.product_url) return falla(409, 'Faltan las imágenes de personaje y producto')
 
   let adapted: AdaptedScript
   try {

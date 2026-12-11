@@ -41,6 +41,8 @@ export async function adaptarWorkflow(id: string) {
   }
   if (falla) { await fallarAdaptacion(id, falla); return 'error' }
 
+  // Sin foto del personaje, el avatar sale de la descripción del desglose y se construye acá.
+  if ((await estadoAvatar(id)) === 'sin_foto') await pasoAvatar(id, { sinFoto: true })
   for (let i = 0; i < ESPERAS_AVATAR; i++) {
     if ((await estadoAvatar(id)) !== 'construyendo') break
     await sleep(PAUSA_AVATAR)

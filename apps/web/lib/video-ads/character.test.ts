@@ -160,3 +160,17 @@ describe('CharacterIdentitySchema', () => {
     }).success).toBe(false)
   })
 })
+
+describe('sin foto del personaje (opcional desde 2026-12-11)', () => {
+  it('el tipo físico sale del sujeto del desglose y la cara sigue siendo nueva', () => {
+    const p = buildIdentityInstruction(INPUTS, FORENSIC, { sinFoto: true })
+    expect(p).toContain('Mujer joven de cabello oscuro')
+    expect(p).toMatch(/no hay foto del personaje/i)
+    expect(p).not.toMatch(/la foto adjunta es el personaje/i)
+    expect(p).toMatch(/la cara es nueva, no la de la descripción/i)
+    expect(p).toMatch(/distinta nariz/i)
+  })
+  it('los parts van solo con el texto', () => {
+    expect(buildCharacterParts('x', null)).toEqual([{ text: 'x' }])
+  })
+})

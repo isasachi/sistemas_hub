@@ -233,13 +233,12 @@ export function VideoView() {
   // ── Panel ──────────────────────────────────────────────────────────
   const lanzado = !!visible && renderLanzado(visible);
   const refLista = visible?.referencia?.analisis.estado === "lista";
-  // El personaje es dato CRÍTICO del guion (la validación de la FASE 0 lo exige: su acento y su
-  // descripción salen de la foto), no solo del render.
+  // La foto del personaje es OPCIONAL (2026-12-11): sin ella, el avatar se crea al adaptar desde la
+  // descripción de la persona de la referencia.
   const faltaAdaptar = [
     !visible?.referencia && "el video de referencia",
     !entrada.angulo.trim() && "el ángulo",
     !entrada.problema.trim() && "el problema o deseo",
-    !visible?.personaje && "la foto del personaje",
   ].filter(Boolean) as string[];
   const puedeAdaptar = !!visible && refLista && faltaAdaptar.length === 0 && !lanzado;
   const hayPlan = !!visible?.plan;
@@ -284,7 +283,7 @@ export function VideoView() {
       <PanelSection
         label="Personaje"
         id="video-personaje"
-        hint="La cara del video es una persona nueva con ese mismo tipo físico, nunca la de la foto."
+        hint="Opcional. Sin foto, el avatar se crea desde la persona del video de referencia. La cara siempre es una persona nueva."
       >
         <PersonajeCard
           personaje={visible?.personaje ?? null}
@@ -487,7 +486,7 @@ function SinReferencia({ onFile, busy, error }: { onFile: (f: File) => void; bus
   const input = useRef<HTMLInputElement>(null);
   const pasos = [
     ["Sube la referencia", "Un video vertical que ya funciona. Lo desglosamos corte por corte: qué se ve, qué se dice y cuánto dura cada toma."],
-    ["Escribe el ángulo y sube el personaje", "El guion conserva la estructura del original y cuenta tu producto con tu ángulo."],
+    ["Escribe el ángulo y, si quieres, sube el personaje", "El guion conserva la estructura del original y cuenta tu producto con tu ángulo."],
     ["Revisa el plan y apruébalo", "Es el único paso que gasta: los clips se renderizan en tu cuenta de KIE."],
   ] as const;
   return (
@@ -561,10 +560,10 @@ function SiguientePaso({ s, entrada }: { s: VideoSesion; entrada: VideoEntrada }
         ? s.personaje.avatar.estado === "listo"
           ? "Avatar listo"
           : s.personaje.avatar.estado === "error"
-            ? "No salió el avatar: sube otra foto del personaje"
+            ? "No salió el avatar: vuelve a adaptar o sube otra foto"
             : "Construyendo el avatar"
-        : "Sube la foto del personaje",
-      opcional: !!s.personaje && s.personaje.avatar.estado === "construyendo",
+        : "Personaje: se crea desde la referencia al adaptar (o sube una foto)",
+      opcional: !s.personaje || s.personaje.avatar.estado === "construyendo",
     },
   ];
   return (

@@ -32,6 +32,8 @@ export interface VideoPersonaje {
   nombre: string;
   /** La foto que subió el usuario (no es la cara del video). */
   fotoUrl: string | null;
+  /** Sin foto: el avatar sale de la persona del video de referencia (`fotoUrl` es el avatar mismo). */
+  desdeReferencia?: boolean;
   avatar: { estado: "construyendo" } | { estado: "listo" } | { estado: "error"; mensaje: string };
 }
 

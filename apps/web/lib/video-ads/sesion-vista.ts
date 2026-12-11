@@ -10,6 +10,7 @@ import { anclasListas, visualesVigentes } from './visuales'
 import { TomasVisualesSchema } from './anclas'
 import { MontajeSchema } from './montaje'
 import { isInFlight } from './lote-ui'
+import { claveAvatar } from './character'
 import { extractPending } from './pending'
 import type { SesionRow } from './sesiones-db'
 
@@ -115,7 +116,7 @@ function checksDe(row: SesionRow, ficha: FichaParaVideo, avatarListo: boolean): 
     },
     {
       id: 'personaje', ok: avatarListo, bloquea: true, label: 'Avatar del personaje listo',
-      ayuda: row.character_url ? 'Espera a que el avatar esté listo' : 'Sube la foto del personaje',
+      ayuda: row.character_url ? 'Espera a que el avatar esté listo' : 'Vuelve a adaptar para crear el avatar desde la referencia, o sube una foto',
     },
     {
       id: 'guion', ok: pendientes.length === 0, bloquea: true, label: 'Guion completo',
@@ -174,16 +175,23 @@ export function aVideoSesion(row: SesionRow, ficha: FichaParaVideo, ahora = Date
   }
 
   // ── Personaje ──
-  const deEstaFoto = !!row.character_url && row.avatar_para === row.character_url
+  // Sin foto, el avatar de la descripción (`AVATAR_SIN_FOTO`) solo existe una vez pedido al adaptar.
+  const deEstaFoto = row.avatar_para === claveAvatar(row)
   const avatarListo = deEstaFoto && row.avatar_estado === 'listo' && !!row.avatar_url && !!row.consistency_block && !!row.voice_profile
   let personaje: VideoSesion['personaje'] = null
-  if (row.character_url) {
+  if (row.character_url || deEstaFoto) {
     const avatar: NonNullable<VideoSesion['personaje']>['avatar'] = avatarListo
       ? { estado: 'listo' }
       : deEstaFoto && row.avatar_estado === 'error'
         ? { estado: 'error', mensaje: row.avatar_error ?? 'No salió el avatar y no se cobró. Sube otra foto.' }
         : { estado: 'construyendo' }
-    personaje = { nombre: 'Personaje', fotoUrl: row.character_url, avatar }
+    personaje = {
+      nombre: row.character_url ? 'Personaje' : 'Desde la referencia',
+      // Sin foto se muestra el avatar mismo cuando ya está.
+      fotoUrl: row.character_url ?? (avatarListo ? row.avatar_url : null),
+      desdeReferencia: !row.character_url,
+      avatar,
+    }
   }
 
   // ── Plan y clips ──

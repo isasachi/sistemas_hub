@@ -81,6 +81,20 @@ export async function reclamarAvatar(id: string, url: string): Promise<boolean> 
   return data === true
 }
 
+/**
+ * El avatar SIN foto (`AVATAR_SIN_FOTO`): el mismo reclamo que `video_reclamar_avatar`, en UN
+ * update condicional — solo si sigue sin foto y nadie lo construyó ya (o el anterior falló).
+ */
+export async function reclamarAvatarSinFoto(id: string, clave: string): Promise<boolean> {
+  const { data, error } = await getDb().from('video_sessions')
+    .update({ avatar_para: clave, avatar_estado: 'construyendo', avatar_error: null, actualizada_en: new Date().toISOString() })
+    .eq('id', id).is('character_url', null)
+    .or(`avatar_para.is.null,avatar_para.neq.${clave},avatar_estado.eq.error`)
+    .select('id')
+  if (error) throw new Error(error.message)
+  return (data?.length ?? 0) > 0
+}
+
 /** Las anclas de una sesión las genera un solo trabajo (función SQL atómica; uno caído vence a los 15 min). */
 export async function reclamarAnclas(id: string): Promise<boolean> {
   const { data, error } = await getDb().rpc('video_reclamar_anclas', { p_id: id })

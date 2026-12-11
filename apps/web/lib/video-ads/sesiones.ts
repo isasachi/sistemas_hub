@@ -205,7 +205,6 @@ export async function adaptar(ctx: Ctx, id: string, e: VideoEntrada): Promise<Vi
   if (estado === 'adaptando') throw new VideoError('El guion ya se está escribiendo. Espera a que termine.', 409)
   if (!row.forensic_analysis) throw new VideoError('Falta la referencia desglosada. Sube el video de referencia.', 409)
   if (!e.angulo.trim() || !e.problema.trim()) throw new VideoError('Faltan el ángulo o el problema. Escríbelos en el panel.')
-  if (!row.character_url) throw new VideoError('Falta la foto del personaje. Súbela en el panel: el guion usa su voz y su descripción.', 409)
   const ficha = await fichaDe(row, ctx.userId)
   if (!ficha || !fotoPropia(ficha.fotos))
     throw new VideoError('Tu ficha no tiene foto del producto. Agrégala en la ficha o genera tu marca en Branding.', 409)
