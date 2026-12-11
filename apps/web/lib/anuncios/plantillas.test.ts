@@ -209,7 +209,7 @@ const FIXTURES: Record<ConceptoId, Record<string, unknown>> = {
   'pizarra-marcador': { titulo: '¿Te duele la espalda?', dibujo: 'una espalda', beneficios: ['Espalda recta', 'Menos dolor', 'Más energía'], cta: 'Conócelo' },
   'espejo-empanado': { testimonios: ['Ya no me duele la espalda', 'Me siento más derecha'] },
   'ugc-texto': { gancho: 'POV: trabajas 8 horas sentado', experiencia: t, escena: 'escritorio' },
-  comparativa: { titulo: '¿Por qué este corrector?', ventajas: ['a', 'b', 'c', 'd'], desventajas: ['e', 'f', 'g', 'h'], alternativas: 'fajas genéricas' },
+  comparativa: { titulo: '¿Por qué este corrector?', ventajas: ['a', 'b', 'c', 'd'], desventajas: ['No e', 'No f', 'Sin g', 'No h'], alternativas: 'fajas genéricas' },
   anatomica: { mito: 'No es la silla', verdad: 'Es tu postura', zona: 'la espalda', causas: ['hombros caídos', 'cuello adelante', 'lumbar tensa'], promesa: 'Espalda recta en minutos' },
   resena: { testimonio: 'Ya no me duele la espalda después del trabajo', escena: 'sala' },
   'producto-titular': { titulo: 'Tu espalda lo nota', bajada: 'Postura recta sin pensar', escena: 'oficina' },
@@ -284,5 +284,13 @@ describe('conceptos creativos', () => {
     expect(verificarCasillas('espejo-empanado', [v('Ya no me duele la espalda', 'más derecha en las videollamadas')], 1, ctx())).toBeNull()
     expect(verificarCasillas('espejo-empanado', [v('Ya no me duele', 'me duele la espalda')], 1, ctx())).toMatch(/DOS testimonios distintos/)
     expect(verificarCasillas('espejo-empanado', [v('Excelente producto', 'Lo recomiendo')], 1, ctx())).toMatch(/literal/)
+  })
+  it('anatómica: el mito tiene que leerse como creencia falsa', () => {
+    expect(verificarCasillas('anatomica', [{ ...FIXTURES.anatomica, mito: 'Las manchas son para siempre' }], 1, ctx())).toMatch(/creencia FALSA/)
+    expect(verificarCasillas('anatomica', [{ ...FIXTURES.anatomica, mito: 'Creer que las manchas son permanentes' }], 1, ctx())).toBeNull()
+  })
+  it('comparativa: cada desventaja empieza con negación (no afirma un daño)', () => {
+    const d = ['No atenúa', 'No unifica', 'No reduce', 'Altera el pH de la piel']
+    expect(verificarCasillas('comparativa', [{ ...FIXTURES.comparativa, desventajas: d }], 1, ctx())).toMatch(/negación/)
   })
 })

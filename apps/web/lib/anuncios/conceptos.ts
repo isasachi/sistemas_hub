@@ -53,6 +53,11 @@ const cuenta = (c: Record<string, unknown>, k: string, min: number, max: number,
   return n < min || n > max ? [`Anuncio ${i + 1}: "${k}" lleva ${min === max ? `EXACTAMENTE ${min}` : `de ${min} a ${max}`} elementos.`] : []
 }
 
+/** Lo que marca un mito como creencia o lo niega (sobre el texto normalizado, sin tildes). */
+const MARCA_DE_MITO = /\b(no|nunca|ni|creer|crees|creias|creiste|pensar|piensas|pensabas|mito|dicen|te dijeron|parece)\b/
+/** Una desventaja dice lo que las alternativas NO hacen. */
+const NEGACION_INICIAL = /^(no|sin|nunca|ni)\b/
+
 const PERSONA_PLACEHOLDER = 'The person in the template is a placeholder: show someone from the target audience instead, in the same pose, framing and setting.'
 
 export const CONCEPTOS: Record<ConceptoId, DefConcepto> = {
@@ -227,7 +232,7 @@ export const CONCEPTOS: Record<ConceptoId, DefConcepto> = {
     casillas: z.object({
       titulo: s('Titular en forma de pregunta que contrasta el producto con las alternativas, máximo 8 palabras.'),
       ventajas: z.array(z.string()).describe(`EXACTAMENTE 4 ventajas del producto, 2 a 6 palabras cada una, de los beneficios de la ficha. ${SIN_INVENTAR}`),
-      desventajas: z.array(z.string()).describe('EXACTAMENTE 4 desventajas de las alternativas GENÉRICAS (nunca una marca), 2 a 6 palabras cada una, que respondan a las 4 ventajas.'),
+      desventajas: z.array(z.string()).describe(`EXACTAMENTE 4 desventajas de las alternativas GENÉRICAS (nunca una marca), 2 a 6 palabras cada una, empezando con una negación: cada una es la ausencia de la ventaja que tiene enfrente, nunca un daño o un defecto que la ficha no menciona. ${SIN_INVENTAR}`),
       alternativas: s('Qué alternativas genéricas se ven tachadas en la columna de la derecha (del mismo tipo que el producto). Una frase.'),
     }),
     composicion:
@@ -252,7 +257,14 @@ export const CONCEPTOS: Record<ConceptoId, DefConcepto> = {
       else omitir.push('the bottom line "[Cierre con la garantía real]"')
       return { lineas, dibujar: [`Crossed-out alternatives: ${str(c.alternativas)}`], omitir }
     },
-    verificar: (c, _ctx, i) => [...cuenta(c, 'ventajas', 4, 4, i), ...cuenta(c, 'desventajas', 4, 4, i)],
+    verificar: (c, _ctx, i) => [
+      ...cuenta(c, 'ventajas', 4, 4, i),
+      ...cuenta(c, 'desventajas', 4, 4, i),
+      // Medido 2026-12-11: sin esto una desventaja afirmó un daño de las alternativas ("Altera el pH").
+      ...(lista(c.desventajas).some((d) => !NEGACION_INICIAL.test(norm(d)))
+        ? [`Anuncio ${i + 1}: cada "desventaja" empieza con una negación y dice lo que las alternativas NO hacen; nunca afirma un daño.`]
+        : []),
+    ],
     clave: 'titulo',
   },
 
@@ -260,8 +272,8 @@ export const CONCEPTOS: Record<ConceptoId, DefConcepto> = {
     que: 'Una ilustración anatómica: un mito contra la verdad sobre la causa del problema, la zona del cuerpo dibujada con el foco rojo donde duele y flechas a las causas.',
     cuando: 'para reencuadrar la causa del problema y sorprender; tráfico frío.',
     casillas: z.object({
-      mito: s('Lo que el público cree sobre su problema, máximo 7 palabras, en tono de "no es lo que crees".'),
-      verdad: s(`La causa real, máximo 8 palabras, que el producto ataca según la ficha. Sin términos médicos ni datos que la ficha no sostenga. ${SIN_INVENTAR}`),
+      mito: s('La creencia equivocada del público sobre su problema, máximo 7 palabras, escrita de modo que se lea como FALSA: en negación o presentada como algo que el público cree, nunca como una afirmación de la marca.'),
+      verdad: s(`La causa real que corrige esa creencia, máximo 8 palabras, que el producto ataca según la ficha. No repite las palabras del mito: dice otra cosa. Sin términos médicos ni datos que la ficha no sostenga. ${SIN_INVENTAR}`),
       zona: s('Qué zona del cuerpo se ilustra y dónde va el foco rojo. Una frase.'),
       causas: z.array(z.string()).describe('EXACTAMENTE 3 rótulos de 1 a 4 palabras para las flechas: qué pasa en esa zona, con las palabras del público.'),
       promesa: s('La promesa de la franja de abajo, máximo 10 palabras, de los beneficios de la ficha.'),
@@ -285,7 +297,12 @@ export const CONCEPTOS: Record<ConceptoId, DefConcepto> = {
         omitir: [],
       }
     },
-    verificar: (c, _ctx, i) => cuenta(c, 'causas', 3, 3, i),
+    verificar: (c, _ctx, i) => [
+      ...cuenta(c, 'causas', 3, 3, i),
+      // Medido 2026-12-11: 1 de 2 mitos salió como afirmación ("Las manchas … son para siempre") y se
+      // leía como una promesa de la marca. El mito tiene que marcarse como creencia o negarse.
+      ...(MARCA_DE_MITO.test(norm(str(c.mito))) ? [] : [`Anuncio ${i + 1}: "mito" tiene que leerse como una creencia FALSA: niégalo o preséntalo como algo que el público cree.`]),
+    ],
     clave: 'mito',
   },
 
