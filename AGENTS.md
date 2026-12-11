@@ -59,8 +59,8 @@ ya no puede significar nada distinto del default. Los dos sitios que NO quieren 
 `geminiCallStructured`, que es otra función y se lee como lo que es.
 
 ⚠️ **La ÚNICA excepción es el director de arte de landing v2** (`DIRECTOR` en
-`apps/web/lib/landing-v2/models.ts`): **`gpt-5.5` primario, `gemini-3.6-flash` de respaldo**,
-decisión del dueño del 2026-10-13. Con el mismo pedido —su system prompt literal, el checklist y el
+`apps/web/lib/landing-v2/models.ts`): **`gpt-5.6-sol` primario, `gemini-3.6-flash` de respaldo**
+(decisión del dueño del 2026-12-11; antes `gpt-5.5`, decisión del 2026-10-13, que es lo medido abajo). Con el mismo pedido —su system prompt literal, el checklist y el
 PDF de wireframes completo—, Gemini flash, pro y 3.1-pro describieron un layout en vez de una idea
 visual en 0 de 8 draws, y `gpt-5.5` propuso un concepto que cuenta el ángulo en todos los draws, en 4
 productos y 3 nichos. Lleva 90 s por intento (el PDF pesa 25 MB) y el reintento de corrección va solo

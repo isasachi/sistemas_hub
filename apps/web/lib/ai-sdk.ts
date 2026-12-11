@@ -6,7 +6,7 @@
 // Las tools que no migraron siguen en `generateImage` (SDK directos).
 //
 // Lo usan anuncios y landing v2. `lib/landing-v2/models.ts` re-exporta esto y agrega solo su
-// `DIRECTOR` (gpt-5.5), la única excepción al par.
+// `DIRECTOR` (gpt-5.6-sol), la única excepción al par.
 import { createGoogle } from '@ai-sdk/google'
 import { createOpenAI } from '@ai-sdk/openai'
 import { generateImage, generateText, Output, type LanguageModel, type ModelMessage } from 'ai'
