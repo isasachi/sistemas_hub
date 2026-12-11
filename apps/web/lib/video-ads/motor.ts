@@ -24,13 +24,14 @@ import { STEP } from './steps'
 import { defectosDelForense, normalizarManosDeCamara, type Lote, type LoteImage } from './lotes'
 import { CharacterIdentitySchema, buildIdentityInstruction, buildCharacterParts, vozDe, promptDeAvatar } from './character'
 import { TemplateDraftSchema, buildTemplateInstruction } from './template'
-import { validateTemplate, assembleTemplate, normalizeSlots, extractSlots, fillTemplate, rejectBadValues, acceptScaffoldFix, quitarRotuloDeToma, type Slot } from './fill'
+import { validateTemplate, assembleTemplate, normalizeSlots, extractSlots, fillTemplate, rejectBadValues, acceptScaffoldFix, aceptarConcepto, quitarRotuloDeToma, type Slot } from './fill'
 import { canProceed } from './validation'
 import { resyncTomaDurations, SlotValuesSchema, buildAdaptInstruction, AdaptedScriptSchema, type AdaptedScript } from './adapt'
 import { extractPending } from './pending'
 import { createVideoTask, getTaskDetail, KIE_PROMPT_MAX, SIN_KEY } from './kie'
 import { totalDuration, resumeSeed, mergeRescue, isPaidResume, renderDone } from './render-lotes'
 import { planDeRender, type PlanDeRender } from './plan-render'
+import type { VideoSessionResponse } from './types'
 import { isInFlight } from './lote-ui'
 
 export type Resultado<T> =
@@ -303,97 +304,7 @@ export async function adaptarGuion(id: string, userId: string | null): Promise<R
   if (!session.validation || !canProceed(session.validation)) return falla(409, 'Faltan datos por confirmar')
 
   try {
-    const slots = extractSlots(session.template)
-    const { valores, acciones, ajustes } = await callVideoAds('slot_values', SlotValuesOut, SlotValuesSchema, [
-      {
-        text: buildAdaptInstruction(
-          session.template,
-          session.forensic_analysis,
-          {
-            productName: session.product_name ?? '',
-            productDescription: session.what_it_does ?? '',
-            angle: session.angle ?? '',
-            targetAudience: session.target_audience ?? '',
-            problem: session.problem ?? '',
-            characterDesc: '', characterEthnicity: '', accent: '', voice: '',
-            constraints: session.constraints ?? '',
-          },
-          session.product_scan,
-          slots,
-          // El acento lo infiere la FASE 4 del personaje y vive en el perfil de voz. Sin perfil
-          // todavía, la locución sale en neutro.
-          session.voice_profile?.acento || 'Español latino neutro',
-          // El bloque de consistencia: lo que la FASE 4 dedujo de la FOTO del personaje.
-          session.consistency_block ?? '',
-        ),
-      },
-    ])
-
-    // El guión lo arma código copiando la plantilla, no el modelo: fuera de los corchetes no cambia
-    // ni una palabra. Los huecos vacíos quedan marcados y el usuario los escribe editando la línea.
-    const mapa: Record<string, string> = {}
-    for (const v of valores) mapa[v.id] = v.valor
-
-    // Guard determinista antes de sustituir: un valor que es una frase entera produce texto ilegible.
-    const { valores: limpios, rechazados } = rejectBadValues(session.template, mapa)
-    if (rechazados.length) console.warn(`[video-ads/adapt-script] sesión ${id}: valores descartados por no ser valores:`, rechazados)
-
-    const relleno = fillTemplate(session.template, limpios)
-
-    // LA ÚNICA EXCEPCIÓN A LA COPIA LITERAL: el ajuste gramatical que el valor insertado provocó.
-    // `acceptScaffoldFix` decide; lo rechazado se loguea y la toma queda como estaba.
-    const ajustados: { n: number; antes: string; ahora: string; motivo: string }[] = []
-    const slotsPorToma = new Map<number, Slot[]>()
-    for (const sl of extractSlots(session.template)) slotsPorToma.set(sl.toma, [...(slotsPorToma.get(sl.toma) ?? []), sl])
-
-    for (const aj of ajustes ?? []) {
-      const toma = relleno.tomas.find((t) => t.n === aj.n)
-      // El hueco nombrado tiene que existir EN ESA TOMA.
-      const suyos = slotsPorToma.get(aj.n) ?? []
-      const hueco = suyos.find((sl) => sl.id === aj.idHueco)
-      if (!toma || !hueco) {
-        console.warn(`[video-ads/adapt-script] sesión ${id}: ajuste de la toma ${aj.n} ignorado — el hueco ${aj.idHueco} no es de esa toma`)
-        continue
-      }
-      const veredicto = acceptScaffoldFix(toma.locucion, aj.locucion, limpios[hueco.id] ?? '', suyos.map((sl) => limpios[sl.id]).filter(Boolean))
-      if (!veredicto.ok) {
-        console.warn(`[video-ads/adapt-script] sesión ${id}: ajuste de la toma ${aj.n} rechazado — ${veredicto.motivo}`)
-        continue
-      }
-      ajustados.push({ n: aj.n, antes: toma.locucion, ahora: aj.locucion.trim(), motivo: aj.motivo })
-      toma.locucion = aj.locucion.trim()
-    }
-    // ⚠️ EL RÓTULO DE LA TOMA SE SANEA ACÁ, EN EL PUNTO ÚNICO ANTES DE PERSISTIR, y no en cada
-    // camino que escribe `locucion` (se intentó escritor por escritor y se olvidó el tercero).
-    for (const t of relleno.tomas) t.locucion = quitarRotuloDeToma(t.locucion)
-
-    // `guionFinal` se rearma después de los ajustes y del saneo: si no, el usuario leería el guion
-    // corregido y el render mandaría el anterior.
-    const guionFinal = relleno.tomas.map((t) => t.locucion).join(' ')
-    if (ajustados.length) console.warn(`[video-ads/adapt-script] sesión ${id}: ${ajustados.length} andamiaje(s) ajustado(s)`)
-
-    const porToma = new Map(acciones.map((a) => [a.n, a.accionVisual]))
-    const cortes = session.forensic_analysis.cortes
-
-    const adapted: AdaptedScript = {
-      guionFinal,
-      caracteresAdaptado: guionFinal.length,
-      diferenciaCaracteres: guionFinal.length - session.forensic_analysis.guionOriginal.length,
-      tomas: relleno.tomas.map((t, i) => ({
-        n: t.n,
-        tiempoOriginal: cortes[i]?.tiempo ?? '',
-        duracionSeg: t.duracionSeg,
-        // La coreografía la adapta el modelo; si no devolvió esa toma, cae a la de la plantilla.
-        accionVisual: porToma.get(t.n)?.trim() || t.accionVisual,
-        personaje: session.character_desc ?? '',
-        producto: session.product_scan?.productDescription ?? session.product_name ?? '',
-        locucion: t.locucion,
-      })),
-      // Se derivan del texto: `fillTemplate` deja un marcador por cada hueco sin valor.
-      variablesPendientes: extractPending(guionFinal),
-      // El texto de ANTES y no un contador: la justificación de permitir el cambio es que sea auditable.
-      ajustesAndamiaje: ajustados,
-    }
+    const adapted = await escribirGuion(id, session as Parameters<typeof escribirGuion>[1])
 
     await updateVideoSession(id, { step: STEP.SCRIPT, adapted })
     await recordGenQuota(id, 'video-adapt', userId)
@@ -402,6 +313,129 @@ export async function adaptarGuion(id: string, userId: string | null): Promise<R
     console.error('[video-ads/adapt-script]', err)
     return falla(500, 'No se pudo adaptar el guión.')
   }
+}
+
+/**
+ * El guion adaptado, SIN tocar la base: valores de los huecos, ajustes gramaticales y de concepto,
+ * todo verificado en código. Lo persiste `adaptarGuion`; lo usa sin escribir la sonda
+ * `scripts/probe-guion-conceptos.ts`.
+ */
+export async function escribirGuion(
+  id: string,
+  session: VideoSessionResponse & {
+    template: NonNullable<VideoSessionResponse['template']>
+    forensic_analysis: NonNullable<VideoSessionResponse['forensic_analysis']>
+  },
+): Promise<AdaptedScript> {
+  const slots = extractSlots(session.template)
+  const { valores, acciones, ajustes, conceptos } = await callVideoAds('slot_values', SlotValuesOut, SlotValuesSchema, [
+    {
+      text: buildAdaptInstruction(
+        session.template,
+        session.forensic_analysis,
+        {
+          productName: session.product_name ?? '',
+          productDescription: session.what_it_does ?? '',
+          angle: session.angle ?? '',
+          targetAudience: session.target_audience ?? '',
+          problem: session.problem ?? '',
+          characterDesc: '', characterEthnicity: '', accent: '', voice: '',
+          constraints: session.constraints ?? '',
+        },
+        session.product_scan,
+        slots,
+        // El acento lo infiere la FASE 4 del personaje y vive en el perfil de voz. Sin perfil
+        // todavía, la locución sale en neutro.
+        session.voice_profile?.acento || 'Español latino neutro',
+        // El bloque de consistencia: lo que la FASE 4 dedujo de la FOTO del personaje.
+        session.consistency_block ?? '',
+      ),
+    },
+  ])
+
+  // El guión lo arma código copiando la plantilla, no el modelo: fuera de los corchetes no cambia
+  // ni una palabra. Los huecos vacíos quedan marcados y el usuario los escribe editando la línea.
+  const mapa: Record<string, string> = {}
+  for (const v of valores) mapa[v.id] = v.valor
+
+  // Guard determinista antes de sustituir: un valor que es una frase entera produce texto ilegible.
+  const { valores: limpios, rechazados } = rejectBadValues(session.template, mapa)
+  if (rechazados.length) console.warn(`[video-ads/adapt-script] sesión ${id}: valores descartados por no ser valores:`, rechazados)
+
+  const relleno = fillTemplate(session.template, limpios)
+
+  // LA ÚNICA EXCEPCIÓN A LA COPIA LITERAL: el ajuste gramatical que el valor insertado provocó.
+  // `acceptScaffoldFix` decide; lo rechazado se loguea y la toma queda como estaba.
+  const ajustados: { n: number; antes: string; ahora: string; motivo: string }[] = []
+  const slotsPorToma = new Map<number, Slot[]>()
+  for (const sl of extractSlots(session.template)) slotsPorToma.set(sl.toma, [...(slotsPorToma.get(sl.toma) ?? []), sl])
+
+  for (const aj of ajustes ?? []) {
+    const toma = relleno.tomas.find((t) => t.n === aj.n)
+    // El hueco nombrado tiene que existir EN ESA TOMA o en la ANTERIOR: una oración puede quedar
+    // partida entre dos tomas, y la concordancia que rompe un valor cae a veces en la siguiente
+    // (medido 2/2 en `bb530417`: "…con el [dosificador] que" en la toma 2 y "…ya no la volví a
+    // conseguir" en la 3 — el ajuste se rechazaba por "el hueco no es de esa toma").
+    const suyos = slotsPorToma.get(aj.n) ?? []
+    const hueco = suyos.find((sl) => sl.id === aj.idHueco) ?? (slotsPorToma.get(aj.n - 1) ?? []).find((sl) => sl.id === aj.idHueco)
+    if (!toma || !hueco) {
+      console.warn(`[video-ads/adapt-script] sesión ${id}: ajuste de la toma ${aj.n} ignorado — el hueco ${aj.idHueco} no es de esa toma ni de la anterior`)
+      continue
+    }
+    const veredicto = acceptScaffoldFix(toma.locucion, aj.locucion, limpios[hueco.id] ?? '', suyos.map((sl) => limpios[sl.id]).filter(Boolean))
+    if (!veredicto.ok) {
+      console.warn(`[video-ads/adapt-script] sesión ${id}: ajuste de la toma ${aj.n} rechazado — ${veredicto.motivo}`)
+      continue
+    }
+    ajustados.push({ n: aj.n, antes: toma.locucion, ahora: aj.locucion.trim(), motivo: aj.motivo })
+    toma.locucion = aj.locucion.trim()
+  }
+  // LA SEGUNDA EXCEPCIÓN (2026-12-11): un objeto o acción del producto ORIGINAL en el andamiaje. Va
+  // después de los gramaticales (esos reemplazan la locución entera) y sobre la locución ya ajustada.
+  for (const c of conceptos ?? []) {
+    const toma = relleno.tomas.find((t) => t.n === c.n)
+    if (!toma) continue
+    const valoresToma = (slotsPorToma.get(c.n) ?? []).map((sl) => limpios[sl.id]).filter(Boolean)
+    const veredicto = aceptarConcepto(toma.locucion, c.antes, c.ahora, valoresToma)
+    if (!veredicto.ok) {
+      console.warn(`[video-ads/adapt-script] sesión ${id}: concepto de la toma ${c.n} rechazado ("${c.antes}" → "${c.ahora}") — ${veredicto.motivo}`)
+      continue
+    }
+    ajustados.push({ n: c.n, antes: toma.locucion, ahora: veredicto.locucion, motivo: `concepto: ${c.motivo}` })
+    toma.locucion = veredicto.locucion
+  }
+  // ⚠️ EL RÓTULO DE LA TOMA SE SANEA ACÁ, EN EL PUNTO ÚNICO ANTES DE PERSISTIR, y no en cada
+  // camino que escribe `locucion` (se intentó escritor por escritor y se olvidó el tercero).
+  for (const t of relleno.tomas) t.locucion = quitarRotuloDeToma(t.locucion)
+
+  // `guionFinal` se rearma después de los ajustes y del saneo: si no, el usuario leería el guion
+  // corregido y el render mandaría el anterior.
+  const guionFinal = relleno.tomas.map((t) => t.locucion).join(' ')
+  if (ajustados.length) console.warn(`[video-ads/adapt-script] sesión ${id}: ${ajustados.length} andamiaje(s) ajustado(s)`)
+
+  const porToma = new Map(acciones.map((a) => [a.n, a.accionVisual]))
+  const cortes = session.forensic_analysis.cortes
+
+  const adapted: AdaptedScript = {
+    guionFinal,
+    caracteresAdaptado: guionFinal.length,
+    diferenciaCaracteres: guionFinal.length - session.forensic_analysis.guionOriginal.length,
+    tomas: relleno.tomas.map((t, i) => ({
+      n: t.n,
+      tiempoOriginal: cortes[i]?.tiempo ?? '',
+      duracionSeg: t.duracionSeg,
+      // La coreografía la adapta el modelo; si no devolvió esa toma, cae a la de la plantilla.
+      accionVisual: porToma.get(t.n)?.trim() || t.accionVisual,
+      personaje: session.character_desc ?? '',
+      producto: session.product_scan?.productDescription ?? session.product_name ?? '',
+      locucion: t.locucion,
+    })),
+    // Se derivan del texto: `fillTemplate` deja un marcador por cada hueco sin valor.
+    variablesPendientes: extractPending(guionFinal),
+    // El texto de ANTES y no un contador: la justificación de permitir el cambio es que sea auditable.
+    ajustesAndamiaje: ajustados,
+  }
+  return adapted
 }
 
 // ─── FASE 5: el render por lotes ─────────────────────────────────────────────

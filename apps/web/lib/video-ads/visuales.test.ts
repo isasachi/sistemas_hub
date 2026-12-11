@@ -13,7 +13,7 @@ vi.mock('@/lib/storage', () => ({
 }))
 vi.mock('@/lib/ai-sdk', () => ({ imagen: vi.fn() }))
 
-const { prepararVisuales, huellaVisual, visualesVigentes, anclasListas } = await import('./visuales')
+const { prepararVisuales, huellaVisual, visualesVigentes, anclasListas, tomasVisualesDe } = await import('./visuales')
 
 const CORTES = [
   { n: 1, tiempo: '00:00 - 00:03', dialogo: 'hola' },
@@ -85,5 +85,32 @@ describe('prepararVisuales', () => {
   it('sin avatar o sin producto no arranca (no se paga un storyboard que no se va a poder usar)', async () => {
     await expect(prepararVisuales(sesion({ avatar_url: null }), 'u1', deps())).rejects.toThrow(/avatar/)
     expect(analizarStoryboard).not.toHaveBeenCalled()
+  })
+})
+
+describe('la adaptación visual en las tomas visuales', () => {
+  it('el producto en cuadro lo decide la escena NUEVA, y se guarda qué se adaptó', () => {
+    const tomas = tomasVisualesDe(sesion(), storyboard as never, {
+      tomas: [
+        { n: 1, encaja: false, adaptacion: 'gimnasio en vez de baño', cambiaLugar: false, muestraProducto: true, promptImagen: 'a', promptMovimiento: 'b' },
+        { n: 2, encaja: true, adaptacion: 'ignorado', cambiaLugar: false, muestraProducto: null, promptImagen: 'c', promptMovimiento: 'd' },
+      ],
+    })
+    // toma 1: el original no mostraba el producto, la escena nueva sí → va la foto del producto
+    expect(tomas[0]).toMatchObject({ producto: true, adaptacion: 'gimnasio en vez de baño' })
+    // toma 2: encaja → sin adaptación; sin decisión del modelo, manda el storyboard
+    expect(tomas[1]).toMatchObject({ producto: true, adaptacion: '' })
+  })
+
+  it('otro guion (se volvió a adaptar): reusa el storyboard pero rehace prompts y anclas', async () => {
+    const primera = await prepararVisuales(sesion(), 'u1', deps())
+    analizarStoryboard.mockClear(); escribirPromptsToma.mockClear()
+    const otroGuion = { tomas: CORTES.map((c) => ({ n: c.n, tiempoOriginal: c.tiempo, duracionSeg: 3, locucion: `nueva ${c.n}` })) }
+    const d = deps()
+    const r = await prepararVisuales(sesion({ tomas_visuales: primera.visuales, adapted: otroGuion }), 'u1', d)
+    expect(analizarStoryboard).not.toHaveBeenCalled()
+    expect(escribirPromptsToma).toHaveBeenCalledTimes(1)
+    expect(d.generar).toHaveBeenCalledTimes(2)
+    expect(r.visuales.huellaGuion).not.toBe(primera.visuales.huellaGuion)
   })
 })

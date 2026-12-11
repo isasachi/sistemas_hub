@@ -13,6 +13,11 @@
  *     storyboard (1 llamada de video) + prompts (1 de texto) + 3 anclas (nano-banana-2): PAGA EL HUB.
  *     Sube las anclas al bucket de la sesión; NO escribe la fila. Deja todo en $TMPDIR.
  *
+ *   npx tsx --env-file=.env.local scripts/probe-toma-ancla.ts <sesión|prefijo> --preparar [--copia] [--elegir 3,5,9]
+ *     ADAPTACIÓN VISUAL (2026-12-11): por defecto los prompts ADAPTAN la escena si no encaja con el
+ *     producto y la línea nueva (imprime "ADAPTADA: …"); `--copia` es el brazo de CONTROL (la
+ *     instrucción de antes, que copia la escena) y guarda aparte (`visuales-copia.json`).
+ *
  *   npx tsx --env-file=.env.local scripts/probe-toma-ancla.ts <sesión|prefijo> --reescribir [--tomas 5,7]
  *     Re-redacta SOLO el movimiento de las elegidas con las reglas actuales, con las MISMAS anclas
  *     (para medir un cambio de prompt sin regenerar imágenes). 1 llamada de texto del hub.
@@ -28,14 +33,14 @@ import { createClient } from '@supabase/supabase-js'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { headStorageFile, fetchAsBase64 } from '@/lib/storage'
+import { headStorageFile, fetchAsBase64, uploadToStorage } from '@/lib/storage'
 import { getKieKey } from '@/lib/user-settings'
 import { MAX_VIDEO_MB } from '@/lib/video-ads/limits'
 import { productoFisico } from '@/lib/video-ads/lotes'
 import { analizarStoryboard } from '@/lib/video-ads/storyboard'
-import { escribirPromptsToma, tomasVistas } from '@/lib/video-ads/prompts-toma'
+import { escribirPromptsToma } from '@/lib/video-ads/prompts-toma'
 import { generarAnclas, type TomaVisual, type TomasVisuales } from '@/lib/video-ads/anclas'
-import { depsDeProduccion, huellaVisual } from '@/lib/video-ads/visuales'
+import { depsDeProduccion, huellaGuion, huellaVisual, promptsParaSesion, tomasVisualesDe } from '@/lib/video-ads/visuales'
 import { insumosPorToma, promptDeToma } from '@/lib/video-ads/render-toma'
 import { createVideoTask, getTaskDetail } from '@/lib/video-ads/kie'
 import type { AdaptedScript } from '@/lib/video-ads/adapt'
@@ -78,11 +83,19 @@ async function main() {
     ? args[iRec + 1].split(',').map((x) => { const [toma, draw, taskId] = x.split(':'); return { toma: Number(toma), draw: Number(draw), taskId } })
     : null
   if (iRec >= 0) args.splice(iRec, 2)
+  // `--copia`: el brazo de control de la adaptación visual (copia la escena del original).
+  const iCopia = args.indexOf('--copia')
+  const copia = iCopia >= 0
+  if (iCopia >= 0) args.splice(iCopia, 1)
+  // `--elegir 3,5,9`: qué tomas llevan ancla en `--preparar` (por defecto: 2 en cámara + 1 en off).
+  const iElegir = args.indexOf('--elegir')
+  const elegirN = iElegir >= 0 ? args[iElegir + 1].split(',').map(Number) : null
+  if (iElegir >= 0) args.splice(iElegir, 2)
   const iRonda = args.indexOf('--ronda')
   const ronda = iRonda >= 0 ? `-${args[iRonda + 1]}` : ''
   if (iRonda >= 0) args.splice(iRonda, 2)
   const [prefijo, fase, draws = '2'] = args
-  if (!prefijo || !['--preparar', '--reescribir', '--renderizar'].includes(fase)) {
+  if (!prefijo || !['--preparar', '--completar', '--reescribir', '--renderizar'].includes(fase)) {
     throw new Error('uso: probe-toma-ancla.ts <sesión> --preparar | --reescribir | --renderizar [draws] [--tomas 5,7] [--ronda r2] [--key-de <userId>]')
   }
   const db = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
@@ -94,32 +107,36 @@ async function main() {
   }
   const dir = join(tmpdir(), `toma-ancla-${s.id.slice(0, 8)}`)
   await mkdir(dir, { recursive: true })
-  const guardado = join(dir, 'visuales.json')
+  const guardado = join(dir, copia ? 'visuales-copia.json' : 'visuales.json')
 
   if (fase === '--preparar') {
     await headStorageFile(s.reference_video_url, MAX_VIDEO_MB * 1024 * 1024)
     const v = await fetchAsBase64(s.reference_video_url, MAX_VIDEO_MB * 1024 * 1024)
     const storyboard = await analizarStoryboard({ data: Buffer.from(v.data, 'base64'), mediaType: v.mimeType }, s.forensic_analysis.cortes)
-    const vistas = tomasVistas(s.adapted, s.forensic_analysis.cortes, storyboard)
-    const prompts = await escribirPromptsToma({
-      tomas: vistas,
-      producto: { nombre: s.product_name ?? 'el producto', descripcion: productoFisico(s.product_scan?.productDescription ?? '') },
-      personaje: s.consistency_block ?? '',
-    })
-    const porN = new Map(prompts.tomas.map((p) => [p.n, p]))
-    const tomas: TomaVisual[] = vistas.map((x) => ({
-      n: x.n, espacio: x.corte.espacio, persona: x.corte.persona, producto: x.corte.producto, vozEnOff: x.corte.vozEnOff,
-      promptImagen: porN.get(x.n)!.promptImagen, promptMovimiento: porN.get(x.n)!.promptMovimiento, ancla: null, anclaModelo: null,
-    }))
-    const elegidas = elegir(tomas, s.adapted)
-    const r = await generarAnclas(tomas.filter((t) => elegidas.includes(t.n)), { persona: await aImagen(s.avatar_url), producto: await aImagen(s.product_url) }, depsDeProduccion(s.id))
+    // `--copia` = brazo de CONTROL: la instrucción sin adaptación visual (la de antes del 2026-12-11).
+    const prompts = await promptsParaSesion(s, storyboard, !copia)
+    const tomas: TomaVisual[] = tomasVisualesDe(s, storyboard, prompts)
+    // En el brazo adaptado, por defecto se miden las tomas que el modelo ADAPTÓ (hasta 3).
+    const adaptadas = tomas.filter((t) => t.adaptacion).map((t) => t.n).slice(0, 3)
+    const elegidas = elegirN ?? (!copia && adaptadas.length ? adaptadas : elegir(tomas, s.adapted))
+    // ⚠️ Nombres PROPIOS de la sonda: `ancla-N` es el nombre de las anclas REALES de la sesión, y
+    // subir con ese nombre las sobrescribiría en el bucket (una sesión ya renderizada las reusa al
+    // rehacer un clip).
+    const deps = depsDeProduccion(s.id)
+    const prefijo = copia ? 'sonda-copia' : 'sonda-adapt'
+    const r = await generarAnclas(
+      tomas.filter((t) => elegidas.includes(t.n)),
+      { persona: await aImagen(s.avatar_url), producto: await aImagen(s.product_url) },
+      { ...deps, subir: (img, nombre) => uploadToStorage(s.id, img.data, img.mediaType, `${prefijo}-${nombre}`) },
+    )
     const final = tomas.map((t) => r.tomas.find((x) => x.n === t.n) ?? t)
-    const tv: TomasVisuales = { version: 1, huella: huellaVisual(s), storyboard, tomas: final }
+    const tv: TomasVisuales = { version: 1, huella: huellaVisual(s), huellaGuion: huellaGuion(s.adapted), storyboard, tomas: final }
     await writeFile(guardado, JSON.stringify({ tv, elegidas }, null, 2))
 
     for (const t of final) {
       const marca = elegidas.includes(t.n) ? '★' : ' '
       console.log(`\n${marca} toma ${t.n} · lugar ${t.espacio} · ${t.persona} · producto ${t.producto} · ${t.vozEnOff ? 'EN OFF' : 'en cámara'}`)
+      if (t.adaptacion) console.log(`  ADAPTADA:   ${t.adaptacion}`)
       console.log(`  imagen:     ${t.promptImagen}`)
       console.log(`  movimiento: ${t.promptMovimiento}`)
       if (t.ancla) console.log(`  ANCLA (${t.anclaModelo}): ${t.ancla}`)
@@ -132,6 +149,27 @@ async function main() {
   const leido = JSON.parse(await readFile(guardado, 'utf8')) as { tv: TomasVisuales; elegidas: number[] }
   const { tv } = leido
   const elegidas = soloTomas ? leido.elegidas.filter((n) => soloTomas.includes(n)) : leido.elegidas
+
+  if (fase === '--completar') {
+    // Genera SOLO las anclas que faltan de las elegidas (un timeout del proveedor no tiene que
+    // costar otro storyboard ni otros prompts). Mismos nombres propios de la sonda.
+    const faltan = tv.tomas.filter((t) => elegidas.includes(t.n) && !t.ancla)
+    const deps = depsDeProduccion(s.id)
+    const prefijoSonda = copia ? 'sonda-copia' : 'sonda-adapt'
+    const r = await generarAnclas(
+      faltan,
+      { persona: await aImagen(s.avatar_url), producto: await aImagen(s.product_url) },
+      {
+        ...deps,
+        subir: (img, nombre) => uploadToStorage(s.id, img.data, img.mediaType, `${prefijoSonda}-${nombre}`),
+      },
+    )
+    tv.tomas = tv.tomas.map((t) => r.tomas.find((x) => x.n === t.n) ?? t)
+    await writeFile(guardado, JSON.stringify({ tv, elegidas: leido.elegidas }, null, 2))
+    for (const t of tv.tomas.filter((x) => elegidas.includes(x.n))) console.log(`toma ${t.n}: ${t.ancla ?? '(sin ancla)'}`)
+    console.log(`generadas ${r.generadas} · fallidas: ${r.fallidas.join(', ') || 'ninguna'}`)
+    return
+  }
 
   if (fase === '--reescribir') {
     // Vuelve a redactar SOLO el movimiento de las elegidas con las reglas actuales de

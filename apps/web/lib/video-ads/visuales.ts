@@ -16,19 +16,25 @@ import { recordGenQuota } from '@/lib/gen-quota'
 import { MAX_VIDEO_MB } from './limits'
 import { productoFisico } from './lotes'
 import { analizarStoryboard } from './storyboard'
-import { escribirPromptsToma, tomasVistas } from './prompts-toma'
+import { escribirPromptsToma, tomasVistas, type PromptsToma } from './prompts-toma'
 import { generarAnclas, TomasVisualesSchema, type DepsAnclas, type Imagen, type TomasVisuales } from './anclas'
 import type { VideoSessionResponse } from './types'
 
 type Sesion = Pick<
   VideoSessionResponse,
-  'id' | 'reference_video_url' | 'forensic_analysis' | 'adapted' | 'product_scan' | 'product_name' | 'avatar_url' | 'product_url' | 'consistency_block' | 'tomas_visuales'
+  | 'id' | 'reference_video_url' | 'forensic_analysis' | 'adapted' | 'product_scan' | 'product_name' | 'avatar_url' | 'product_url'
+  | 'consistency_block' | 'tomas_visuales' | 'what_it_does' | 'angle'
 >
 
 /** Lo que, si cambia, invalida storyboard y prompts: las ventanas de los cortes, el avatar y el producto. */
 export function huellaVisual(s: Pick<Sesion, 'forensic_analysis' | 'avatar_url' | 'product_url'>): string {
   const ventanas = (s.forensic_analysis?.cortes ?? []).map((c) => `${c.n}@${c.tiempo}`).join(',')
   return createHash('sha1').update(['v1', ventanas, s.avatar_url ?? '', s.product_url ?? ''].join('|')).digest('hex').slice(0, 16)
+}
+
+/** El guion del que salen los prompts (lo que se dice por toma): si cambia al re-adaptar, se rehacen. */
+export function huellaGuion(adapted: Pick<NonNullable<Sesion['adapted']>, 'tomas'>): string {
+  return createHash('sha1').update(adapted.tomas.map((t) => `${t.n}:${t.locucion.trim()}`).join('|')).digest('hex').slice(0, 16)
 }
 
 /** Lo guardado, si sigue valiendo para esta sesión. */
@@ -69,6 +75,44 @@ export function depsDeProduccion(sesionId: string): DepsAnclas {
   }
 }
 
+/** Los prompts de cada toma para esta sesión, con la adaptación visual (o sin ella: control de la sonda). */
+export function promptsParaSesion(s: Sesion, storyboard: TomasVisuales['storyboard'], adaptarVisual = true) {
+  return escribirPromptsToma({
+    tomas: tomasVistas(s.adapted!, s.forensic_analysis!.cortes, storyboard),
+    producto: {
+      nombre: s.product_name ?? 'el producto',
+      descripcion: productoFisico(s.product_scan?.productDescription ?? ''),
+      queHace: s.what_it_does ?? '',
+    },
+    personaje: s.consistency_block ?? '',
+    angulo: s.angle ?? '',
+    adaptarVisual,
+  })
+}
+
+/**
+ * Las tomas visuales a partir de los prompts. El producto en cuadro lo decide la escena NUEVA
+ * (`muestraProducto`): es lo que manda la foto del producto como referencia del ancla.
+ */
+export function tomasVisualesDe(s: Sesion, storyboard: TomasVisuales['storyboard'], prompts: PromptsToma): TomasVisuales['tomas'] {
+  const porN = new Map(prompts.tomas.map((p) => [p.n, p]))
+  return tomasVistas(s.adapted!, s.forensic_analysis!.cortes, storyboard).map((v) => {
+    const p = porN.get(v.n)!
+    return {
+      n: v.n,
+      espacio: v.corte.espacio,
+      persona: v.corte.persona,
+      producto: p.muestraProducto ?? v.corte.producto,
+      vozEnOff: v.corte.vozEnOff,
+      promptImagen: p.promptImagen,
+      promptMovimiento: p.promptMovimiento,
+      adaptacion: p.encaja ? '' : p.adaptacion,
+      ancla: null,
+      anclaModelo: null,
+    }
+  })
+}
+
 export interface ResultadoVisuales {
   visuales: TomasVisuales
   fallidas: number[]
@@ -85,37 +129,22 @@ export async function prepararVisuales(s: Sesion, userId: string | null, deps: D
   if (!s.avatar_url || !s.product_url) throw new Error('faltan el avatar o la foto del producto')
 
   const huella = huellaVisual(s)
+  const guion = huellaGuion(s.adapted)
   let previas = visualesVigentes(s)
+  // Otro guion (se volvió a adaptar): el storyboard sirve, los prompts y las anclas no.
+  const storyboardPrevio = previas?.storyboard ?? null
+  if (previas && previas.huellaGuion !== guion) previas = null
   if (!previas) {
-    await headStorageFile(s.reference_video_url, MAX_VIDEO_MB * 1024 * 1024)
-    const inline = await fetchAsBase64(s.reference_video_url, MAX_VIDEO_MB * 1024 * 1024)
-    const storyboard = await analizarStoryboard({ data: Buffer.from(inline.data, 'base64'), mediaType: inline.mimeType }, s.forensic_analysis.cortes)
-    await recordGenQuota(s.id, 'video-storyboard', userId)
-
-    const vistas = tomasVistas(s.adapted, s.forensic_analysis.cortes, storyboard)
-    const prompts = await escribirPromptsToma({
-      tomas: vistas,
-      producto: { nombre: s.product_name ?? 'el producto', descripcion: productoFisico(s.product_scan?.productDescription ?? '') },
-      personaje: s.consistency_block ?? '',
-    })
-    await recordGenQuota(s.id, 'video-prompts-toma', userId)
-    const porN = new Map(prompts.tomas.map((p) => [p.n, p]))
-    previas = {
-      version: 1,
-      huella,
-      storyboard,
-      tomas: vistas.map((v) => ({
-        n: v.n,
-        espacio: v.corte.espacio,
-        persona: v.corte.persona,
-        producto: v.corte.producto,
-        vozEnOff: v.corte.vozEnOff,
-        promptImagen: porN.get(v.n)!.promptImagen,
-        promptMovimiento: porN.get(v.n)!.promptMovimiento,
-        ancla: null,
-        anclaModelo: null,
-      })),
+    let storyboard = storyboardPrevio
+    if (!storyboard) {
+      await headStorageFile(s.reference_video_url, MAX_VIDEO_MB * 1024 * 1024)
+      const inline = await fetchAsBase64(s.reference_video_url, MAX_VIDEO_MB * 1024 * 1024)
+      storyboard = await analizarStoryboard({ data: Buffer.from(inline.data, 'base64'), mediaType: inline.mimeType }, s.forensic_analysis.cortes)
+      await recordGenQuota(s.id, 'video-storyboard', userId)
     }
+    const prompts = await promptsParaSesion(s, storyboard)
+    await recordGenQuota(s.id, 'video-prompts-toma', userId)
+    previas = { version: 1, huella, huellaGuion: guion, storyboard, tomas: tomasVisualesDe(s, storyboard, prompts) }
   }
 
   const [persona, producto] = await Promise.all([aImagen(s.avatar_url), aImagen(s.product_url)])

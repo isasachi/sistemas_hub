@@ -12,10 +12,10 @@ const toma = (n: number, over: Partial<TomaFinal> = {}): TomaFinal => ({
 })
 const visual = (n: number, over: Partial<TomaVisual> = {}): TomaVisual => ({
   n, espacio: 1, persona: 'rostro', producto: false, vozEnOff: false,
-  promptImagen: 'una joven', promptMovimiento: 'La joven sonríe y señala hacia adelante.', ancla: `https://b/ancla-${n}.png`, anclaModelo: 'm', ...over,
+  promptImagen: 'una joven', promptMovimiento: 'La joven sonríe y señala hacia adelante.', adaptacion: '', ancla: `https://b/ancla-${n}.png`, anclaModelo: 'm', ...over,
 })
 const adapted = (tomas: TomaFinal[]) => ({ tomas } as AdaptedScript)
-const tv = (tomas: TomaVisual[]): TomasVisuales => ({ version: 1, huella: 'h', storyboard: { cortes: [] as never }, tomas })
+const tv = (tomas: TomaVisual[]): TomasVisuales => ({ version: 1, huella: 'h', huellaGuion: 'g', storyboard: { cortes: [] as never }, tomas })
 
 describe('insumosPorToma', () => {
   it('un clip por toma, cada uno con SU ancla', () => {

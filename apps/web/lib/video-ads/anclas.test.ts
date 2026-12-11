@@ -4,7 +4,7 @@ import { fugasDeFuente } from './autonomo'
 
 const t = (n: number, over: Partial<TomaVisual> = {}): TomaVisual => ({
   n, espacio: 1, persona: 'rostro', producto: false, vozEnOff: false,
-  promptImagen: `escena ${n}`, promptMovimiento: 'se mueve', ancla: null, anclaModelo: null, ...over,
+  promptImagen: `escena ${n}`, promptMovimiento: 'se mueve', adaptacion: '', ancla: null, anclaModelo: null, ...over,
 })
 
 // La forma del anuncio de la prueba del dueño: persona en un cuarto (1, 10), producto en el baño
@@ -58,6 +58,8 @@ describe('textoDeAncla', () => {
     expect(x).toMatch(/^Imagen 1: la persona[\s\S]*Imagen 2: el producto[\s\S]*Imagen 3: el lugar/)
     expect(x).toContain('Una joven frente a una pared blanca')
     expect(fugasDeFuente(x)).toEqual([])
+    // la taza inventada del A/B sobre bb530417: lo que no está descrito no va
+    expect(x).toMatch(/no agregues personas, objetos/)
   })
 })
 

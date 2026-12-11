@@ -120,3 +120,55 @@ describe('armarPromptVideo', () => {
     expect(p.split('\n\n')).toEqual(['Una mano gira el tarro.', expect.stringMatching(/^La voz en off dice: "Hola"/), 'Sin texto ni subtítulos en pantalla.'])
   })
 })
+
+describe('la adaptación visual (2026-12-11)', () => {
+  const base = {
+    tomas: [toma(1, { locucion: 'Tómala después de entrenar.' })],
+    producto: { nombre: 'Creatina', descripcion: 'tarro blanco', queHace: 'ayuda a ganar fuerza' },
+    personaje: 'Mujer de 27',
+    angulo: 'Resultados en el gym',
+  }
+
+  it('por defecto: decide PRIMERO si la escena encaja, conservando la estructura, y ve la línea nueva', () => {
+    const p = buildPromptsTomaInstruction(base)
+    expect(p.indexOf('DECIDE SI LA ESCENA SIRVE')).toBeLessThan(p.indexOf('`promptImagen`'))
+    expect(p).toMatch(/conserva SIEMPRE su estructura/)
+    expect(p).toContain('en el anuncio nuevo se dice: "Tómala después de entrenar."')
+    expect(p).toContain('Para qué sirve: ayuda a ganar fuerza')
+    expect(p).toContain('Ángulo del anuncio: Resultados en el gym')
+  })
+
+  it('el brazo de control (sin adaptar) es la instrucción de antes: sin la línea nueva ni la decisión', () => {
+    const p = buildPromptsTomaInstruction({ ...base, adaptarVisual: false })
+    expect(p).not.toMatch(/DECIDE SI LA ESCENA SIRVE|en el anuncio nuevo se dice|Para qué sirve/)
+  })
+
+  it('el schema de salida decide antes de escribir: encaja → adaptacion → muestraProducto → textos', () => {
+    const j = z.toJSONSchema(PromptsTomaOut, { io: 'input' }) as unknown as { properties: { tomas: { items: { properties: object } } } }
+    expect(Object.keys(j.properties.tomas.items.properties)).toEqual(['n', 'encaja', 'adaptacion', 'cambiaLugar', 'muestraProducto', 'promptImagen', 'promptMovimiento'])
+  })
+
+  it('una toma que "no encaja" tiene que decir qué cambió', () => {
+    const t = { n: 1, promptImagen: 'Una joven en un gimnasio', promptMovimiento: 'La joven levanta una pesa' }
+    expect(verificarPromptsToma({ tomas: [{ ...t, encaja: false, adaptacion: '' }] }, [{ n: 1 }])).toMatch(/no encaja pero `adaptacion` está vacío/)
+    expect(verificarPromptsToma({ tomas: [{ ...t, encaja: false, adaptacion: 'gimnasio en vez de baño' }] }, [{ n: 1 }])).toBeNull()
+    expect(verificarPromptsToma({ tomas: [{ ...t, encaja: true, adaptacion: '' }] }, [{ n: 1 }])).toBeNull()
+  })
+})
+
+describe('el lugar se conserva si encaja (A/B sobre bb530417)', () => {
+  const t = (n: number, over: Record<string, unknown> = {}) => ({ n, promptImagen: 'Una joven junto a una puerta de madera', promptMovimiento: 'La joven sonríe', ...over })
+  const tomas = [{ n: 1, corte: { espacio: 1 } }, { n: 2, corte: { espacio: 1 } }]
+
+  it('una toma que "encaja" no puede cambiar el lugar', () => {
+    expect(verificarPromptsToma({ tomas: [t(1, { encaja: true, cambiaLugar: true }), t(2)] }, tomas)).toMatch(/toma 1: dice que la escena encaja pero cambia el lugar/)
+  })
+  it('el lugar es uno por espacio: dos tomas del mismo lugar no pueden discrepar', () => {
+    expect(
+      verificarPromptsToma({ tomas: [t(1, { encaja: false, adaptacion: 'x', cambiaLugar: true }), t(2, { encaja: false, adaptacion: 'y', cambiaLugar: false })] }, tomas),
+    ).toMatch(/no coinciden en `cambiaLugar`/)
+  })
+  it('coherente → null', () => {
+    expect(verificarPromptsToma({ tomas: [t(1, { encaja: false, adaptacion: 'x', cambiaLugar: false }), t(2, { encaja: true, cambiaLugar: false })] }, tomas)).toBeNull()
+  })
+})

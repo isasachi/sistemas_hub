@@ -25,6 +25,11 @@ export const TomaVisualSchema = z.object({
   vozEnOff: z.boolean(),
   promptImagen: z.string(),
   promptMovimiento: z.string(),
+  /**
+   * Qué se cambió de la escena del original para que encaje con el producto y la línea nuevos (vacío
+   * = se copió). Es lo que se audita de la adaptación visual (2026-12-11).
+   */
+  adaptacion: z.string().catch(''),
   /** URL del ancla en el bucket; `null` = todavía no se generó (o falló). */
   ancla: z.string().nullable(),
   /** Qué modelo la dibujó: un respaldo silencioso es una cacería de prompts (ley del repo). */
@@ -36,6 +41,12 @@ export const TomasVisualesSchema = z.object({
   version: z.literal(1),
   /** De qué insumos salió (`huellaVisual`): si cambian, storyboard y prompts se rehacen. */
   huella: z.string().catch(''),
+  /**
+   * De qué guion salieron los prompts (`huellaGuion`). Al volver a ADAPTAR con otro guion se rehacen
+   * prompts y anclas (el storyboard se reusa). Editar a mano una línea NO lo mira el render: una
+   * corrección de redacción no tiene que cobrar escenas nuevas.
+   */
+  huellaGuion: z.string().catch(''),
   storyboard: StoryboardSchema,
   tomas: z.array(TomaVisualSchema).min(1),
 })
@@ -66,7 +77,9 @@ export function textoDeAncla(promptImagen: string, referencias: Referencia[]): s
   return [
     ...(leyenda.length ? [leyenda.join('\n')] : []),
     promptImagen.trim(),
-    'Fotografía real, vertical, tomada con un teléfono. No agregues texto, subtítulos ni logos que no estén en el producto.',
+    // Sonda A/B sobre bb530417 (2026-12-11): una taza blanca que ningún texto pedía apareció en un
+    // ancla y pasó a otra por la referencia de lugar.
+    'Fotografía real, vertical, tomada con un teléfono. Solo lo que está descrito: no agregues personas, objetos, texto, subtítulos ni logos que no estén en esta descripción o en el producto.',
   ].join('\n\n')
 }
 

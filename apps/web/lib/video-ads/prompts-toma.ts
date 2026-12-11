@@ -21,17 +21,34 @@ import type { Corte } from './forensic'
 import { correccionDeFugas, fugasDeEncuadre, fugasDeEscenario, fugasDeGrafico } from './autonomo'
 import { callVideoAds } from './llm'
 
-/** Lo que el modelo devuelve, en `required` (AI SDK). */
+/**
+ * Lo que el modelo devuelve, en `required` (AI SDK). El orden es el de llenado: PRIMERO decide si la
+ * escena del original sirve para el producto y la línea nuevos (`encaja`, `adaptacion`,
+ * `muestraProducto`) y DESPUÉS escribe los dos textos con esa decisión tomada.
+ */
 export const PromptsTomaOut = z.object({
   tomas: z.array(z.object({
     n: z.number(),
+    encaja: z.boolean(),
+    adaptacion: z.string(),
+    cambiaLugar: z.boolean(),
+    muestraProducto: z.boolean(),
     promptImagen: z.string(),
     promptMovimiento: z.string(),
   })),
 })
+/** El brazo de CONTROL de la sonda: la instrucción sin adaptación visual (la de antes del 2026-12-11). */
+export const PromptsTomaOutCopia = z.object({
+  tomas: z.array(z.object({ n: z.number(), promptImagen: z.string(), promptMovimiento: z.string() })),
+})
 export const PromptsTomaSchema = z.object({
   tomas: z.array(z.object({
     n: z.number(),
+    // Defaults de la copia literal: lo guardado antes de la adaptación visual (y el brazo de control).
+    encaja: z.boolean().catch(true),
+    adaptacion: z.string().catch(''),
+    cambiaLugar: z.boolean().catch(false),
+    muestraProducto: z.boolean().nullable().catch(null),
     promptImagen: z.string().trim().min(1),
     promptMovimiento: z.string().trim().min(1),
   })).min(1),
@@ -57,30 +74,72 @@ export function tomasVistas(adapted: AdaptedScript, cortes: Pick<Corte, 'n' | 't
   })
 }
 
+/**
+ * ADAPTAR LO QUE SE VE (2026-12-11, pedido del dueño): las anclas salían "extrañas" porque se copiaba
+ * la escena del anuncio ajeno y solo se cambiaban el producto y la persona — un tarro de creatina
+ * metido en una escena de otro tipo de producto. Decisión del dueño: se CONSERVA siempre la
+ * estructura del plano (tipo de plano, encuadre, ángulo, movimiento de cámara, si hay cara, una parte
+ * de la persona o nadie) y el CONTENIDO (acción, objetos, lugar) se adapta SOLO si no encaja con el
+ * producto o con lo que se dice en la toma.
+ *
+ * ⚠️ Sin ejemplos con forma de valor ("depilarse → tomar creatina"): un anti-ejemplo con forma de
+ * valor es una plantilla que rellenar (ley del repo).
+ */
+const ADAPTAR = [
+  'ADAPTAR LO QUE SE VE — PRIMERO, EN CADA TOMA, DECIDE SI LA ESCENA SIRVE PARA ESTE PRODUCTO:',
+  'Cada toma conserva SIEMPRE su estructura: el tipo de plano, el encuadre, el ángulo, si la cámara se',
+  'mueve, y si en cuadro hay una cara, solo una parte de la persona o nadie. Lo que pasa DENTRO de ese',
+  'plano —la acción, los objetos y el lugar— se copia si tiene sentido con este producto y con lo que',
+  'se dice en esa toma. Si pertenece a otro tipo de producto o contradice lo que se dice, reemplázalo',
+  'por la escena que cumple el MISMO papel en el anuncio (mostrar el problema, el uso, el resultado, la',
+  'prueba) para este producto, dentro de la misma estructura. Lo que se ve tiene que acompañar lo que',
+  'se dice en esa toma.',
+  '`encaja`: true si la escena de la toma sirve tal cual (cambiando solo el producto y la persona).',
+  '`adaptacion`: si no encaja, una frase con qué cambiaste y por qué; vacío si encaja.',
+  // Sonda A/B sobre bb530417 (2026-12-11): una habitación "con una puerta de madera" que servía
+  // igual para el producto nuevo salió reescrita como "baño moderno con azulejos claros" en las 8
+  // tomas. El lugar es parte de lo que se COPIA cuando encaja.
+  '`cambiaLugar`: true SOLO si el lugar mismo no sirve para este producto. Si sirve, el lugar se',
+  'describe con lo que dice la escena del anuncio de referencia, aunque cambies la acción o los objetos.',
+  'Si cambias el lugar de una toma, cámbialo igual en todas las tomas con el mismo número de lugar.',
+  '`muestraProducto`: true si en la escena que vas a describir se ve el producto.',
+  '',
+]
+
 export function buildPromptsTomaInstruction(input: {
   tomas: TomaVista[]
-  producto: { nombre: string; descripcion: string }
+  producto: { nombre: string; descripcion: string; queHace?: string }
   personaje: string
+  /** El ángulo del anuncio nuevo: orienta qué escena "cumple el mismo papel". */
+  angulo?: string
+  /** `false` = el brazo de control de la sonda: copia la escena, sin la línea adaptada ni la decisión. */
+  adaptarVisual?: boolean
 }): string {
-  const { tomas, producto, personaje } = input
+  const { tomas, producto, personaje, angulo, adaptarVisual = true } = input
   return [
+    ...(adaptarVisual ? ADAPTAR : []),
     'Vas a escribir, para cada toma de un anuncio vertical, dos textos que leerán dos generadores',
     'distintos. Ninguno de los dos sabe que este anuncio sale de otro: cada texto tiene que',
     'entenderse SOLO, como si fuera la única instrucción que reciben.',
     '',
     'EL PRODUCTO del anuncio es el del usuario, siempre — donde la toma muestre un producto, es este:',
     `  ${producto.nombre}: ${producto.descripcion}`,
+    ...(adaptarVisual && producto.queHace ? [`  Para qué sirve: ${producto.queHace}`] : []),
+    ...(adaptarVisual && angulo ? [`  Ángulo del anuncio: ${angulo}`] : []),
     '',
     'LA PERSONA del anuncio, siempre que aparezca (entera o en parte: manos, piernas, brazos):',
     `  ${personaje}`,
     '',
-    'LAS TOMAS — qué se ve al arrancar cada una y qué pasa después:',
+    adaptarVisual
+      ? 'LAS TOMAS — la escena del anuncio de referencia (es la ESTRUCTURA: al arrancar y después) y lo que se dice en el anuncio nuevo:'
+      : 'LAS TOMAS — qué se ve al arrancar cada una y qué pasa después:',
     ...tomas.flatMap((t) => [
       `  toma ${t.n} · lugar ${t.corte.espacio}${t.corte.producto ? ' · se ve el producto' : ''}${
         t.corte.persona === 'rostro' ? ' · se ve la cara de la persona' : t.corte.persona === 'sin_rostro' ? ' · se ve parte de la persona, sin su cara' : ' · no se ve a nadie'
       }`,
       `    al arrancar: ${t.corte.primerCuadro}`,
       `    después: ${t.corte.movimiento}`,
+      ...(adaptarVisual ? [`    en el anuncio nuevo se dice: ${t.locucion ? `"${t.locucion}"` : '(nada)'}`] : []),
     ]),
     '',
     '`promptImagen`: una fotografía vertical que es el PRIMER cuadro de la toma. Describe el encuadre,',
@@ -116,7 +175,13 @@ export function buildPromptsTomaInstruction(input: {
 }
 
 /** Cada toma con sus dos textos, autónomos y sin tiempos, y sin la locución citada. */
-export function verificarPromptsToma(p: PromptsToma, tomas: Pick<TomaVista, 'n'>[]): string | null {
+type TextosToma = Pick<PromptsToma['tomas'][number], 'n' | 'promptImagen' | 'promptMovimiento'> &
+  Partial<Pick<PromptsToma['tomas'][number], 'encaja' | 'adaptacion' | 'cambiaLugar'>>
+
+export function verificarPromptsToma(
+  p: { tomas: TextosToma[] },
+  tomas: (Pick<TomaVista, 'n'> & { corte?: Pick<StoryboardCorte, 'espacio'> })[],
+): string | null {
   const vistos = new Set(p.tomas.map((t) => t.n))
   const faltan = tomas.filter((t) => !vistos.has(t.n)).map((t) => t.n)
   const fugas = p.tomas.map((t) =>
@@ -134,6 +199,23 @@ export function verificarPromptsToma(p: PromptsToma, tomas: Pick<TomaVista, 'n'>
     const e = fugasDeEscenario(t.promptMovimiento)
     return e.length ? [`toma ${t.n} promptMovimiento: "${e[0]}" describe cómo es el lugar o el objeto; eso ya está en la imagen, nómbralo con una palabra`] : []
   })
+  // Un lugar cambiado en una toma que "encaja" es una contradicción; y el lugar es uno por espacio.
+  const lugar: string[] = []
+  for (const t of p.tomas) {
+    if (t.encaja === true && t.cambiaLugar === true) lugar.push(`toma ${t.n}: dice que la escena encaja pero cambia el lugar; si encaja, el lugar es el de la escena de referencia`)
+  }
+  const espacioDe = new Map(tomas.map((t) => [t.n, t.corte?.espacio]))
+  const porEspacio = new Map<number, Set<boolean>>()
+  for (const t of p.tomas) {
+    const e = espacioDe.get(t.n)
+    if (e === undefined || t.cambiaLugar === undefined) continue
+    porEspacio.set(e, (porEspacio.get(e) ?? new Set()).add(t.cambiaLugar))
+  }
+  for (const [e, valores] of porEspacio) if (valores.size > 1) lugar.push(`las tomas del lugar ${e} no coinciden en \`cambiaLugar\`: el lugar es uno solo para todas las tomas de ese número`)
+  // Una toma que "no encaja" tiene que decir qué cambió: sin eso no hay cómo auditar la adaptación.
+  const sinMotivo = p.tomas
+    .filter((t) => t.encaja === false && !(t.adaptacion ?? '').trim())
+    .map((t) => `toma ${t.n}: dice que la escena no encaja pero \`adaptacion\` está vacío; di en una frase qué cambiaste`)
   const citas = p.tomas
     .filter((t) => /["“”«»]/.test(t.promptMovimiento))
     .map((t) => `toma ${t.n} promptMovimiento: no cites lo que se dice; la voz la agrega el sistema`)
@@ -143,6 +225,8 @@ export function verificarPromptsToma(p: PromptsToma, tomas: Pick<TomaVista, 'n'>
     ...graficos,
     ...encuadre,
     ...escenario,
+    ...sinMotivo,
+    ...lugar,
     ...citas,
   ]
   return problemas.length ? `Corrige y devuelve el JSON completo:\n- ${problemas.join('\n- ')}` : null
@@ -200,7 +284,7 @@ export function armarPromptVideo(toma: VozDeToma, promptMovimiento: string, voz:
 export async function escribirPromptsToma(input: Parameters<typeof buildPromptsTomaInstruction>[0]): Promise<PromptsToma> {
   const p = await callVideoAds(
     'prompts_toma',
-    PromptsTomaOut,
+    input.adaptarVisual === false ? PromptsTomaOutCopia : PromptsTomaOut,
     PromptsTomaSchema,
     [{ text: buildPromptsTomaInstruction(input) }],
     (x) => verificarPromptsToma(x, input.tomas),

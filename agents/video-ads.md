@@ -68,6 +68,29 @@ cuenta del dueño) — cada regla de abajo tiene su verificador en `autonomo.ts`
   hablar a la persona, una toma en off mal clasificada saldrá con la persona hablando. Sin verdad de
   terreno todavía.
 
+**ADAPTACIÓN VISUAL (2026-12-11, pedido del dueño — sin medir todavía):** las anclas salían
+"extrañas" porque se copiaba la escena del anuncio ajeno cambiando solo producto y persona. Decisión
+del dueño: se CONSERVA siempre la estructura del plano (tipo de plano, encuadre, ángulo, movimiento de
+cámara, cara / parte de la persona / nadie) y el CONTENIDO (acción, objetos, lugar) se adapta SOLO si
+no encaja con el producto o con lo que se dice en la toma. `prompts-toma.ts` ahora le pasa al modelo
+la línea adaptada, para qué sirve el producto y el ángulo, y el modelo decide ANTES de escribir:
+`encaja` → `adaptacion` (qué cambió; el código exige que no esté vacía si no encaja) →
+`muestraProducto` (manda la foto del producto como referencia del ancla, en vez del `producto` del
+storyboard). Re-adaptar con otro guion reusa el storyboard y rehace prompts y anclas (`huellaGuion`);
+editar a mano una línea no las toca. El brazo de control vive en la sonda (`--copia`).
+
+**SEGUNDA EXCEPCIÓN A LA COPIA LITERAL DEL ANDAMIAJE (2026-12-11, decisión del dueño):** con la
+imagen ya adaptada, la voz podía seguir nombrando un objeto o acción del producto ORIGINAL. Además de
+los `ajustes` gramaticales, `SlotValues.conceptos` (`antes` literal → `ahora`) los reemplaza, y el
+código los verifica (`aceptarConcepto`, fill.ts): fragmento literal ≤ 8 palabras, reemplazo ≤ antes + 4,
+no toca un valor de hueco, la toma no cambia más de ±35 %. La regla del prompt nombra las DOS
+excepciones (con "la única… fuera, ninguna" eran órdenes opuestas). Medido en `bb530417`: lo que
+parecía andamiaje ("con la espátula") era un HUECO mal rellenado; el defecto real era una
+concordancia que cruza tomas (toma 2 "el [dosificador]" + toma 3 "ya no LA volví a conseguir"), que el
+código rechazaba — ahora un ajuste gramatical puede nombrar un hueco de la toma ANTERIOR (corregido
+1/2 tiradas; un ajuste de concepto aceptado 1/2). Una frase entera atada al original ("se me perdió…
+tuve que improvisar", 11 palabras) queda fuera por diseño. Sonda: `scripts/probe-guion-conceptos.ts`.
+
 **Transporte al AI SDK (`llm.ts`):** `callVideoAds(name, out, dominio, parts, verificar?)` con el par,
 `maxRetries: 0`, Gemini 90 s / OpenAI 30 s, el schema de SALIDA (`schemas-out.ts`: todo en `required`,
 test con `io:'input'`) y re-parse con el de DOMINIO (que aplica los `.catch`). El forense y el
@@ -351,7 +374,7 @@ Cuatro guards, todos por un fallo medido, y todos necesarios porque **la reescri
 
 ⚠️ **EL GUION SALE COMPLETO: los huecos se AUTOCOMPLETAN (2026-08-24, decisión del dueño del repo).** Invierte la política que este documento defendía arriba (*"un hueco vacío es un resultado correcto; uno inventado es inservible"*). La regla nueva parte la pregunta en dos, y esa partición es lo importante:
 
-- **La PLANTILLA no se inventa nunca.** El texto que rodea a los corchetes es del anuncio original y se copia palabra por palabra. Lo que lo hace cumplir en código sigue siendo `FIDELIDAD_MIN = 0.85` sobre el andamiaje (`acceptRewrite`), que NO se tocó — ese guard *es* la orden.
+- **La PLANTILLA no se inventa nunca** (dos excepciones acotadas y verificadas: concordancia gramatical y, desde el 2026-12-11, un objeto o acción del producto original — ver "La rama por toma"). El texto que rodea a los corchetes es del anuncio original y se copia palabra por palabra. Lo que lo hace cumplir en código sigue siendo `FIDELIDAD_MIN = 0.85` sobre el andamiaje (`acceptRewrite`), que NO se tocó — ese guard *es* la orden.
 - **Lo que va DENTRO de los corchetes sí se completa**, con una escalera explícita en el prompt: (1) lo que está literal en los INPUTS o en la etiqueta del envase; (2) lo que se deduzca de ello (ángulo, problema, público, categoría, la foto); (3) lo más verosímil para un producto de esa categoría. El motivo es de producto: el guión es un borrador que el usuario lee y corrige línea por línea antes de renderizar, y un borrador completo se corrige, uno con agujeros se rellena a mano.
 
 **Lo que sigue vacío a propósito**, y es la única excepción: lo que el usuario tendría que salir a demostrar — premios, avales médicos, estudios clínicos, certificaciones y garantías. Ahí un `[PENDIENTE: …]` sigue siendo mejor que una afirmación que le explota en la cara.

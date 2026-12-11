@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { extractSlots, fillTemplate, validateTemplate, assembleTemplate, rejectBadValues, alignSlots, normalizeSlots, slotOriginals, podarEco, acceptScaffoldFix, quitarRotuloDeToma} from './fill'
+import { extractSlots, fillTemplate, validateTemplate, assembleTemplate, rejectBadValues, alignSlots, normalizeSlots, slotOriginals, podarEco, acceptScaffoldFix, quitarRotuloDeToma, aceptarConcepto } from './fill'
 import type { ScriptTemplate } from './template'
 
 // Plantilla recortada del caso real (serum Apivita → suero de niacinamida). Trae los
@@ -627,5 +627,31 @@ describe('quitarRotuloDeToma', () => {
     const propuesta = 'Andas muy cansado.'
     expect(acceptScaffoldFix(piso, propuesta, 'cansado', ['cansado']).ok).toBe(true)
     expect(acceptScaffoldFix(piso, `Toma 1: ${propuesta}`, 'cansado', ['cansado']).ok).toBe(true)
+  })
+})
+
+describe('aceptarConcepto (la segunda excepción al andamiaje, 2026-12-11)', () => {
+  const loc = 'Aplicas el producto en las zonas con manchas y con la espátula que'
+  it('reemplaza un objeto del producto original por su equivalente', () => {
+    const r = aceptarConcepto(loc, 'con la espátula', 'con la yema de los dedos', ['manchas'])
+    expect(r).toEqual({ ok: true, locucion: 'Aplicas el producto en las zonas con manchas y con la yema de los dedos que' })
+  })
+  it('sin distinguir mayúsculas', () => {
+    expect(aceptarConcepto(loc, 'Con La Espátula', 'con los dedos', []).ok).toBe(true)
+  })
+  it('el fragmento tiene que estar literal', () => {
+    expect(aceptarConcepto(loc, 'con el aplicador', 'con los dedos', [])).toMatchObject({ ok: false, motivo: expect.stringMatching(/no está literal/) })
+  })
+  it('un fragmento largo ya es reescribir la frase', () => {
+    expect(aceptarConcepto(loc, 'Aplicas el producto en las zonas con manchas y con', 'x', [])).toMatchObject({ ok: false, motivo: expect.stringMatching(/es largo/) })
+  })
+  it('no toca un valor de hueco', () => {
+    expect(aceptarConcepto(loc, 'zonas con manchas', 'zonas', ['manchas'])).toMatchObject({ ok: false, motivo: expect.stringMatching(/valor de hueco/) })
+  })
+  it('el reemplazo no puede ser mucho más largo', () => {
+    expect(aceptarConcepto(loc, 'espátula', 'una herramienta muy especial que compré en una tienda', [])).toMatchObject({ ok: false })
+  })
+  it('no introduce marcadores pendientes', () => {
+    expect(aceptarConcepto(loc, 'espátula', '[PENDIENTE: algo]', [])).toMatchObject({ ok: false })
   })
 })

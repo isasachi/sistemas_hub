@@ -76,6 +76,12 @@ export const SlotValuesOut = z.object({
     locucion: z.string(),
     motivo: z.string(),
   })).nullable(),
+  conceptos: z.array(z.object({
+    n: z.number(),
+    antes: z.string(),
+    ahora: z.string(),
+    motivo: z.string(),
+  })).nullable(),
 })
 
 export const CharacterIdentityOut = CharacterIdentitySchema

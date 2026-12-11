@@ -586,3 +586,40 @@ export function acceptScaffoldFix(
 
   return { ok: true }
 }
+
+/**
+ * El AJUSTE DE CONCEPTO (2026-12-11, decisión del dueño): reemplaza en el andamiaje un objeto o una
+ * acción que solo existe en el producto original. El modelo propone `antes` → `ahora`; el código
+ * decide, con la misma idea que `acceptScaffoldFix` (la frase se conserva):
+ *   - `antes` está LITERAL en la locución (sin distinguir mayúsculas) y es corto (≤ 8 palabras);
+ *   - `ahora` no está vacío y no es mucho más largo que `antes` (≤ antes + 4 palabras);
+ *   - el fragmento no toca un valor de hueco (eso no es andamiaje);
+ *   - la toma no cambia de largo más de un 35 % ni gana marcadores `[PENDIENTE…]`.
+ * Devuelve la locución nueva, o el motivo del rechazo.
+ */
+export function aceptarConcepto(
+  locucion: string,
+  antes: string,
+  ahora: string,
+  valoresDeLaToma: string[],
+): { ok: true; locucion: string } | { ok: false; motivo: string } {
+  const a = antes.trim()
+  const b = ahora.trim().replace(/^["“«]|["”»]$/g, '')
+  if (!a || !b) return { ok: false, motivo: 'fragmento o reemplazo vacío' }
+  const palabras = (t: string) => t.split(/\s+/).filter(Boolean).length
+  if (palabras(a) > 8) return { ok: false, motivo: `el fragmento es largo (${palabras(a)} palabras): eso ya es reescribir la frase` }
+  if (palabras(b) > palabras(a) + 4) return { ok: false, motivo: 'el reemplazo es mucho más largo que el fragmento' }
+  const i = locucion.toLowerCase().indexOf(a.toLowerCase())
+  if (i < 0) return { ok: false, motivo: 'el fragmento no está literal en la locución' }
+  const tocaValor = valoresDeLaToma.some((v) => {
+    if (!v) return false
+    const j = locucion.indexOf(v)
+    return j >= 0 && j < i + a.length && i < j + v.length
+  })
+  if (tocaValor) return { ok: false, motivo: 'el fragmento toca un valor de hueco, no el andamiaje' }
+  const nueva = locucion.slice(0, i) + b + locucion.slice(i + a.length)
+  const cambio = Math.abs(nueva.length - locucion.length) / Math.max(1, locucion.length)
+  if (cambio > 0.35) return { ok: false, motivo: `el largo de la toma cambia demasiado (${Math.round(cambio * 100)}%)` }
+  if (/\[PENDIENTE/i.test(b)) return { ok: false, motivo: 'introduce marcadores nuevos' }
+  return { ok: true, locucion: nueva }
+}

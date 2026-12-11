@@ -120,11 +120,21 @@ describe('buildAdaptInstruction', () => {
     expect(p).toMatch(/CONTRAEJEMPLO: no la copies ni la imites/)
   })
 
-  it('el andamiaje es la única regla inviolable, con la excepción gramatical', () => {
-    expect(p).toMatch(/ÚNICA REGLA INVIOLABLE ES EL ANDAMIAJE/)
+  // Dos excepciones desde el 2026-12-11 (decisión del dueño): la concordancia gramatical y un objeto
+  // o acción del producto ORIGINAL. La regla tiene que nombrar las dos, o son órdenes opuestas.
+  it('el andamiaje es la regla inviolable, con sus DOS excepciones nombradas', () => {
+    expect(p).toMatch(/LA REGLA INVIOLABLE ES EL ANDAMIAJE/)
     expect(p).toMatch(/copia palabra por palabra/)
-    expect(p).toMatch(/concordancia gramatical/)
-    expect(p).toMatch(/Dentro de los corchetes tienes libertad; fuera, ninguna/)
+    expect(p).toMatch(/concordancia gramatical \(`ajustes`\)/)
+    expect(p).toMatch(/un objeto o acción del otro producto \(`conceptos`\)/)
+    expect(p).toMatch(/fuera, solo esas dos excepciones/)
+    expect(p).not.toMatch(/fuera, ninguna/)
+  })
+
+  it('el ajuste de concepto pide el fragmento EXACTO y solo objetos y acciones del otro producto', () => {
+    expect(p).toMatch(/AJUSTE DE CONCEPTO DEL ANDAMIAJE/)
+    expect(p).toMatch(/fragmento EXACTO tal como está escrito/)
+    expect(p).toMatch(/la estructura de la frase, su intención y su largo\s+se conservan/)
   })
 
   it('lista los huecos con su id y su contexto', () => {

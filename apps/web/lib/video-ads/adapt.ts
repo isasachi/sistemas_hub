@@ -54,6 +54,21 @@ export const SlotValuesSchema = z.object({
     locucion: z.string(),
     motivo: z.string(),
   })).optional(),
+  /**
+   * LA SEGUNDA EXCEPCIÓN, decidida por el dueño el 2026-12-11: el andamiaje es de OTRO producto y a
+   * veces nombra un objeto, instrumento o acción que solo existe en ese producto ("…y con la espátula
+   * que…" en una crema facial que se aplica con los dedos). Al adaptar también lo VISUAL, la imagen
+   * dejó de mostrarlo y la voz lo seguía diciendo. `antes` es el fragmento LITERAL del andamiaje;
+   * `ahora`, su equivalente para este producto. Lo verifica `aceptarConcepto` (fill.ts).
+   *
+   * Opcional: lo normal es que nada esté atado al otro producto.
+   */
+  conceptos: z.array(z.object({
+    n: z.number(),
+    antes: z.string(),
+    ahora: z.string(),
+    motivo: z.string(),
+  })).optional(),
 })
 export type SlotValues = z.infer<typeof SlotValuesSchema>
 
@@ -237,11 +252,21 @@ export function buildAdaptInstruction(
     'palabras que aporten información. Si la frase ya está bien escrita, NO mandes',
     'ningún ajuste para ella.',
     '',
-    'LA ÚNICA REGLA INVIOLABLE ES EL ANDAMIAJE: el texto que rodea a los corchetes es el',
-    'del anuncio original y se copia palabra por palabra. Lo reconstruye el código, así',
-    'que no lo reescribas — lo único que puede moverse ahí es la concordancia gramatical',
-    '(género, número, artículo, tiempo verbal) cuando el valor que pusiste la rompa.',
-    'Dentro de los corchetes tienes libertad; fuera, ninguna.',
+    '── AJUSTE DE CONCEPTO DEL ANDAMIAJE (`conceptos`) ──',
+    'El andamiaje es de OTRO producto. Si una palabra o frase corta del andamiaje nombra un',
+    'objeto, un instrumento o una acción que pertenece a ese producto y no tiene sentido con',
+    'el de este anuncio (con qué se aplica, en qué parte se usa, qué se hace con él), devuelve',
+    'un `conceptos` con la toma, el fragmento EXACTO tal como está escrito en el andamiaje',
+    '(`antes`, sin corchetes), su equivalente para este producto (`ahora`) y el motivo. Solo',
+    'objetos y acciones de ese producto: la estructura de la frase, su intención y su largo',
+    'se conservan, y el fragmento es corto. Si nada está atado al otro producto, no mandes',
+    'ninguno.',
+    '',
+    'LA REGLA INVIOLABLE ES EL ANDAMIAJE: el texto que rodea a los corchetes es el del',
+    'anuncio original y se copia palabra por palabra. Lo reconstruye el código, así que no lo',
+    'reescribas — lo único que puede moverse ahí es la concordancia gramatical (`ajustes`) y',
+    'un objeto o acción del otro producto (`conceptos`), los dos de arriba.',
+    'Dentro de los corchetes tienes libertad; fuera, solo esas dos excepciones.',
     '',
     '── HUECOS ──',
     'Devuelve un `valores` por cada `id` de esta lista, exactamente estos ids:',
