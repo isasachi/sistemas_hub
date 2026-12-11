@@ -39,6 +39,17 @@ const SIZE: Record<ButtonSize, string> = {
   lg: "h-12 px-6 text-body rounded-control gap-2",
 };
 
+/**
+ * Un botón de ancho completo vive en un panel angosto: con un label largo y su costo ("Generar etiqueta
+ * y mockup otra vez · 2 créditos") se salía del botón. Puede bajar a dos líneas y crece en alto; el
+ * alto fijo queda como mínimo.
+ */
+const BLOCK_SIZE: Record<ButtonSize, string> = {
+  sm: "h-auto min-h-8 py-1",
+  md: "h-auto min-h-10 py-2",
+  lg: "h-auto min-h-12 py-2.5",
+};
+
 const BASE =
   "inline-flex items-center justify-center font-bold whitespace-nowrap no-underline select-none " +
   "transition-[background-color,border-color,color,box-shadow,transform,filter] duration-200 ease-brand " +
@@ -50,7 +61,7 @@ export function buttonClass({
   block,
   className,
 }: { variant?: ButtonVariant; size?: ButtonSize; block?: boolean; className?: string } = {}) {
-  return cn(BASE, VARIANT[variant], SIZE[size], block && "w-full", className);
+  return cn(BASE, VARIANT[variant], SIZE[size], block && cn("w-full whitespace-normal text-center leading-snug", BLOCK_SIZE[size]), className);
 }
 
 /** "1 crédito" / "3 créditos". */
