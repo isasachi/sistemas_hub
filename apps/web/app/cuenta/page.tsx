@@ -153,8 +153,9 @@ function CambiarA({ tier, actual }: { tier: Tier; actual: Tier }) {
       tier={tier}
       actual={actual}
       href={`/api/whop/checkout?plan=${tier}`}
-      className="group flex min-h-14 flex-1 items-center justify-between gap-3 rounded-control border border-line-strong bg-panel px-4 py-3 no-underline transition-colors duration-200 ease-brand hover:border-line-focus hover:bg-overlay"
+      className="group flex min-h-14 min-w-0 flex-1 basis-0 items-center justify-between gap-3 rounded-control border border-line-strong bg-panel px-4 py-3 no-underline transition-colors duration-200 ease-brand hover:border-line-focus hover:bg-overlay"
     >
+      {/* `min-w-0` arriba y acá: en fila, sin él el `truncate` de abajo no puede recortar y los dos botones se salían de la tarjeta. */}
       <span className="min-w-0">
         <span className="block text-ui font-bold text-ink tnum">
           {plan.nombre} · {precioUSD(plan)}
