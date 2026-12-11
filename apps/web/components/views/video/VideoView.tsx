@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Upload } from "lucide-react";
-import { Button, Card, EmptyState, Field, Input, Meter, Panel, Skeleton, StatusLine } from "@/components/ds";
+import { Button, Card, EmptyState, Field, Input, Meter, Panel, Segmented, Skeleton, StatusLine } from "@/components/ds";
 import { FichaCard, GenerateBar, HistoryButton, PanelSection, ToolHeader, ToolLayout } from "@/components/tool/ToolLayout";
 import { HistoryDrawer } from "@/components/tool/HistoryDrawer";
 import { useFicha, useHub } from "@/lib/client/HubProvider";
@@ -399,8 +399,10 @@ export function VideoView() {
     );
   } else {
     cuerpo = (
-      <div className="flex flex-col gap-10">
-        {visible.estado === "listo" && (
+      <Resultado
+        key={`resultado-${visible.id}`}
+        listo={visible.estado === "listo"}
+        editor={
           <Editor
             key={`editor-${visible.id}`}
             s={visible}
@@ -412,31 +414,35 @@ export function VideoView() {
               error: guardarMontaje.error ?? descargar.error,
             }}
           />
-        )}
-        <PlanRender
-          key={visible.id}
-          s={visible}
-          cuenta={cuenta.data}
-          a={{
-            aprobar: () => void aprobar.run(),
-            aprobando: aprobar.pending,
-            guardar: async (c) => (await guardar.run(c)) === true,
-            guardando: guardar.pending,
-            reintentarFaltantes: () => void reintentar.run(faltantes),
-            reintentando: reintentar.pending && reintentandoN === null,
-            descargar: (m) => void descargar.run(m),
-            descargando: descargar.pending,
-            error: aprobar.error ?? guardar.error ?? reintentar.error ?? descargar.error,
-            aviso,
-          }}
-        />
-        <Clips
-          s={visible}
-          onReintentar={(n) => void reintentarUno(n)}
-          reintentando={reintentandoN}
-          onDescargar={(n) => void descargar.run("clips", n)}
-        />
-      </div>
+        }
+        plan={
+          <PlanRender
+            key={visible.id}
+            s={visible}
+            cuenta={cuenta.data}
+            a={{
+              aprobar: () => void aprobar.run(),
+              aprobando: aprobar.pending,
+              guardar: async (c) => (await guardar.run(c)) === true,
+              guardando: guardar.pending,
+              reintentarFaltantes: () => void reintentar.run(faltantes),
+              reintentando: reintentar.pending && reintentandoN === null,
+              descargar: (m) => void descargar.run(m),
+              descargando: descargar.pending,
+              error: aprobar.error ?? guardar.error ?? reintentar.error ?? descargar.error,
+              aviso,
+            }}
+          />
+        }
+        clips={
+          <Clips
+            s={visible}
+            onReintentar={(n) => void reintentarUno(n)}
+            reintentando={reintentandoN}
+            onDescargar={(n) => void descargar.run("clips", n)}
+          />
+        }
+      />
     );
   }
 
@@ -580,5 +586,59 @@ function SiguientePaso({ s, entrada }: { s: VideoSesion; entrada: VideoEntrada }
         </p>
       </Card>
     </Panel>
+  );
+}
+
+type VistaResultado = "editor" | "plan" | "clips";
+
+/**
+ * El resultado en tres vistas (editor, plan y clips) en vez de una columna larga. Las tres quedan
+ * MONTADAS y la inactiva solo se oculta: el editor guarda en memoria el montaje sin guardar y se
+ * perdería al desmontarlo. Al ocultar una vista se pausan sus videos, que si no seguirían sonando.
+ */
+function Resultado({ listo, editor, plan, clips }: { listo: boolean; editor: ReactNode; plan: ReactNode; clips: ReactNode }) {
+  const [vista, setVista] = useState<VistaResultado>(listo ? "editor" : "plan");
+  const paneles = useRef<Partial<Record<VistaResultado, HTMLDivElement | null>>>({});
+  const elegir = (v: VistaResultado) => {
+    for (const [k, el] of Object.entries(paneles.current)) if (k !== v) el?.querySelectorAll("video").forEach((x) => x.pause());
+    setVista(v);
+  };
+  // Cuando el último clip termina, el editor aparece: se abre ahí.
+  const antes = useRef(listo);
+  useEffect(() => {
+    if (listo && !antes.current) setVista("editor");
+    antes.current = listo;
+  }, [listo]);
+
+  const contenido: Record<VistaResultado, ReactNode> = {
+    editor: listo ? (
+      editor
+    ) : (
+      <EmptyState title="El editor se abre con todos los clips listos">
+        Cuando termine el último clip vas a poder ordenarlos, recortarlos y descargarlos en un solo video.
+      </EmptyState>
+    ),
+    plan,
+    clips,
+  };
+  return (
+    <div className="flex flex-col gap-6">
+      <Segmented<VistaResultado>
+        label="Vista del resultado"
+        value={vista}
+        onChange={elegir}
+        className="self-start"
+        options={[
+          { value: "editor", label: "Editor" },
+          { value: "plan", label: "Plan" },
+          { value: "clips", label: "Clips" },
+        ]}
+      />
+      {(Object.keys(contenido) as VistaResultado[]).map((k) => (
+        <div key={k} ref={(el) => { paneles.current[k] = el; }} role="tabpanel" aria-label={k} hidden={vista !== k}>
+          {contenido[k]}
+        </div>
+      ))}
+    </div>
   );
 }
