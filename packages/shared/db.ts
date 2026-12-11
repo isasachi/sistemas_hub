@@ -1380,6 +1380,41 @@ export async function saveRefresh(
   return outcome
 }
 
+// ─── Vigencia de los CLUSTERS (20261211000003_clusters_vigencia.sql) ─────────
+//
+// Producción sirve desde `ph_raw_clusters` y `refresh-active` solo mantiene
+// `ph_raw_products`: sin esto, un producto cuyo anunciante dejó de pautar se
+// seguía sirviendo. La vigencia es del anunciante en un país, así que se refresca
+// por par y se aplica a todos sus clusters en un paso (función SQL). Nunca toca
+// un `descartado`. Lo recorre `apps/worker/scripts/refresh-clusters.ts`.
+
+export interface ParVigencia {
+  page_id: string
+  country: string
+}
+
+/** Los pares anunciante-país a re-chequear, los menos recientemente revisados primero. */
+export async function getClustersParaRefrescar(limite: number): Promise<ParVigencia[]> {
+  // Un jsonb en UNA fila: un `select` de filas lo corta el `max_rows` (1000) de PostgREST.
+  const { data, error } = await getDb().rpc('ph_clusters_por_refrescar', { p_limite: limite })
+  if (error) throw new Error(error.message)
+  return (data as ParVigencia[] | null) ?? []
+}
+
+/** Aplica una lectura (`null` = no se pudo leer; 0 = dejó de pautar) a los clusters del par. */
+export async function saveVigenciaCluster(
+  par: ParVigencia,
+  anuncios: number | null,
+): Promise<{ resultado: 'baja' | 'alta' | 'sigue' | 'sin_dato'; filas: number }> {
+  const { data, error } = await getDb().rpc('ph_clusters_aplicar_vigencia', {
+    p_page_id: par.page_id,
+    p_country: par.country,
+    p_anuncios: anuncios,
+  })
+  if (error) throw new Error(error.message)
+  return data as { resultado: 'baja' | 'alta' | 'sigue' | 'sin_dato'; filas: number }
+}
+
 // ─── Guardados del buscador (20261014000001_fichas_y_guardados.sql) ──────────
 //
 // Lo que un usuario sigue del buscador. NO cambia qué se sirve ni en qué orden

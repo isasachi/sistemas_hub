@@ -1,0 +1,12 @@
+# A diario a las 07:40 UTC (02:40 Lima), detrás de refresh-active (07:20). Si
+# refresh-active sigue corriendo, el candado meta.lock lo hace esperar su turno.
+# El servicio solo trabaja en descanso: en días de barrido sale sin hacer nada.
+[Unit]
+Description=Vigencia de los clusters — diario a las 07:40 UTC (solo en descanso)
+
+[Timer]
+OnCalendar=*-*-* 07:40:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,24 @@
+# Vigencia de los CLUSTERS del buscador (scripts/refresh-clusters.ts) — lo que sirve
+# producción. Recorre los pares anunciante-país de los clusters servibles, los menos
+# revisados primero: da de baja los que dejaron de pautar en ese país, re-rangea los
+# que siguen y devuelve los que volvieron. Nunca toca un descartado. $0 de LLM.
+#
+# ⚠️ SOLO EN DESCANSO y con el MISMO candado que los demás trabajos contra Meta
+# (flock %t/meta.lock): todo sale por la misma IP. El candado se toma ANTES del
+# timeout. Corre detrás de refresh-active.
+# Lo instala deploy/instalar-units.sh.  Ver:  journalctl --user -u refresh-clusters -f
+
+[Unit]
+Description=Buscador de productos — vigencia de los clusters (diario, solo en descanso)
+
+[Service]
+ExecStartPre=/usr/bin/env bash deploy/require-egress.sh 46.62.144.29
+Type=oneshot
+WorkingDirectory=/home/worker/sistemas_hub/apps/worker
+Environment=PH_CONCURRENCY=3
+# ~3.000 pares por día: una vuelta completa a los 31,7k cada ~11 días.
+Environment=PH_REFRESH_CLUSTERS_LIMIT=3000
+ExecStart=/usr/bin/env bash scripts/ciclo.sh solo-en-descanso flock %t/meta.lock timeout 6h npx tsx scripts/refresh-clusters.ts
+# 124 = lo cortó el timeout: guarda par por par, así que es un final normal.
+SuccessExitStatus=124
+SyslogIdentifier=refresh-clusters

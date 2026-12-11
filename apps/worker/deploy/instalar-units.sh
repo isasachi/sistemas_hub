@@ -17,7 +17,8 @@ PROHIBIDA="${1:-}"
 mkdir -p "$U"
 
 for f in scan-nicho.service scan-nicho.timer completar-fichas.service clean-niches.service clean-niches.timer \
-         refresh-active.service refresh-active.timer refresh-guardados.service refresh-guardados.timer; do
+         refresh-active.service refresh-active.timer refresh-guardados.service refresh-guardados.timer \
+         refresh-clusters.service refresh-clusters.timer; do
   sed -e "s#^WorkingDirectory=.*#WorkingDirectory=$W#" "$D/$f" > "$U/$f"
 done
 # url-research ("pega un anuncio") NO se instala: la UI nueva no lo expone y analiza
@@ -26,7 +27,7 @@ done
 if [ -n "$PROHIBIDA" ]; then
   # scan-nicho-loop.sh comprueba la salida antes de cada nicho; las demás, al arrancar.
   sed -i "s#^\#Environment=PH_EGRESS_PROHIBIDA=.*#Environment=PH_EGRESS_PROHIBIDA=$PROHIBIDA#" "$U/scan-nicho.service"
-  for f in refresh-active.service refresh-guardados.service; do
+  for f in refresh-active.service refresh-guardados.service refresh-clusters.service; do
     grep -q require-egress "$U/$f" || sed -i "/^\[Service\]/a ExecStartPre=/usr/bin/env bash deploy/require-egress.sh $PROHIBIDA" "$U/$f"
   done
 fi
@@ -34,5 +35,5 @@ fi
 systemctl --user daemon-reload
 echo "units instaladas en $U (WorkingDirectory=$W${PROHIBIDA:+, salida prohibida $PROHIBIDA})"
 echo "  no tocan Meta:   systemctl --user enable --now completar-fichas clean-niches.timer"
-echo "  tocan Meta:      systemctl --user enable --now scan-nicho.timer refresh-active.timer refresh-guardados.timer"
+echo "  tocan Meta:      systemctl --user enable --now scan-nicho.timer refresh-active.timer refresh-guardados.timer refresh-clusters.timer"
 echo "  un barrido ya:   systemctl --user start scan-nicho"
