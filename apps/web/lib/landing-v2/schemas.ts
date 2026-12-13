@@ -130,6 +130,8 @@ export const SectionVersionSchema = z.object({
   model: z.string(),
   feedback: z.string().nullable(),
   createdAt: z.string(),
+  /** Lo que la puerta de calidad encontró y no pudo corregir ("glutem → gluten (envase)"). Sin el campo = no se revisó. */
+  avisos: z.array(z.string()).optional(),
 })
 export type SectionVersion = z.infer<typeof SectionVersionSchema>
 

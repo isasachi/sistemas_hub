@@ -5,7 +5,9 @@
 // traen su respaldo y su reintento adentro (`structured`, `generateImage`, `editWithPrompt`).
 //
 // ⚠️ El crédito se cobra AL TERMINAR BIEN (`recordGenQuota` tras `finSeccion`), con el kind de
-// siempre (`landing-section:v2-<id>`): 1 crédito por imagen y tope de 1 + 3 por sección.
+// siempre (`landing-section:v2-<id>`): 1 crédito por imagen. Desde el 2026-12-13 "bien" incluye la
+// PUERTA DE CALIDAD (`renderConPuerta`): un render que sigue con errores de texto tras su reintento
+// se entrega marcado (`avisos`) y NO se cobra.
 import { editWithPrompt, NANO_BANANA_PRO } from '@/lib/gemini'
 import type { CreditOwner } from '@/lib/credits'
 import { checkGenQuota, recordGenQuota } from '@/lib/gen-quota'
@@ -15,7 +17,7 @@ import type { SectionId } from '../catalog'
 import { finAnalisis, finSeccion, getLandingInterna } from '../landings-db'
 import { sectionKind } from '../quota'
 import { latestVersion, UserError } from '../schemas'
-import { directSection, renderDirected, subirVersion } from '../section'
+import { directSection, renderConPuerta, subirVersion } from '../section'
 
 const FALLO_ANALISIS = 'No pudimos analizar tu producto. Vuelve a intentarlo en un momento.'
 const FALLO_SECCION = 'No se pudo generar la imagen y no se cobró. Vuelve a intentarlo.'
@@ -52,6 +54,8 @@ export async function pasoSeccion(landingId: string, seccion: SectionId, pedido:
     }
     let b64: string
     let design = null
+    let pasa = true
+    let avisos: string[] | undefined
     const prev = pedido ? latestVersion(s, seccion) : null
     if (pedido && prev) {
       const img = await fetchAsBase64(prev.imageUrl)
@@ -60,11 +64,11 @@ export async function pasoSeccion(landingId: string, seccion: SectionId, pedido:
       if (!b64) throw new UserError('No se pudo aplicar el cambio y no se cobró. Vuelve a intentarlo.')
     } else {
       design = await directSection(s, seccion)
-      b64 = await renderDirected(s, seccion, design)
+      ;({ b64, pasa, avisos } = await renderConPuerta(s, seccion, design))
     }
-    const version = await subirVersion(s, seccion, b64, pedido)
+    const version = await subirVersion(s, seccion, b64, pedido, avisos)
     await finSeccion(landingId, seccion, { version, design })
-    await recordGenQuota(landingId, kind, row.user_id)
+    if (pasa) await recordGenQuota(landingId, kind, row.user_id)
     return 'listo'
   } catch (e) {
     console.error(`[landing] sección ${seccion} de ${landingId} falló`, e)

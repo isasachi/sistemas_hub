@@ -27,6 +27,7 @@ import {
 } from './schemas'
 import { LANDING_V2_GPT_PROMPT } from './system-prompt'
 import { correctionFor, sourceText, stripUnsupportedTexts, verifyTexts } from './verify-copy'
+import { correccionDe, describir, leerTextos, revisar, type Problema } from './puerta'
 
 export const OUT_W = 1080
 export const OUT_H = 1920
@@ -185,6 +186,14 @@ export function designTexts(id: SectionId, d: SectionDesign, s: LandingSession, 
   return lines
 }
 
+/** Los textos que la imagen puede llevar, crudos (sin rol ni comillas): contra esto compara la puerta. */
+export function textosPermitidos(id: SectionId, d: SectionDesign, s: LandingSession, inputs: LandingInputs): string[] {
+  const out = d.texts.map((t) => t.text)
+  if (id === 'offer_pricing' || id === 'final_reoffer') inputs.pricing.packs.forEach((p) => out.push(...packLines(p)))
+  if (id === 'testimonials') s.testimonials.forEach((t) => out.push(t.text, t.name ?? '', t.city ?? ''))
+  return out
+}
+
 export function buildDirectedPrompt(o: { id: SectionId; design: SectionDesign; s: LandingSession; inputs: LandingInputs; vs: VisualSystem; style: number | null; proof: number[] }): string {
   return [
     'ABSOLUTE TEXT RULE: the ONLY words, numbers and labels allowed in the image are the ones in the TEXT list below (plus what is printed on the product label). Do NOT add a trust bar, badges, seals, certifications, guarantees, shipping/payment claims or icon captions that are not in that list.',
@@ -206,7 +215,22 @@ export function buildDirectedPrompt(o: { id: SectionId; design: SectionDesign; s
  * el layout del Hero; E2E del 2026-10-13, Beneficios repitió casi la escena del Hero. `anchor: true`
  * solo lo usa el QA de consistencia como brazo de control: no lo prendas en el producto sin medirlo.
  */
-export async function renderDirected(s: LandingSession, id: SectionId, design: SectionDesign, opts: { anchor?: boolean } = {}): Promise<string> {
+export async function renderDirected(s: LandingSession, id: SectionId, design: SectionDesign, opts: { anchor?: boolean; correccion?: string } = {}): Promise<string> {
+  const parts = await partesDelRender(s, id, design, opts)
+  // SIN la regla de idioma (decisión del dueño, 2026-12-13, tras el A/B fase 0): el texto ya llega en
+  // español, y en nano-banana-pro la regla le hizo imprimir un rol y deformar la etiqueta (13 errores
+  // en 3 imágenes contra 1 sin ella); en sunburst no cambió nada. Ver `agents/landing.md`.
+  const b64 = await generateImage(parts, 3, { aspectRatio: '9:16', respaldo: NANO_BANANA_PRO, reglaIdioma: false })
+  if (!b64) throw new UserError('No se pudo generar la imagen de la sección. Inténtalo de nuevo.')
+  return b64
+}
+
+/**
+ * Las partes del pedido de imagen de una sección: el producto, las pruebas, el ancla (solo QA) y el
+ * prompt. Aparte de `renderDirected` para que el A/B (`probe-landing-ab.ts`) mande el MISMO pedido a
+ * cada modelo por separado. `correccion` va al final: es el reintento de la puerta de calidad.
+ */
+export async function partesDelRender(s: LandingSession, id: SectionId, design: SectionDesign, opts: { anchor?: boolean; correccion?: string } = {}): Promise<Part[]> {
   const { inputs, vs } = requireInputs(s)
   const parts: Part[] = []
   const push = async (url: string) => {
@@ -220,9 +244,63 @@ export async function renderDirected(s: LandingSession, id: SectionId, design: S
   const anchorUrl = opts.anchor ? styleAnchor(s, id) : null
   const style = anchorUrl ? await push(anchorUrl) : null
   parts.push({ text: buildDirectedPrompt({ id, design, s, inputs, vs, style, proof }) })
-  const b64 = await generateImage(parts, 3, { aspectRatio: '9:16', respaldo: NANO_BANANA_PRO })
-  if (!b64) throw new UserError('No se pudo generar la imagen de la sección. Inténtalo de nuevo.')
-  return b64
+  if (opts.correccion) parts.push({ text: opts.correccion })
+  return parts
+}
+
+// ─── Puerta de calidad (ver `puerta.ts`) ───────────────────────────────────────
+
+/** La etiqueta leída de la foto real, una vez por foto y proceso (la foto no cambia dentro de una landing). */
+const etiquetas = new Map<string, Promise<string[]>>()
+function etiquetaDe(url: string): Promise<string[]> {
+  let p = etiquetas.get(url)
+  if (!p) {
+    p = fetchAsBase64(url)
+      .then((f) => leerTextos({ data: Buffer.from(f.data, 'base64'), mediaType: f.mimeType }))
+      // En la foto del producto TODO es envase, venga en el campo que venga.
+      .then((l) => [...l.envase, ...l.seccion])
+    p.catch(() => etiquetas.delete(url))
+    etiquetas.set(url, p)
+  }
+  return p
+}
+
+/** Los problemas de texto de un render. `null` = no se pudo revisar (la visión falló). */
+export async function revisarRender(s: LandingSession, id: SectionId, design: SectionDesign, b64: string): Promise<Problema[] | null> {
+  const { inputs } = requireInputs(s)
+  try {
+    // DOS lecturas y se juntan: la visión corrige en silencio la letra chica. Medido 2026-12-13 sobre
+    // renders reales: "Puraza" (real, en el envase) salió en 1 de 2 lecturas, "glutem" en 2 de 2; en
+    // 18 lecturas de imágenes sin errores, cero falsos positivos.
+    const img = { data: Buffer.from(b64, 'base64'), mediaType: 'image/png' }
+    const [a, b, etiqueta] = await Promise.all([leerTextos(img), leerTextos(img), etiquetaDe(inputs.productImageUrl)])
+    const lectura = { seccion: [...a.seccion, ...b.seccion], envase: [...a.envase, ...b.envase] }
+    return revisar(lectura, textosPermitidos(id, design, s, inputs), etiqueta)
+  } catch (e) {
+    console.warn(`[landing-v2] puerta ${s.id}/${id}: no se pudo leer la imagen`, e)
+    return null
+  }
+}
+
+/**
+ * Render + puerta de calidad. Con errores de texto, UN reintento con una corrección que los nombra
+ * (nunca el mismo pedido: un reintento ciego devuelve lo mismo). Queda el render con menos problemas.
+ * `pasa` = sin problemas (o no se pudo revisar: la puerta no retiene una imagen por una caída de la
+ * visión); lo que quede se devuelve en `avisos`.
+ */
+export async function renderConPuerta(s: LandingSession, id: SectionId, design: SectionDesign): Promise<{ b64: string; pasa: boolean; avisos: string[] }> {
+  const b64 = await renderDirected(s, id, design)
+  const problemas = await revisarRender(s, id, design, b64)
+  if (problemas === null) return { b64, pasa: true, avisos: ['no se pudo revisar el texto'] }
+  if (!problemas.length) return { b64, pasa: true, avisos: [] }
+  console.warn(`[landing-v2] puerta ${s.id}/${id}: ${problemas.map(describir).join('; ')} → reintento`)
+  const otro = await renderDirected(s, id, design, { correccion: correccionDe(problemas) }).catch(() => '')
+  const segundo = otro ? await revisarRender(s, id, design, otro) : null
+  if (otro && segundo && segundo.length < problemas.length) {
+    if (segundo.length) console.warn(`[landing-v2] puerta ${s.id}/${id}: quedan ${segundo.map(describir).join('; ')}`)
+    return { b64: otro, pasa: !segundo.length, avisos: segundo.map(describir) }
+  }
+  return { b64, pasa: false, avisos: problemas.map(describir) }
 }
 
 /** Qué modelo produjo la imagen, por su tamaño (la huella del repo), ANTES de reescalar. */
@@ -235,7 +313,7 @@ export function modelFromSize(w?: number, h?: number): string {
  * Reescala la imagen a 1080x1920, la sube y arma su versión, SIN tocar la sesión: los workflows de
  * la vista nueva la agregan con una sentencia atómica (`landing_v2_fin_seccion`).
  */
-export async function subirVersion(s: LandingSession, id: SectionId, b64: string, feedback: string | null): Promise<SectionVersion> {
+export async function subirVersion(s: LandingSession, id: SectionId, b64: string, feedback: string | null, avisos?: string[]): Promise<SectionVersion> {
   const raw = Buffer.from(b64, 'base64')
   const meta = await sharp(raw).metadata()
   const model = modelFromSize(meta.width, meta.height)
@@ -244,11 +322,11 @@ export async function subirVersion(s: LandingSession, id: SectionId, b64: string
   const n = (s.sections[id]?.versions.length ?? 0) + 1
   const imageUrl = await uploadToStorage(s.id, out, 'image/jpeg', `v2-${id}-${n}`)
   console.info(`[landing-v2] render ${s.id}/${id} v${n} por ${model}`)
-  return { imageUrl, model, feedback, createdAt: new Date().toISOString() }
+  return { imageUrl, model, feedback, createdAt: new Date().toISOString(), ...(avisos ? { avisos } : {}) }
 }
 
-async function finalize(s: LandingSession, id: SectionId, b64: string, feedback: string | null): Promise<LandingSession> {
-  const version = await subirVersion(s, id, b64, feedback)
+async function finalize(s: LandingSession, id: SectionId, b64: string, feedback: string | null, avisos?: string[]): Promise<LandingSession> {
+  const version = await subirVersion(s, id, b64, feedback, avisos)
   const prev = s.sections[id] ?? { versions: [], approved: false }
   return {
     ...s,
@@ -271,10 +349,11 @@ export async function generateSection(s: LandingSession, id: SectionId, ctx: Ctx
   const kind = sectionKind(id)
   await gate(kind, ctx)
   const design = await directSection(s, id)
-  const b64 = await renderDirected(s, id, design)
+  const { b64, pasa, avisos } = await renderConPuerta(s, id, design)
   // El diseño se guarda: de él salen los textos ya usados que el director no debe repetir.
-  const next = await finalize({ ...s, designs: { ...s.designs, [id]: design } }, id, b64, null)
-  await record(s.id, kind, ctx)
+  const next = await finalize({ ...s, designs: { ...s.designs, [id]: design } }, id, b64, null, avisos)
+  // Se cobra solo si pasó la puerta (plan "landing agnóstico", 2026-12-13).
+  if (pasa) await record(s.id, kind, ctx)
   return next
 }
 

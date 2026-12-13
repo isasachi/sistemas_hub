@@ -22,6 +22,30 @@
 > regla: lo único que frena es el crédito.
 
 
+> 🟢 **PUERTA DE CALIDAD DESPUÉS DEL RENDER (2026-12-13, plan "landing agnóstico al modelo", fases
+> 1-2).** `renderConPuerta` (`section.ts`) pinta, y `puerta.ts` revisa: un modelo de visión transcribe
+> la imagen separando sección y envase (DOS lecturas que se juntan: la visión corrige en silencio la
+> letra chica — "Puraza", real, salió en 1 de 2 lecturas), y el código compara palabra por palabra
+> contra `textosPermitidos` (director + precios/testimonios del código) y contra la etiqueta leída de
+> la foto real. Cercana = falta ("glutem → gluten"), lejana = sobrante; cifras exactas. Con
+> problemas: UN reintento con una corrección que los nombra; queda el render con menos problemas, y
+> si aún tiene, se entrega con `avisos` en la versión y **no se cobra**. Medido sobre 9 renders ya
+> hechos (18 lecturas): detectó los 2 errores reales del envase y cero falsos positivos. La vista
+> todavía no muestra `avisos`. `RISK_TERMS` suma plazos ("primeros días") y efectos ("sin efectos",
+> "laxante"); "inmediat" NO, es el nombre de la sección. `generateImage`/`geminiGenerateImage`
+> aceptan `reglaIdioma: false`, y **el render de sección de landing va sin la regla desde el
+> 2026-12-13** (decisión del dueño tras el A/B de abajo). Los cambios pedidos (`editWithPrompt`, que
+> comparte branding) la siguen llevando: no se midieron.
+>
+> **A/B fase 0 (`scripts/probe-landing-ab.ts`, 2026-12-13):** mismo diseño de `gpt-5.6-sol` por
+> sección (Hero, Beneficios inmediatos, Oferta; Vitella), cada modelo forzado sin respaldo, 1 draw por
+> sección y brazo. Problemas de texto según la puerta (verificados a ojo):
+> sunburst con regla 0/3 imágenes (0), sin regla 0/3 (0); **nano-banana-pro con regla 3/3 (13), sin
+> regla 1/3 (1)**. Con la regla, pro imprimió el ROL "micro confidence" en el Hero y los envases
+> chicos de la Oferta salieron ilegibles ("bromslima", "puwaza", "supleminto"). En sunburst la regla
+> no cambia nada medible. Dos "sobrantes" de imágenes limpias eran palabras de envase cortadas por
+> otro objeto: la puerta ya no las cuenta.
+
 > 🟡 **EL CABLEADO DE MODELOS DE ESTE DOC QUEDÓ VIEJO EL 2026-09-17.** Todo el hub pasó a los DOS
 > SDK directos y KIE quedó SOLO para el render de video con Grok. Donde abajo diga `preferGemini`,
 > `viaDirecta`, `GEMINI_VIA`/`IMAGE_VIA`/`LLM_PROVIDER`, `gpt-4o-mini`, `gpt-image-2` o

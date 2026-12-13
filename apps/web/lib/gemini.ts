@@ -200,15 +200,16 @@ export async function callReasoning(systemPrompt: string, userMessage: string): 
  * pieza es la cara de la marca.
  *
  * ⚠️ Agrega la SPANISH_RULE, igual que `generateImage`: quien llame acá directo no tiene que
- * acordarse de ponerla.
+ * acordarse de ponerla. `reglaIdioma: false` la quita (A/B de landing, 2026-12-13: el texto ya llega
+ * en español y la regla compite con "reproduce la etiqueta exactamente").
  */
 export async function geminiGenerateImage(
   modelo: typeof NANO_BANANA_2 | typeof NANO_BANANA_PRO,
   parts: Part[],
   maxRetries: number,
-  opts?: { aspectRatio?: string; imageSize?: string }
+  opts?: { aspectRatio?: string; imageSize?: string; reglaIdioma?: boolean }
 ): Promise<string> {
-  const allParts: Part[] = [...parts, { text: SPANISH_RULE }]
+  const allParts: Part[] = opts?.reglaIdioma === false ? parts : [...parts, { text: SPANISH_RULE }]
   let lastError: unknown = null
   for (let i = 0; i < maxRetries; i++) {
     try {
@@ -257,10 +258,10 @@ export async function geminiGenerateImage(
 export async function generateImage(
   parts: Part[],
   maxRetries: number,
-  opts: { aspectRatio?: string; imageSize?: string; respaldo: RespaldoImagen }
+  opts: { aspectRatio?: string; imageSize?: string; respaldo: RespaldoImagen; reglaIdioma?: boolean }
 ): Promise<string> {
   const { respaldo } = opts
-  const allParts: Part[] = [...parts, { text: SPANISH_RULE }]
+  const allParts: Part[] = opts.reglaIdioma === false ? parts : [...parts, { text: SPANISH_RULE }]
   try {
     const out = await openaiGenerateImage(allParts, maxRetries, opts)
     if (out) return out
@@ -268,7 +269,7 @@ export async function generateImage(
   } catch (e) {
     console.warn(`[llm] gpt-image-2.5-sunburst falló → respaldo ${respaldo}`, e)
   }
-  // `parts` sin la SPANISH_RULE: `geminiGenerateImage` la pone por su cuenta.
+  // `parts` sin la SPANISH_RULE: `geminiGenerateImage` la pone por su cuenta (o no, con `reglaIdioma`).
   return geminiGenerateImage(respaldo, parts, maxRetries, opts)
 }
 

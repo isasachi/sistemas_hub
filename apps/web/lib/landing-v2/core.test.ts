@@ -79,6 +79,9 @@ describe('verificador de textos', () => {
     expect(unsupported('Aprovecha nuestra oferta disponible antes de que finalice', src)).toEqual(expect.arrayContaining(['finali', 'antes de que']))
     expect(unsupported('Aprovecha las promociones disponibles hoy', src)).toEqual(expect.arrayContaining(['promocion', 'hoy']))
     expect(unsupported('Cancela en efectivo al recibir', src)).toEqual(['efectivo'])
+    expect(unsupported('Siente el cambio desde los primeros días', src)).toEqual(['primeros dias'])
+    expect(unsupported('Acción progresiva · Sin efectos laxantes', src)).toEqual(expect.arrayContaining(['sin efectos', 'laxante']))
+    expect(unsupported('Beneficios inmediatos', src)).toEqual([])
   })
   it('si el reintento no alcanza, quita las líneas inventadas', () => {
     const texts = [{ role: 'headline', text: 'Alivio para tus rodillas' }, { role: 'badge', text: 'Garantía total' }, { role: 'proof', text: '+10,000 clientes' }]

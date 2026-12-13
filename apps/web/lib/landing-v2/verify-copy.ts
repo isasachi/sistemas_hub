@@ -29,6 +29,13 @@ export const RISK_TERMS = [
   'yape', 'plin', 'tarjeta', 'visa', 'mastercard', 'transferencia',
   'clientes satisfechos', 'estrellas', 'resenas', 'miles de', '★',
   '100%', 'natural', 'organico', 'sin quimicos', 'parabenos',
+  // Plazos de resultado y efectos (2026-12-13, plan "landing agnóstico"): una tanda de Beneficios
+  // escribió "desde los primeros días" y "sin efectos laxantes" sin que la investigación los dijera.
+  // El wireframe de Beneficios inmediatos trae "desde el primer uso / primeros días" como ejemplo:
+  // justo por eso el plazo tiene que salir de los datos. Sin "inmediat": es el nombre de la sección.
+  'primeros dias', 'primer dia', 'primera semana', 'primeras semanas', 'desde el primer', 'desde la primera',
+  'en pocos dias', 'en horas', 'en minutos', 'al instante',
+  'sin efectos', 'efectos secundarios', 'efecto secundario', 'laxante', 'efecto rebote', 'contraindic',
 ]
 
 /** Todo lo que el usuario dio, como un solo texto normalizado: lo único que el copy puede afirmar. */
