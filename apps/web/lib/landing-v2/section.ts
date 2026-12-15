@@ -26,7 +26,7 @@ import { CRO_CHECKLIST, wireframesPdf } from './knowledge'
 import { DIRECTOR, DIRECTOR_TIMEOUT_MS, structured } from './models'
 import { gate, record, sectionKind, type Ctx } from './quota'
 import {
-  completeInputs, latestVersion, NICHE_LABELS, SectionDesignOutSchema,
+  completeInputs, latestVersion, NICHE_LABELS, SectionDesignIconosOutSchema, SectionDesignOutSchema,
   UserError, type LandingInputs, type LandingSession, type Pack, type SectionDesign, type SectionVersion, type VisualSystem,
 } from './schemas'
 import { LANDING_V2_GPT_PROMPT } from './system-prompt'
@@ -95,8 +95,27 @@ export function sinComillas(s: string): string {
 // una columna de tarjetas, en todo producto y nicho (medido 2026-10-09: Hero de Fluya y de Canesten,
 // mismo esqueleto). No lo reintroduzcas para "controlar el largo": el largo lo decide el director.
 
+/**
+ * Los DOS directores (plan "landing agnóstico", fases 4-5, 2026-12-13):
+ *  - `previo`: el de antes, minimalista (el control del A/B).
+ *  - `personalidad`: un ícono concreto por beneficio (`iconSubject`), el kit gráfico de la landing, una
+ *    receta visual de titular y la aclaración de que `anti_infographic` no prohíbe los íconos que el
+ *    wireframe pide. Ganó su A/B (`scripts/probe-landing-ab.ts`, fase 5) y es el de producción.
+ */
+export type EstiloDirector = 'previo' | 'personalidad'
+// `personalidad` desde el 2026-12-13 (decisión del dueño tras el A/B fase 5). `previo` queda como el
+// brazo de control del probe: no lo borres, es lo que lo hace re-corrible.
+export const ESTILO_DIRECTOR: EstiloDirector = 'personalidad'
+
+/** Las secciones cuyos wireframes piden íconos: ahí el director "personalidad" tiene que darlos. */
+export const SECCIONES_CON_ICONOS: readonly SectionId[] = ['immediate_benefits', 'expanded_benefits', 'mechanism', 'ingredients', 'how_to_use', 'friction_reduction']
+/** Un ícono que no dice nada del texto: lo que el director no puede proponer. */
+const ICONO_GENERICO = /^(an?\s+|the\s+)?(simple\s+|small\s+|round\s+)?(check(mark)?|tick|star|circle|dot|bullet|heart|plus|arrow|icon|badge|symbol)s?\.?$/i
+export const iconoConcreto = (s: string | null) => !!s?.trim() && !ICONO_GENERICO.test(s.trim())
+
 /** Lo que el director sabe del sistema visual. Sin `graphicResources`: metía tarjetas y sellos en todo. */
-function directorVisual(vs: VisualSystem): string {
+function directorVisual(vs: VisualSystem, estilo: EstiloDirector = 'previo'): string {
+  const kit = estilo === 'personalidad' && vs.graphicKit
   return [
     `Palette: ${vs.palette.map((c) => `${c.role} ${c.hex}`).join(', ')}.`,
     `Typography: ${vs.typography}`,
@@ -104,8 +123,19 @@ function directorVisual(vs: VisualSystem): string {
     `Art direction: ${vs.artDirection}`,
     `Product: ${vs.productForm}`,
     vs.usesPeople && vs.peopleDirection ? `People (when a section uses them): ${vs.peopleDirection}` : 'No people/models in this landing.',
-  ].join('\n')
+    kit ? `Graphic kit (shared by every section; use it only where this section's wireframe asks for icons, containers or a seal): icons — ${kit.iconStyle}; container — ${kit.container}; seal — ${kit.seal}; light accent — ${kit.lightAccent}` : '',
+  ].filter(Boolean).join('\n')
 }
+
+/**
+ * La RECETA del director "personalidad", de TITULAR antes de la lista (ley del repo). Salió de los tres
+ * ejemplos de referencia del dueño: densidad organizada, no minimalismo. Sin ejemplos con forma de
+ * valor (otra ley): nombra QUÉ, no un texto ya rellenado.
+ */
+const RECETA = 'RECIPE — this section must have personality, not be a flat text panel: ONE protagonist with depth (the product large, with an atmosphere tied to this section\'s benefit made of real elements of the product or its ingredients); ONE accent word in the headline in the accent color; every benefit, step, reason or ingredient text with its own concrete pictogram in the graphic kit\'s container; at most ONE strip of proof or trust, only with facts the user gave; and a person living it when the angle is the customer\'s experience. Organized density: at most five visual groups.'
+
+/** La aclaración al system prompt literal, AL FINAL y sin reescribirlo (plan, punto 5 del director). */
+const ACLARACION_SISTEMA = 'CLARIFICATION OF rules.anti_infographic: it forbids dashboards, presentation slides and collections of UI widgets. It does NOT forbid the icons, containers, seals and benefit rows that the selected wireframe page lists for its section: those are part of the design.'
 
 function approvedTexts(s: LandingSession, except: SectionId): string {
   const lines = SECTION_IDS.filter((id) => id !== except && s.sections[id]?.approved && s.designs[id])
@@ -113,19 +143,29 @@ function approvedTexts(s: LandingSession, except: SectionId): string {
   return lines.length ? `TEXTS ALREADY USED IN APPROVED SECTIONS (do not repeat them):\n${lines.join('\n')}` : ''
 }
 
-const DIRECTOR_TASK = (id: SectionId) => {
+const DIRECTOR_TASK = (id: SectionId, estilo: EstiloDirector = 'previo') => {
   const spec = SECTION_BY_ID[id]
+  const p = estilo === 'personalidad'
   return [
     `TASK: design section ${spec.wf}/14 "${spec.en}" of this landing as its Art Director, following your rules, and hand the design to the image model that will paint it.`,
     // De TITULAR, antes de la lista: entre bullets una orden es una sugerencia (ley del repo). Medido
     // 2026-10-09: sin esto el director describía un layout (fondo, titular, frasco, bullets) y no una
     // idea, y el texto cargaba con todo el mensaje.
-    'The image must TELL the section\'s angle, not only illustrate it: the customer should SEE their pain, how the product works or the result. Then use only the text the section needs to be understood: whatever the image can say, the image says.',
+    p
+      // "Personalidad" quita "usa solo el texto necesario": empujaba al panel plano (plan, punto 6).
+      ? 'The image must TELL the section\'s angle, not only illustrate it: the customer should SEE their pain, how the product works or the result.'
+      : 'The image must TELL the section\'s angle, not only illustrate it: the customer should SEE their pain, how the product works or the result. Then use only the text the section needs to be understood: whatever the image can say, the image says.',
+    p ? RECETA : '',
     `Image 1 is the real product. The attached PDF is the Knowledge wireframes PDF, one page per section in skeleton order: this section is page ${spec.wf}.`,
     `CRO criteria for this section: ${spec.checklist}.`,
     '- visualConcept: the concrete visual idea of this image, in English: WHAT the customer sees — beyond the product, the person and the text — that shows this section\'s angle from the research. Name the visual elements and how they are rendered, specific to this product and niche; a mood or a feeling is not a visual concept.',
-    '- composition: how the image executes the visualConcept, in English prose: layout and focal point, product placement/scale/angle, people if any, background and environment, color, typography treatment and hierarchy, spacing. Any icon depicts the specific idea of the text beside it. Refer to each text by its role; never write the texts here and never use quotation marks.',
-    '- texts: EVERY text that will be readable in the image, in Spanish, each with its role in the hierarchy. You decide how many and how long; nothing else will be written in the image.',
+    p
+      ? '- composition: how the image executes the visualConcept, in English prose: layout and focal point, product placement/scale/angle, people if any, background and environment, color, typography treatment and hierarchy, spacing, and where the graphic kit\'s containers go. Refer to each text by its role; never write the texts here, never describe the icons here (they go in iconSubject) and never use quotation marks.'
+      : '- composition: how the image executes the visualConcept, in English prose: layout and focal point, product placement/scale/angle, people if any, background and environment, color, typography treatment and hierarchy, spacing. Any icon depicts the specific idea of the text beside it. Refer to each text by its role; never write the texts here and never use quotation marks.',
+    p
+      ? '- texts: EVERY text that will be readable in the image, in Spanish, each with its role in the hierarchy and its iconSubject. You decide how many and how long; nothing else will be written in the image.'
+      : '- texts: EVERY text that will be readable in the image, in Spanish, each with its role in the hierarchy. You decide how many and how long; nothing else will be written in the image.',
+    p && SECCIONES_CON_ICONOS.includes(id) ? 'This section\'s wireframe asks for icons: at least 3 of its texts carry a concrete iconSubject.' : '',
     '- usesPerson: whether a person/model appears. When the section\'s message is the customer\'s own experience or result (as the Hero usually is) and this landing\'s art direction uses people, show the person living it.',
     id === 'offer_pricing' || id === 'final_reoffer' ? 'The packs and prices are added to the image by the system from the user data, exactly: plan where they go in composition, but do NOT write prices in texts.' : '',
     id === 'testimonials' ? 'The real testimonials are added by the system verbatim: plan where they go in composition, and do NOT write testimonials in texts.' : '',
@@ -133,7 +173,7 @@ const DIRECTOR_TASK = (id: SectionId) => {
 }
 
 /** El pedido del director (sin llamar). Separado para que un probe mande exactamente el mismo. */
-export async function designRequest(s: LandingSession, id: SectionId) {
+export async function designRequest(s: LandingSession, id: SectionId, estilo: EstiloDirector = ESTILO_DIRECTOR) {
   const { inputs, vs } = requireInputs(s)
   const source = sourceText(inputs, s.testimonials)
   // Sin la sección aprobada como imagen (ancla de estilo apagada, 2026-10-13): la consistencia sale
@@ -143,38 +183,55 @@ export async function designRequest(s: LandingSession, id: SectionId) {
     source,
     request: {
       name: 'landing_v2_section_design',
-      schema: SectionDesignOutSchema,
-      system: `${LANDING_V2_GPT_PROMPT}\n\nKNOWLEDGE — CRO CHECKLIST PDF (text):\n${CRO_CHECKLIST}`,
+      // El cast une los dos schemas en el tipo de lo guardado: el previo no trae `iconSubject` y
+      // `conIconos` se lo completa en null.
+      schema: (estilo === 'personalidad' ? SectionDesignIconosOutSchema : SectionDesignOutSchema) as typeof SectionDesignIconosOutSchema,
+      system: `${LANDING_V2_GPT_PROMPT}\n\nKNOWLEDGE — CRO CHECKLIST PDF (text):\n${CRO_CHECKLIST}${estilo === 'personalidad' ? `\n\n${ACLARACION_SISTEMA}` : ''}`,
       content: [
         { type: 'file' as const, data: Buffer.from(product.data, 'base64'), mediaType: product.mimeType },
         { type: 'file' as const, data: wireframesPdf(), mediaType: 'application/pdf', filename: 'wireframes.pdf' },
-        { type: 'text' as const, text: DIRECTOR_TASK(id) },
-        { type: 'text' as const, text: [`VISUAL SYSTEM OF THIS LANDING:\n${directorVisual(vs)}`, dataBlock(inputs, s), approvedTexts(s, id)].filter(Boolean).join('\n\n') },
+        { type: 'text' as const, text: DIRECTOR_TASK(id, estilo) },
+        { type: 'text' as const, text: [`VISUAL SYSTEM OF THIS LANDING:\n${directorVisual(vs, estilo)}`, dataBlock(inputs, s), approvedTexts(s, id)].filter(Boolean).join('\n\n') },
       ],
-      validate: (d: SectionDesign) => {
+      validate: (d: { texts: { text: string; iconSubject?: string | null }[] }) => {
         if (!d.texts.some((t) => t.text.trim())) return 'CORRECTION: texts is empty. Every section needs at least its headline in texts.'
         const v = verifyTexts(d.texts, source)
-        return v.length ? correctionFor(v) : null
+        if (v.length) return correctionFor(v)
+        // El código verifica lo que el modelo redacta: los íconos que el wireframe pide, concretos.
+        if (estilo === 'personalidad' && SECCIONES_CON_ICONOS.includes(id)) {
+          const conIcono = d.texts.filter((t) => iconoConcreto(t.iconSubject ?? null)).length
+          if (conIcono < 3) return `CORRECTION: this section's wireframe asks for icons and only ${conIcono} text(s) carry a concrete iconSubject. Give at least 3 benefit/step/reason texts an iconSubject: the specific object its pictogram draws for THIS product and THAT text, never a check, star, circle, dot or heart.`
+        }
+        return null
       },
     },
   }
 }
 
 /** El diseño de UNA sección. Los textos se verifican contra los datos del usuario y se reintenta. */
-export async function directSection(s: LandingSession, id: SectionId): Promise<SectionDesign> {
-  const { source, request } = await designRequest(s, id)
+export async function directSection(s: LandingSession, id: SectionId, estilo: EstiloDirector = ESTILO_DIRECTOR): Promise<SectionDesign> {
+  const { source, request } = await designRequest(s, id, estilo)
   const { output, model } = await structured({ ...request, models: DIRECTOR, timeoutMs: DIRECTOR_TIMEOUT_MS })
-  console.info(`[landing-v2] diseño ${s.id}/${id} por ${model}`)
-  return cleanDesign(output, source)
+  console.info(`[landing-v2] diseño ${s.id}/${id} (${estilo}) por ${model}`)
+  return cleanDesign(conIconos(output), source, estilo)
 }
 
+/** El diseño del director previo no trae `iconSubject`: va en null para tener un solo tipo. */
+const conIconos = (d: { visualConcept: string; composition: string; usesPerson: boolean; texts: { role: string; text: string; iconSubject?: string | null }[] }): SectionDesign =>
+  ({ ...d, texts: d.texts.map((t) => ({ role: t.role, text: t.text, iconSubject: t.iconSubject ?? null })) })
+
 /** Lo que el código le quita al diseño antes de pintarlo: comillas, planes de confianza sin texto, textos sin respaldo. */
-export function cleanDesign(d: SectionDesign, source: string): SectionDesign {
+export function cleanDesign(d: SectionDesign, source: string, estilo: EstiloDirector = ESTILO_DIRECTOR): SectionDesign {
+  const texts = stripUnsupportedTexts(d.texts, source)
   return {
     visualConcept: sinComillas(d.visualConcept),
-    composition: sinConfianzaInventada(sinComillas(d.composition)),
+    // "Personalidad": el plan de confianza se borra solo si ningún texto lo respalda (plan, punto 7);
+    // el previo lo borra siempre (era lo medido el 2026-10-05).
+    composition: estilo === 'personalidad' && texts.some((t) => TRUST_PLAN.test(t.role))
+      ? sinComillas(d.composition)
+      : sinConfianzaInventada(sinComillas(d.composition)),
     usesPerson: d.usesPerson,
-    texts: stripUnsupportedTexts(d.texts, source),
+    texts: texts.map((t) => ({ ...t, iconSubject: t.iconSubject ? sinComillas(t.iconSubject) : null })),
   }
 }
 
@@ -209,8 +266,24 @@ export function buildDirectedPrompt(o: { id: SectionId; design: SectionDesign; s
     `VISUAL CONCEPT (the idea this image must make visible):\n${o.design.visualConcept}`,
     `ART DIRECTION:\n${o.design.composition}`,
     `TEXT — render EXACTLY these texts, verbatim and in Spanish, and NO other words, letters or numbers anywhere (except what is printed on the product's own label). Role names before the colon are NOT text to render:\n${designTexts(o.id, o.design, o.s, o.inputs).join('\n')}`,
+    bloqueIconos(o.design, o.vs),
     'NO BUTTONS: no CTA buttons, no button-like shapes, pills or tabs that read as clickable. Price containers, tags, seals and labels are allowed but never styled as buttons.',
   ].filter(Boolean).join('\n\n')
+}
+
+/**
+ * Los íconos del director "personalidad", APARTE de la lista de textos (plan, punto 2): son dibujos sin
+ * palabras, y nombrados por el ROL del texto —no por el texto entre comillas— para que el modelo no
+ * los lea como algo más que escribir.
+ */
+export function bloqueIconos(d: SectionDesign, vs: VisualSystem): string {
+  const con = d.texts.filter((t) => t.iconSubject?.trim())
+  if (!con.length) return ''
+  const kit = vs.graphicKit
+  return [
+    `ICONS — draw each one as a pictogram with NO words, letters or numbers in it, placed next to the text of its role${kit ? `, all in the same style (${kit.iconStyle}) and inside the same container (${kit.container})` : ', all in the same style'}:`,
+    ...con.map((t) => `- next to ${t.role.toUpperCase()}: ${t.iconSubject!.trim()}`),
+  ].join('\n')
 }
 
 /**

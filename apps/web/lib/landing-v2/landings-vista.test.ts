@@ -23,7 +23,7 @@ const DATOS: LandingDatos = {
 
 const VS: VisualSystem = {
   niche: 'health', productForm: 'almohada', palette: [{ hex: '#12403F', role: 'fondo' }],
-  typography: 'Sans geométrica', photography: 'Luz natural', artDirection: 'Sobria', usesPeople: false, peopleDirection: 'x',
+  typography: 'Sans geométrica', photography: 'Luz natural', artDirection: 'Sobria', usesPeople: false, peopleDirection: 'x', graphicKit: null,
 }
 
 function sesion(o: Partial<LandingSession> = {}): LandingSession {

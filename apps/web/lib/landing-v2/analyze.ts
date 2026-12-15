@@ -29,6 +29,7 @@ const TASK = [
   '- peopleDirection: if usesPeople, one sentence on what kind of people (consistent with the research\'s audience); otherwise null.',
   // El sistema visual se le MUESTRA al usuario (panel de la vista nueva). Medido 2026-10-20: de las
   // 3 últimas sesiones, 1 vino en inglés y 2 en español — dependía del sorteo.
+  '- graphicKit: the shared graphic language of the whole landing, derived from the palette and the niche: iconStyle, container, seal and lightAccent. It is a STYLE, not a list of elements to place: each section uses it only where its wireframe asks for icons, containers or a seal.',
   '- Write typography, photography, artDirection and peopleDirection in Spanish (Peru): the user reads them.',
   '- testimonials: ONLY testimonials that appear LITERALLY in the research, copied verbatim (name and city only if written there, else null). If there are none, return an empty array. Never write one.',
 ].join('\n')

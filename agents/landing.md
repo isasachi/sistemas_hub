@@ -61,6 +61,29 @@
 > no aprobadas. Sin Gemini la puerta queda "no se pudo revisar" y la sección se entrega y cobra como
 > antes. Si la puerta empieza a rechazar de golpe, mirá el saldo de Google antes que el prompt.
 
+> 🟢 **DOS DIRECTORES: `personalidad` (producción desde el 2026-12-13, decisión del dueño tras el A/B
+> de abajo) y `previo` (el control del probe; no se borra) — fase 4.** `ESTILO_DIRECTOR` (`section.ts`)
+> elige. `personalidad`:
+> `iconSubject` por texto (schema `SectionDesignIconosOutSchema`, la regla EN el campo; "any icon
+> depicts…" salió de `composition` para que no solapen), el kit gráfico del análisis
+> (`graphicKit`: estilo de ícono, contenedor, sello, luz), la `RECETA` de titular en la tarea (sin "usa
+> solo el texto necesario"), la `ACLARACION_SISTEMA` al final del system prompt literal, el filtro de
+> confianza que deja la frase si un texto la respalda, y `validate` que exige ≥3 íconos concretos en
+> `SECCIONES_CON_ICONOS`. Los íconos van a la imagen en su bloque (`bloqueIconos`), por ROL y no por
+> texto. Lo guardado tolera las sesiones viejas (`graphicKit` e `iconSubject` en null por defecto):
+> sin eso `landings-db` les borraba el sistema visual. El análisis genera el kit para los dos (al
+> `previo` no le llega).
+>
+> **A/B fase 5 (`probe-landing-ab.ts <out> 5`, 2026-12-13):** Vitella, Hero/Beneficios/Oferta, 3
+> diseños nuevos por director y sección, cada uno pintado por sunburst y por pro forzados, sin regla
+> (36 imágenes, todos los diseños por `gpt-5.6-sol`). Errores de texto (puerta): previo-sunburst 0/9,
+> **previo-pro 3/9 (6)**, personalidad-sunburst 0/9, **personalidad-pro 1/9 (1)**. Íconos concretos
+> por diseño: 0 contra 2,7 (Oferta 2: su wireframe no los pide). Preferencia en las grillas a ciegas
+> de sunburst: personalidad en **9 de 9** (juez: el agente que escribió la receta, así que no es un
+> ciego perfecto; la elección humana sigue pendiente). Visto en pro: un envase de personalidad salió
+> con la etiqueta SIMPLIFICADA (solo "complejo linfático") y la puerta no lo marcó — compara lo que
+> se lee, no lo que FALTA; es un hueco conocido.
+
 > 🟡 **EL CABLEADO DE MODELOS DE ESTE DOC QUEDÓ VIEJO EL 2026-09-17.** Todo el hub pasó a los DOS
 > SDK directos y KIE quedó SOLO para el render de video con Grok. Donde abajo diga `preferGemini`,
 > `viaDirecta`, `GEMINI_VIA`/`IMAGE_VIA`/`LLM_PROVIDER`, `gpt-4o-mini`, `gpt-image-2` o

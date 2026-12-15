@@ -88,6 +88,20 @@ export function completeInputs(d: InputsDraft): LandingInputs | null {
  * `peopleDirection`: si la dirección de arte usa personas, cómo son (sin una cara fija: cada sección
  * las decide su art direction).
  */
+/**
+ * El KIT GRÁFICO de la landing (2026-12-13, plan "director con personalidad"): el lenguaje compartido de
+ * íconos, contenedores, sello y luz. Reemplaza al `graphicResources` que se borró en octubre por meter
+ * tarjetas y sellos en todo: éste es solo un ESTILO, y cada sección lo usa donde su wireframe lo pide.
+ * Lo lee solo el director "personalidad".
+ */
+export const GraphicKitSchema = z.object({
+  iconStyle: z.string().describe('How every icon of this landing is drawn (line/fill, stroke weight, corners, color from the palette), in one sentence, in English.'),
+  container: z.string().describe('The single container shape used for icons, benefit items and tags (material, shape, color), in one sentence, in English.'),
+  seal: z.string().describe('How a seal or tag looks when a section carries one with a user fact, in one sentence, in English.'),
+  lightAccent: z.string().describe('The recurring light/atmosphere accent tied to the product benefit (e.g. how highlights, particles or glows behave), in one sentence, in English.'),
+})
+export type GraphicKit = z.infer<typeof GraphicKitSchema>
+
 export const AnalysisOutSchema = z.object({
   niche: NicheSchema,
   productForm: z.string(),
@@ -97,11 +111,15 @@ export const AnalysisOutSchema = z.object({
   artDirection: z.string(),
   usesPeople: z.boolean(),
   peopleDirection: z.string().nullable(),
+  graphicKit: GraphicKitSchema,
   testimonials: z.array(z.object({ name: z.string().nullable(), city: z.string().nullable(), text: z.string() })),
 })
 export type AnalysisOut = z.infer<typeof AnalysisOutSchema>
 
-export const VisualSystemSchema = AnalysisOutSchema.omit({ testimonials: true })
+// Lo GUARDADO tolera las sesiones de antes del kit: sin esto no pasarían el schema y `landings-db`
+// les borraría el sistema visual entero.
+export const VisualSystemSchema = AnalysisOutSchema.omit({ testimonials: true, graphicKit: true })
+  .extend({ graphicKit: GraphicKitSchema.nullable().default(null) })
 export type VisualSystem = z.infer<typeof VisualSystemSchema>
 
 export const TestimonialSchema = z.object({ name: z.string().nullable(), city: z.string().nullable(), text: z.string() })
@@ -120,7 +138,25 @@ export const SectionDesignOutSchema = z.object({
   usesPerson: z.boolean(),
   texts: z.array(z.object({ role: z.string(), text: z.string() })),
 })
-export type SectionDesign = z.infer<typeof SectionDesignOutSchema>
+
+/**
+ * El del director "personalidad" (2026-12-13): cada texto declara el ícono que lo acompaña. La regla
+ * va EN el campo (ley del repo: una regla lejos de su campo es una sugerencia), y el ícono vive SOLO
+ * acá —se borró "any icon depicts…" de `composition`— para que el campo nuevo no solape y vuelva vacío.
+ */
+export const SectionDesignIconosOutSchema = SectionDesignOutSchema.extend({
+  texts: z.array(z.object({
+    role: z.string(),
+    text: z.string(),
+    iconSubject: z.string().nullable().describe('For a benefit, step, reason or ingredient text: the CONCRETE object its pictogram draws, specific to this product and to what the text says, in English. Never a generic symbol (a check, a star, a circle, a dot, a heart). null for headlines, subheadlines and any text without an icon.'),
+  })),
+})
+
+/** Lo guardado: los diseños de antes de los íconos no traen `iconSubject`, y no por eso se borran. */
+export const SectionDesignSchema = SectionDesignOutSchema.extend({
+  texts: z.array(z.object({ role: z.string(), text: z.string(), iconSubject: z.string().nullable().default(null) })),
+})
+export type SectionDesign = z.infer<typeof SectionDesignSchema>
 
 // ─── Sesión ──────────────────────────────────────────────────────────────────
 
@@ -152,7 +188,7 @@ export const LandingSessionSchema = z.object({
    * El diseño con que se pintó cada sección (director de arte). `.default({})`: las sesiones guardadas
    * antes del director no lo traen (traen `copies`, que el parse descarta). No viaja a ningún modelo.
    */
-  designs: z.partialRecord(SectionIdSchema, SectionDesignOutSchema).default({}),
+  designs: z.partialRecord(SectionIdSchema, SectionDesignSchema).default({}),
   sections: z.partialRecord(SectionIdSchema, SectionStateSchema),
   current: SectionIdSchema.nullable(),
 })

@@ -11,7 +11,7 @@
 //
 // Se mide contra el texto normalizado (minúsculas, sin tildes). Falla CERRADO: ante la duda, el
 // término se marca y el caller reintenta o lo quita — nunca se publica un claim sin respaldo.
-import type { LandingInputs, SectionDesign, Testimonial } from './schemas'
+import type { LandingInputs, Testimonial } from './schemas'
 
 export const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
@@ -70,12 +70,12 @@ export function unsupported(text: string, source: string): string[] {
   return out
 }
 
-export function verifyTexts(texts: SectionDesign['texts'], source: string): Violation[] {
+export function verifyTexts(texts: { text: string }[], source: string): Violation[] {
   return texts.flatMap((t, i) => unsupported(t.text, source).map((token) => ({ field: `texts.${i}`, token })))
 }
 
 /** Último recurso de `verifyTexts`: fuera las líneas sin respaldo. */
-export function stripUnsupportedTexts(texts: SectionDesign['texts'], source: string): SectionDesign['texts'] {
+export function stripUnsupportedTexts<T extends { text: string }>(texts: T[], source: string): T[] {
   return texts.filter((t) => t.text.trim() && unsupported(t.text, source).length === 0)
 }
 

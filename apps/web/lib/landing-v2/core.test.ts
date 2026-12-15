@@ -10,7 +10,7 @@ vi.mock('./quota', () => ({ gate: vi.fn(), record: vi.fn(), sectionKind: (id: st
 import { SECTION_IDS, SECTIONS, inSkeletonOrder } from './catalog'
 import { approveSection, changesAnalysis, getNextSection, sectionSupport } from './flow'
 import { emptySession, LandingSessionSchema, missingInputs, type LandingInputs, type LandingSession, type SectionDesign } from './schemas'
-import { buildDirectedPrompt, designTexts, generateSection, sinComillas, sinConfianzaInventada } from './section'
+import { buildDirectedPrompt, cleanDesign, designTexts, generateSection, iconoConcreto, sinComillas, sinConfianzaInventada } from './section'
 import { sourceText, stripUnsupportedTexts, unsupported, verifyTexts } from './verify-copy'
 
 const inputs: LandingInputs = {
@@ -91,10 +91,10 @@ describe('verificador de textos', () => {
   })
 })
 
-const vs = { niche: 'health' as const, productForm: 'frasco', palette: [], typography: 't', photography: 'p', artDirection: 'a', usesPeople: true, peopleDirection: 'mujeres de 30-45' }
+const vs = { niche: 'health' as const, productForm: 'frasco', palette: [], typography: 't', photography: 'p', artDirection: 'a', usesPeople: true, peopleDirection: 'mujeres de 30-45', graphicKit: null }
 
 describe('prompt de imagen del director', () => {
-  const design: SectionDesign = { visualConcept: 'concept', composition: 'comp', usesPerson: false, texts: [{ role: 'headline', text: 'Elige tu pack' }] }
+  const design: SectionDesign = { visualConcept: 'concept', composition: 'comp', usesPerson: false, texts: [{ role: 'headline', text: 'Elige tu pack', iconSubject: null }] }
   const s = session({ visualSystem: vs })
   it('los precios los pone el código desde los datos del usuario, solo en las secciones de oferta', () => {
     const t = designTexts('offer_pricing', design, s, inputs).join('\n')
@@ -118,9 +118,41 @@ describe('prompt de imagen del director', () => {
     expect(p).not.toMatch(/wireframe/i)
     expect(buildDirectedPrompt({ id: 'hero', design: { ...design, usesPerson: true }, s, inputs, vs, style: null, proof: [] })).not.toContain('Do not show any person.')
   })
+  it('los íconos van en su bloque, por ROL y no por texto, y sin íconos no hay bloque', () => {
+    expect(buildDirectedPrompt({ id: 'hero', design, s, inputs, vs, style: null, proof: [] })).not.toContain('ICONS')
+    const conIconos: SectionDesign = { ...design, texts: [...design.texts, { role: 'benefit_1', text: 'Piernas menos pesadas', iconSubject: 'a light feather over a calf' }] }
+    const kit = { iconStyle: 'thin violet line icons', container: 'frosted glass circle', seal: 's', lightAccent: 'l' }
+    const p = buildDirectedPrompt({ id: 'immediate_benefits', design: conIconos, s, inputs, vs: { ...vs, graphicKit: kit }, style: null, proof: [] })
+    expect(p).toContain('- next to BENEFIT_1: a light feather over a calf')
+    expect(p).toContain('frosted glass circle')
+    expect(p).not.toContain('next to "Piernas')
+  })
   it('la composición no puede planear elementos de confianza sin texto (el modelo de imagen los inventa)', () => {
     const b = 'The structure begins with a subtle trust bar. Bold headline left. The bottom closes with sleek micro-trust icons without buttons.'
     expect(sinConfianzaInventada(b)).toBe('Bold headline left.')
+  })
+})
+
+describe('sesiones guardadas antes del kit y los íconos', () => {
+  it('pasan el schema sin perder el sistema visual ni los diseños', () => {
+    const vieja = { ...emptySession('x', 'wizard'), visualSystem: { niche: 'health', productForm: 'f', palette: [], typography: 't', photography: 'p', artDirection: 'a', usesPeople: false, peopleDirection: null }, designs: { hero: { visualConcept: 'c', composition: 'k', usesPerson: false, texts: [{ role: 'headline', text: 'Hola' }] } } }
+    const r = LandingSessionSchema.parse(vieja)
+    expect(r.visualSystem?.graphicKit).toBeNull()
+    expect(r.designs.hero?.texts[0].iconSubject).toBeNull()
+  })
+})
+
+describe('director "personalidad"', () => {
+  it('un ícono genérico no cuenta; uno concreto sí', () => {
+    for (const g of ['a check', 'star', 'A simple circle.', 'heart', null, '']) expect(iconoConcreto(g)).toBe(false)
+    expect(iconoConcreto('a burdock leaf over a water drop')).toBe(true)
+  })
+  it('el plan de confianza se queda solo si un texto lo respalda (y el previo lo borra siempre)', () => {
+    const d: SectionDesign = { visualConcept: 'c', composition: 'Big headline. A trust strip at the bottom.', usesPerson: false, texts: [{ role: 'trust_strip', text: 'Pago contra entrega', iconSubject: null }] }
+    const src = 'pago contra entrega'
+    expect(cleanDesign(d, src, 'personalidad').composition).toContain('trust strip')
+    expect(cleanDesign(d, src, 'previo').composition).toBe('Big headline.')
+    expect(cleanDesign({ ...d, texts: [] }, src, 'personalidad').composition).toBe('Big headline.')
   })
 })
 
@@ -130,7 +162,7 @@ describe('generateSection', () => {
     const { imagen } = await import('@/lib/ai-sdk')
     const { fetchAsBase64, uploadToStorage } = await import('@/lib/storage')
     const sharp = (await import('sharp')).default
-    const design: SectionDesign = { visualConcept: 'c', composition: 'Bold "Hola" headline.', usesPerson: true, texts: [{ role: 'headline', text: 'Alivio para tus rodillas' }, { role: 'badge', text: 'Envío gratis' }] }
+    const design: SectionDesign = { visualConcept: 'c', composition: 'Bold "Hola" headline.', usesPerson: true, texts: [{ role: 'headline', text: 'Alivio para tus rodillas', iconSubject: null }, { role: 'badge', text: 'Envío gratis', iconSubject: null }] }
     vi.mocked(structured).mockResolvedValue({ output: design, model: 'gpt-5.5' })
     vi.mocked(fetchAsBase64).mockResolvedValue({ data: 'aGk=', mimeType: 'image/png' })
     const png = await sharp({ create: { width: 864, height: 1536, channels: 3, background: '#fff' } }).png().toBuffer()
@@ -142,6 +174,8 @@ describe('generateSection', () => {
 
     expect(vi.mocked(structured).mock.calls[0][0]).toMatchObject({ models: ['director', 'respaldo'], name: 'landing_v2_section_design' })
     expect(out.designs.hero).toEqual({ visualConcept: 'c', composition: 'Bold headline.', usesPerson: true, texts: [design.texts[0]] })
+    // Producción va con el director "personalidad" (A/B fase 5): receta en la tarea.
+    expect(JSON.stringify(vi.mocked(structured).mock.calls[0][0].content)).toContain('RECIPE')
     expect(out.sections.hero?.versions[0]).toMatchObject({ imageUrl: 'https://x/hero.jpg', model: 'gpt-image-2.5-sunburst' })
     // Sin la regla de idioma, con respaldo pro y un dialecto por modelo (A/B fase 0, 2026-12-13).
     const pedido = vi.mocked(imagen).mock.calls[0][0]
