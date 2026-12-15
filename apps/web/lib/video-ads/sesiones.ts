@@ -9,7 +9,7 @@
 import { fotoPropia } from '@ph/shared'
 import type { ClipPlan, MetaVideo, VideoCuenta, VideoEntrada, VideoSesion } from '@/lib/client/ports/video'
 import { getFichaRow, toFicha } from '@/lib/fichas/db'
-import { createSignedUpload, storagePublicUrl } from '@/lib/storage'
+import { createSignedUpload, fetchAsBuffer, storagePublicUrl } from '@/lib/storage'
 import { getKieKey } from '@/lib/user-settings'
 import { applyScriptEdits, AdaptedScriptSchema } from './adapt'
 import { generarLotes, rehacerLote, mensajeDe } from './motor'
@@ -20,6 +20,9 @@ import {
 import { aVideoSesion, clipsDelPlan, edicionesDe, estadoDe, renderLanzadoEn } from './sesion-vista'
 import { claveDelUnido, hayRecortes, MontajeSchema, montajePorDefecto, validarMontaje, type Segmento } from './montaje'
 import type { ClipListo } from './concat'
+import type { ForensicReport } from './forensic'
+import { archivoPlantillaVideo } from './plantillas-db'
+import { plantillaVideoDe } from './plantillas'
 
 export class VideoError extends Error {
   constructor(message: string, readonly status = 400) {
@@ -109,6 +112,52 @@ export async function prepararReferencia(
 ): Promise<{ sesion: VideoSesion; subida: { signedUrl: string; publicUrl: string } }> {
   if (!VIDEOS.includes(a.mimeType)) throw new VideoError('Ese archivo no es un video que podamos leer. Súbelo en MP4, MOV o WEBM.')
   if (a.meta && a.meta.ancho > a.meta.alto) throw new VideoError('El video es horizontal. Sube una referencia vertical (9:16), como las de TikTok o Reels.')
+  const row = await sesionParaReferencia(ctx, a)
+  const subida = await createSignedUpload(row.id, 'reference-video', a.mimeType)
+  return { sesion: await vista(row, ctx.userId), subida }
+}
+
+/**
+ * Una PLANTILLA del catálogo como referencia (2026-12-15): la sesión arranca con el video y su
+ * desglose ya hechos (`scripts/generar-plantillas-video.ts`), así que no se analiza ni se paga el
+ * forense. Mismas reglas de base que `prepararReferencia`. Si la foto del personaje ya estaba, arranca
+ * su avatar, que es lo que hace el análisis al terminar.
+ */
+export async function usarPlantilla(
+  ctx: Ctx,
+  a: { fichaId: string; base: string | null; plantillaId: string; entrada: VideoEntrada },
+): Promise<VideoSesion> {
+  const p = plantillaVideoDe(a.plantillaId)
+  if (!p) throw new VideoError('Esa plantilla ya no existe. Elige otra.', 404)
+  const forense = await leerForense(archivoPlantillaVideo(p.id, 'forense.json'))
+  const row = await sesionParaReferencia(ctx, {
+    ...a, nombre: p.nombreReferencia,
+    meta: { duracionSeg: forense.duracionTotalSeg, ancho: 720, alto: 1280 },
+  })
+  await actualizarSesion(row.id, {
+    reference_video_url: archivoPlantillaVideo(p.id, 'mp4'),
+    forensic_analysis: forense,
+    analisis_estado: 'lista', analisis_desde: new Date().toISOString(), analisis_error: null,
+  })
+  if (row.character_url) await ctx.lanzar({ tipo: 'avatar', id: row.id }).catch((e) => console.error('[video] no se pudo lanzar el avatar', e))
+  return obtener(ctx, row.id)
+}
+
+async function leerForense(url: string): Promise<ForensicReport> {
+  try {
+    const { buffer } = await fetchAsBuffer(url)
+    return JSON.parse(buffer.toString('utf-8')) as ForensicReport
+  } catch (e) {
+    console.error('[video] no se pudo leer el desglose de la plantilla', url, e)
+    throw new VideoError('Esa plantilla no está disponible ahora. Elige otra o sube tu referencia.', 503)
+  }
+}
+
+/** La sesión que recibe una referencia nueva: la base sin renderizar se reusa; si no, una nueva que hereda. */
+async function sesionParaReferencia(
+  ctx: Ctx,
+  a: { fichaId: string; base: string | null; nombre: string; meta: MetaVideo | null; entrada: VideoEntrada },
+): Promise<SesionRow> {
   const fichaRow = await getFichaRow(a.fichaId, ctx.userId)
   if (!fichaRow) throw new VideoError('No encontramos esa ficha. Elige otra en la barra de arriba.', 404)
   const ficha = toFicha(fichaRow)
@@ -147,8 +196,7 @@ export async function prepararReferencia(
       : {}
     row = await crearSesionRow({ ...comun, ...hereda, user_id: ctx.userId, ficha_id: a.fichaId })
   }
-  const subida = await createSignedUpload(row.id, 'reference-video', a.mimeType)
-  return { sesion: await vista(row, ctx.userId), subida }
+  return row
 }
 
 /** La URL que se aceptan como subida: del bucket y de la carpeta de ESTA sesión. */

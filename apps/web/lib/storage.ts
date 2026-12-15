@@ -23,6 +23,7 @@ const EXT: Record<string, string> = {
   'video/mp4': 'mp4',
   'video/quicktime': 'mov',
   'video/webm': 'webm',
+  'application/json': 'json',
 }
 
 function mimeToExt(mime: string): string {

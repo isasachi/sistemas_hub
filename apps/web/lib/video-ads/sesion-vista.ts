@@ -169,7 +169,8 @@ export function aVideoSesion(row: SesionRow, ficha: FichaParaVideo, ahora = Date
       nombre: row.reference_name ?? 'Video de referencia',
       duracionSeg: Math.round(row.forensic_analysis?.duracionTotalSeg ?? meta?.duracionSeg ?? 0),
       orientacion: meta && meta.ancho > meta.alto ? 'horizontal' : 'vertical',
-      posterUrl: null,
+      // Las plantillas del catálogo traen su póster al lado del video (`plantillas-db.ts`).
+      posterUrl: row.reference_video_url?.includes('/video-plantillas/') ? row.reference_video_url.replace(/\.mp4(\?|$)/, '.jpg$1') : null,
       analisis,
     }
   }

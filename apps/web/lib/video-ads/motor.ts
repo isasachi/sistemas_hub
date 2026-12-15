@@ -15,8 +15,8 @@ import { fetchAsBase64, headStorageFile, PayloadTooLargeError, uploadToStorage }
 import { imagen } from '@/lib/ai-sdk'
 import { NANO_BANANA_PRO } from '@/lib/modelos'
 import { checkGenQuota, recordGenQuota } from '@/lib/gen-quota'
-import { repairCutTiming, normalizarCamara, normalizarHechos, MIN_VISIBLE_SEG } from './forensic'
-import { callVideoAds, forenseCrudo } from './llm'
+import { repairCutTiming, normalizarCamara, normalizarHechos, MIN_VISIBLE_SEG, type ForensicReport } from './forensic'
+import { callVideoAds, forenseCrudo, type VideoInline } from './llm'
 import { CharacterIdentityOut, SlotValuesOut, TemplateDraftOut } from './schemas-out'
 import { correccionDeFugas } from './autonomo'
 import { MAX_VIDEO_MB } from './limits'
@@ -61,6 +61,51 @@ const FORENSE_REINTENTOS = 1
 // El análisis forense NO pasa por `callStructured`: su respaldo es un modelo de texto que no
 // procesa video, así que no hay a qué caer. Va directo a Gemini, sin respaldo.
 /**
+ * El DESGLOSE de un video ya bajado: el forense (con su reintento si sale con defectos) y las
+ * reparaciones que corren sobre él. Sin sesión ni cuota: lo usan `analizarReferencia` y el generador de
+ * las plantillas del catálogo (`scripts/generar-plantillas-video.ts`), que desglosa cada video UNA vez.
+ */
+export async function desglosarVideo(video: VideoInline, quien: string): Promise<ForensicReport> {
+  // El system prompt es el del VIDEO, no el default de `lib/gemini` (el motor de anuncios
+  // ESTÁTICOS, que ordena declarar si el producto flota). El forense mira un video: esa orden le
+  // contamina los campos de coreografía ("El producto no está flotando." en seis accionVisual).
+  // El forense es ESTOCÁSTICO y un sorteo con defecto estructural cuesta un render entero con la
+  // key del usuario. Se vuelve a tirar UNA vez y se conserva el sorteo con menos defectos.
+  let analysis = normalizarCamara(await forenseCrudo(video))
+  let defectos = defectosDelForense(analysis)
+  for (let i = 0; i < FORENSE_REINTENTOS && defectos.length; i++) {
+    console.warn(`[video-ads/analyze-reference] ${quien}: forense con defectos estructurales, se vuelve a tirar:`, defectos)
+    const otro = normalizarCamara(await forenseCrudo(video))
+    const otros = defectosDelForense(otro)
+    if (otros.length < defectos.length) { analysis = otro; defectos = otros }
+  }
+  if (defectos.length) console.warn(`[video-ads/analyze-reference] ${quien}: se persiste con defectos:`, defectos)
+  // Los defectos se calculan sobre la respuesta CRUDA para que una mano contradictoria provoque
+  // el reintento. Si ambos sorteos fallan, en cada selfie la evidencia física inequívoca corrige
+  // el rótulo, y el resumen global se deriva de los cortes corregidos.
+  analysis = normalizarManosDeCamara(analysis)
+
+  // El modelo estima mal el conteo (reportó 562 sobre un guión de 776) y ese número es la
+  // referencia contra la que se mide si el guión adaptado se fue de largo. Se cuenta acá.
+  analysis.caracteresGuion = analysis.guionOriginal.length
+
+  // Se repara ACÁ y se persiste ya reparado: la duración de cada corte es la columna vertebral de
+  // todo lo que sigue (la plantilla la copia, el guión la hereda, y termina siendo los segundos
+  // que se le piden a KIE). Los hechos con tiempo se ordenan, se ajustan a la ventana del corte y
+  // se cubren los huecos con el último estado declarado (`normalizarHechos`).
+  const { report: normalizado, rellenos } = normalizarHechos(analysis)
+  if (rellenos.length) console.warn(`[video-ads/analyze-reference] ${quien}: el forense dejó tramos sin hecho, rellenados con el último estado:`, rellenos)
+  const { report: reparado, ajustes } = repairCutTiming(normalizado, MIN_VISIBLE_SEG)
+  if (ajustes.length)
+    console.warn(
+      `[video-ads/analyze-reference] ${quien}: ${ajustes.length} cortes con diálogo indecible en su duración, recronometrados:`,
+      ajustes.map((a) => `corte ${a.n}: ${a.de.toFixed(1)}s → ${a.a.toFixed(1)}s`),
+    )
+
+  return reparado
+}
+
+/**
  * `leerUrl` se resuelve DESPUÉS de la cuota y de la sesión, en el mismo orden que la ruta leía su
  * cuerpo (la ruta valida el JSON ahí; un workflow pasa la URL ya guardada).
  */
@@ -87,41 +132,7 @@ export async function analizarReferencia(id: string, userId: string | null, leer
     // entero en memoria y el base64 lo infla ~33%.
     const inline = await fetchAsBase64(videoUrl, MAX_VIDEO_MB * 1024 * 1024)
     const video = { data: Buffer.from(inline.data, 'base64'), mediaType: inline.mimeType }
-    // El system prompt es el del VIDEO, no el default de `lib/gemini` (el motor de anuncios
-    // ESTÁTICOS, que ordena declarar si el producto flota). El forense mira un video: esa orden le
-    // contamina los campos de coreografía ("El producto no está flotando." en seis accionVisual).
-    // El forense es ESTOCÁSTICO y un sorteo con defecto estructural cuesta un render entero con la
-    // key del usuario. Se vuelve a tirar UNA vez y se conserva el sorteo con menos defectos.
-    let analysis = normalizarCamara(await forenseCrudo(video))
-    let defectos = defectosDelForense(analysis)
-    for (let i = 0; i < FORENSE_REINTENTOS && defectos.length; i++) {
-      console.warn(`[video-ads/analyze-reference] sesión ${id}: forense con defectos estructurales, se vuelve a tirar:`, defectos)
-      const otro = normalizarCamara(await forenseCrudo(video))
-      const otros = defectosDelForense(otro)
-      if (otros.length < defectos.length) { analysis = otro; defectos = otros }
-    }
-    if (defectos.length) console.warn(`[video-ads/analyze-reference] sesión ${id}: se persiste con defectos:`, defectos)
-    // Los defectos se calculan sobre la respuesta CRUDA para que una mano contradictoria provoque
-    // el reintento. Si ambos sorteos fallan, en cada selfie la evidencia física inequívoca corrige
-    // el rótulo, y el resumen global se deriva de los cortes corregidos.
-    analysis = normalizarManosDeCamara(analysis)
-
-    // El modelo estima mal el conteo (reportó 562 sobre un guión de 776) y ese número es la
-    // referencia contra la que se mide si el guión adaptado se fue de largo. Se cuenta acá.
-    analysis.caracteresGuion = analysis.guionOriginal.length
-
-    // Se repara ACÁ y se persiste ya reparado: la duración de cada corte es la columna vertebral de
-    // todo lo que sigue (la plantilla la copia, el guión la hereda, y termina siendo los segundos
-    // que se le piden a KIE). Los hechos con tiempo se ordenan, se ajustan a la ventana del corte y
-    // se cubren los huecos con el último estado declarado (`normalizarHechos`).
-    const { report: normalizado, rellenos } = normalizarHechos(analysis)
-    if (rellenos.length) console.warn(`[video-ads/analyze-reference] sesión ${id}: el forense dejó tramos sin hecho, rellenados con el último estado:`, rellenos)
-    const { report: reparado, ajustes } = repairCutTiming(normalizado, MIN_VISIBLE_SEG)
-    if (ajustes.length)
-      console.warn(
-        `[video-ads/analyze-reference] sesión ${id}: ${ajustes.length} cortes con diálogo indecible en su duración, recronometrados:`,
-        ajustes.map((a) => `corte ${a.n}: ${a.de.toFixed(1)}s → ${a.a.toFixed(1)}s`),
-      )
+    const reparado = await desglosarVideo(video, `sesión ${id}`)
 
     await updateVideoSession(id, {
       step: STEP.PRODUCT,

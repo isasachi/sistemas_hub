@@ -10,6 +10,26 @@
 
 🟢 **LA VISTA NUEVA (2026-10-19) corre sobre el MISMO motor.** La lógica de las rutas `sessions/[id]/*` (forense, personaje, plantilla, guion, render, sondeo, re-render) se MOVIÓ sin cambios a `lib/video-ads/motor.ts`: las rutas viejas la llaman (y sus tests siguen cuidando los lotes pagados) y la vista nueva la corre en workflows (`lib/video-ads/workflows/`, rutas `videos/*`). Lo nuevo vive en `sesiones.ts` (reglas de cada acción), `sesion-vista.ts` (la fila → lo que lee la vista; puro, con tests) y `producto.ts` (el escaneo del producto, ahora desde la foto propia de la ficha). Decisiones del dueño del 2026-10-19: sin cuota de video en la vista (no existe desde el 2026-09-07); solo lo que se DICE es editable (lo que se VE entra en la huella); se puede rehacer un clip listo (otro render en KIE); la foto del personaje se acepta durante el desglose y el avatar se construye al terminar (reclamo atómico `video_reclamar_avatar`); un video nuevo desde uno renderizado hereda el avatar; la adaptación exige la foto del personaje (la FASE 0 la marca crítica) y la foto propia del producto. El transporte de los modelos pasó al AI SDK el 2026-12-11 (ver "La rama por toma", abajo, para el cómo y la medición).
 
+🟢 **PLANTILLAS DE VIDEO (2026-12-15, decisión del dueño: "un sistema de plantillas así como en
+anuncios").** Una plantilla es un VIDEO DE REFERENCIA CURADO, hecho con este mismo pipeline y
+desglosado UNA vez: elegirla arranca la sesión con `reference_video_url` y `forensic_analysis` ya
+puestos (`usarPlantilla` en `sesiones.ts`), sin esperar ni pagar el forense; el storyboard y lo demás
+corren igual que con una referencia subida. Catálogo puro en `plantillas.ts` (5: esqueleto timeline,
+b-roll de producto, producto que habla, UGC, motion graphics, con productos inventados); archivos en
+`ad-uploads/video-plantillas/<id>.{mp4,jpg,forense.json}?v=PLANTILLAS_VIDEO_VERSION`
+(`plantillas-db.ts`). Los genera `scripts/generar-plantillas-video.ts` desde
+`scripts/plantillas-video/guiones.ts`: producto y persona inventados → un ancla por toma
+(nano-banana-2, la primera de cada espacio es el lugar de las demás) → un clip por toma en grok con
+`armarPromptVideo` → `concatenarClips` → póster → `desglosarVideo` (el forense de `analizarReferencia`,
+extraído sin sesión). Reanudable por `estado.json` (un taskId de KIE ya creado está pagado). La key
+de KIE la da `KIE_CUENTA=<userId>`, sin default: pagar con la key de otro no puede ser implícito. Los
+guiones cumplen los verificadores del render por toma (test `plantillas.test.ts`). ⚠️ **El video de una
+plantilla tiene que quedar bajo `MAX_VIDEO_MB` (14)**: el storyboard lee la referencia INLINE con ese
+tope y una plantilla más pesada fallaría recién al adaptar. Medido: el UGC de 4 clips pegados salió de
+19,2 MB; el generador recomprime con h264 crf 26 si pasa de 12 MB (quedó en 5,2 MB). Generadas el
+2026-12-15 con la key de KIE de la cuenta que el dueño autorizó: 21 renders (uno falló con "Internal
+Error" de KIE y se rehízo); 4 cortes por plantilla en el desglose.
+
 🟢 **LA FOTO DEL PERSONAJE ES OPCIONAL (2026-12-11, decisión del dueño).** Sin foto, el avatar se
 construye AL ADAPTAR (no al terminar el desglose: una foto que llegue después lo dejaría inservible)
 desde el `sujeto` del forense — `buildIdentityInstruction(…, { sinFoto: true })`, sin part de imagen.

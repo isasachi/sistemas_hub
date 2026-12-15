@@ -11,6 +11,7 @@ import type {
   VideoPort,
   VideoSesion,
 } from "../ports/video";
+import { PLANTILLAS_VIDEO } from "@/lib/video-ads/plantillas";
 import type { HistoryEntry } from "../types";
 import { plural } from "../format";
 import { MAX_VIDEO_MB } from "@/lib/video-ads/limits";
@@ -555,6 +556,32 @@ export const mockVideo: VideoPort = {
       aprobado: false,
       clips: [],
       descargado: false,
+    };
+    sesiones.unshift(s);
+    return materializar(s);
+  },
+
+  async plantillas() {
+    await delay(200);
+    // El simulado no tiene los videos: las tarjetas muestran solo nombre y descripción.
+    return PLANTILLAS_VIDEO.map((p) => ({ id: p.id, nombre: p.nombre, descripcion: p.descripcion, cuando: p.cuando, videoUrl: "", posterUrl: "" }));
+  },
+
+  async usarPlantilla({ fichaId, plantillaId, entrada: e, base }) {
+    await delay(400);
+    const p = PLANTILLAS_VIDEO.find((x) => x.id === plantillaId);
+    if (!p) throw new Error("Esa plantilla ya no existe. Elige otra.");
+    // Ya viene desglosada: el análisis "terminó" hace rato.
+    const referencia = { nombre: p.nombreReferencia, duracionSeg: 20, orientacion: "vertical" as const, cortes: 4, desde: Date.now() - 10 * 60_000 };
+    const prev = base ? sesiones.find((x) => x.id === base) : undefined;
+    if (prev && !prev.aprobado) {
+      Object.assign(prev, { referencia, entrada: { ...e }, plan: null, clips: [], adaptandoDesde: null });
+      return materializar(prev);
+    }
+    const s: Interna = {
+      id: uid("vid"), fichaId, titulo: e.angulo.trim() || "Video sin ángulo", creadaEn: new Date().toISOString(),
+      origen: "referencia", referencia, personaje: prev?.personaje ? { ...prev.personaje } : null,
+      entrada: { ...e }, adaptandoDesde: null, plan: null, aprobado: false, clips: [], descargado: false,
     };
     sesiones.unshift(s);
     return materializar(s);

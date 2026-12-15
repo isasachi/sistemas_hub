@@ -15,6 +15,7 @@ import { Clips, ClipsSkeleton } from "./Clips";
 import { Editor } from "./Editor";
 import { PersonajeCard, ReferenciaCard } from "./PanelCards";
 import { PlanRender } from "./PlanRender";
+import { SelectorPlantillaVideo } from "./SelectorPlantillaVideo";
 import { bajar, enCurso, leerMeta, renderLanzado } from "./util";
 
 const TITULO = "Generador de video ads";
@@ -164,6 +165,7 @@ export function VideoView() {
   const set = (patch: Partial<VideoEntrada>) => setEntrada((e) => ({ ...e, ...patch }));
 
   const cuenta = useAsync(() => port.cuenta(), [port, pulse]);
+  const plantillas = useAsync(() => port.plantillas(), [port]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const historial = useAsync(() => port.history.list("ficha", fichaId), [port, fichaId, pulse, visible?.id], { enabled: !!fichaId });
 
@@ -179,6 +181,13 @@ export function VideoView() {
     const s = await port.subirReferencia({ fichaId, file, meta, entrada, base: visible?.id ?? null });
     ticket.current++;
     aplicar(s);
+  });
+  const elegirPlantilla = useAction(async (plantillaId: string) => {
+    if (!fichaId) throw new Error("Falta la ficha del producto. Crea una ficha y vuelve a elegir la plantilla.");
+    const s = await port.usarPlantilla({ fichaId, plantillaId, entrada, base: visible?.id ?? null });
+    ticket.current++;
+    aplicar(s);
+    return s;
   });
   const subirPersonaje = useAction(async (file: File) => {
     if (!visible) return;
@@ -252,6 +261,14 @@ export function VideoView() {
           busy={subirRef.pending}
           disabled={!fichaId || visible?.estado === "adaptando"}
           onFile={(f) => void subirRef.run(f)}
+        />
+        <SelectorPlantillaVideo
+          block
+          plantillas={plantillas.data}
+          busy={elegirPlantilla.pending}
+          error={elegirPlantilla.error}
+          disabled={!fichaId || visible?.estado === "adaptando" || subirRef.pending}
+          onElegir={elegirPlantilla.run}
         />
         {subirRef.error && (
           <StatusLine tone="danger" size="small">
@@ -373,7 +390,22 @@ export function VideoView() {
       </div>
     );
   } else if (!visible) {
-    cuerpo = <SinReferencia onFile={(f) => void subirRef.run(f)} busy={subirRef.pending} error={subirRef.error} />;
+    cuerpo = (
+      <SinReferencia
+        onFile={(f) => void subirRef.run(f)}
+        busy={subirRef.pending}
+        error={subirRef.error}
+        plantilla={
+          <SelectorPlantillaVideo
+            plantillas={plantillas.data}
+            busy={elegirPlantilla.pending}
+            error={elegirPlantilla.error}
+            disabled={!fichaId || subirRef.pending}
+            onElegir={elegirPlantilla.run}
+          />
+        }
+      />
+    );
   } else if (visible.estado === "analizando") {
     const a = visible.referencia?.analisis;
     cuerpo = (
@@ -482,10 +514,10 @@ export function VideoView() {
 
 // ── Estados previos al plan ─────────────────────────────────────────
 
-function SinReferencia({ onFile, busy, error }: { onFile: (f: File) => void; busy: boolean; error: string | null }) {
+function SinReferencia({ onFile, busy, error, plantilla }: { onFile: (f: File) => void; busy: boolean; error: string | null; plantilla: ReactNode }) {
   const input = useRef<HTMLInputElement>(null);
   const pasos = [
-    ["Sube la referencia", "Un video vertical que ya funciona. Lo desglosamos corte por corte: qué se ve, qué se dice y cuánto dura cada toma."],
+    ["Sube la referencia o elige una plantilla", "Un video vertical que ya funciona, o uno de los formatos del equipo. Lo desglosamos corte por corte: qué se ve, qué se dice y cuánto dura cada toma."],
     ["Escribe el ángulo y, si quieres, sube el personaje", "El guion conserva la estructura del original y cuenta tu producto con tu ángulo."],
     ["Revisa el plan y apruébalo", "Es el único paso que gasta: los clips se renderizan en tu cuenta de KIE."],
   ] as const;
@@ -497,6 +529,7 @@ function SinReferencia({ onFile, busy, error }: { onFile: (f: File) => void; bus
           <Button variant="secondary" size="lg" icon={<Upload className="h-4 w-4" aria-hidden />} onClick={() => input.current?.click()} loading={busy}>
             Subir video de referencia
           </Button>
+          {plantilla}
           <input
             ref={input}
             type="file"

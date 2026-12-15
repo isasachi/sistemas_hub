@@ -126,3 +126,13 @@ describe('personaje sin foto', () => {
     expect(s.personaje?.avatar.estado).toBe('construyendo')
   })
 })
+
+describe('referencia de una plantilla del catálogo', () => {
+  it('trae su póster al lado del video; una subida propia no', () => {
+    const url = 'https://x.supabase.co/storage/v1/object/public/ad-uploads/video-plantillas/ugc.mp4?v=2026-12-15'
+    const s = aVideoSesion(fila({ reference_video_url: url, reference_name: 'Plantilla · UGC', forensic_analysis: forense, analisis_estado: 'lista' }), { tieneFoto: true }, AHORA)
+    expect(s.referencia?.posterUrl).toBe('https://x.supabase.co/storage/v1/object/public/ad-uploads/video-plantillas/ugc.jpg?v=2026-12-15')
+    const propia = aVideoSesion(fila({ reference_video_url: 'https://x.supabase.co/storage/v1/object/public/ad-uploads/s1/reference-video.mp4', reference_name: 'mio.mp4', forensic_analysis: forense, analisis_estado: 'lista' }), { tieneFoto: true }, AHORA)
+    expect(propia.referencia?.posterUrl).toBeNull()
+  })
+})

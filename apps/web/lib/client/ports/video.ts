@@ -37,6 +37,17 @@ export interface VideoPersonaje {
   avatar: { estado: "construyendo" } | { estado: "listo" } | { estado: "error"; mensaje: string };
 }
 
+/** Una plantilla del catálogo: un video de referencia curado y ya desglosado. */
+export interface PlantillaVideoVista {
+  id: string;
+  nombre: string;
+  descripcion: string;
+  /** Cuándo conviene. */
+  cuando: string;
+  videoUrl: string;
+  posterUrl: string;
+}
+
 /** Lo que el usuario escribe en el panel. El producto sale de la ficha. */
 export interface VideoEntrada {
   /** Reemplaza al ángulo del original y conserva su estructura. */
@@ -197,6 +208,15 @@ export interface VideoPort {
     entrada: VideoEntrada;
     base: string | null;
   }): Promise<VideoSesion>;
+
+  /** El catálogo de plantillas de video del equipo. */
+  plantillas(): Promise<PlantillaVideoVista[]>;
+
+  /**
+   * Usa una plantilla como referencia: arranca con el video ya desglosado (no se espera el análisis).
+   * Mismas reglas de `base` que `subirReferencia`.
+   */
+  usarPlantilla(args: { fichaId: string; plantillaId: string; entrada: VideoEntrada; base: string | null }): Promise<VideoSesion>;
 
   /** Sube la foto del personaje y arranca la construcción del avatar. */
   subirPersonaje(sesionId: string, file: File): Promise<VideoSesion>;

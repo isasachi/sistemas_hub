@@ -1,4 +1,4 @@
-import type { VideoCuenta, VideoPort, VideoSesion } from "../ports/video";
+import type { PlantillaVideoVista, VideoCuenta, VideoPort, VideoSesion } from "../ports/video";
 import type { HistoryEntry } from "../types";
 import { plural } from "../format";
 import { MAX_VIDEO_MB } from "@/lib/video-ads/limits";
@@ -104,6 +104,14 @@ export const httpVideo: VideoPort = {
     });
     await subir(r.subida.signedUrl, file, "El video");
     return sesion(await api<{ sesion: VideoSesion }>(url(r.sesion.id, "/referencia"), { method: "POST", body: { url: r.subida.publicUrl } }));
+  },
+
+  async plantillas() {
+    return (await api<{ plantillas: PlantillaVideoVista[] }>(`${BASE}/plantillas`)).plantillas;
+  },
+
+  async usarPlantilla({ fichaId, plantillaId, entrada: e, base }) {
+    return sesion(await api<{ sesion: VideoSesion }>(`${BASE}/plantillas`, { method: "POST", body: { fichaId, base, plantillaId, entrada: e } }));
   },
 
   async subirPersonaje(sesionId, file) {
