@@ -65,7 +65,7 @@ export async function pasoAvatar(id: string, opts: { sinFoto?: boolean } = {}): 
     if (!row.forensic_analysis || (url === AVATAR_SIN_FOTO && !opts.sinFoto)) return 'saltado'
     if (row.avatar_para === url && row.avatar_estado === 'listo') return 'listo'
     if (!(await (url === AVATAR_SIN_FOTO ? reclamarAvatarSinFoto(id, url) : reclamarAvatar(id, url)))) return 'saltado'
-    const r = await construirPersonaje(id, row.user_id, row.character_url ?? undefined)
+    const r = await construirPersonaje(id, row.user_id, row.character_url ?? undefined, { sinFoto: url === AVATAR_SIN_FOTO })
     // Mientras se construía pudo llegar otra foto: el resultado es de ESTA y así queda marcado.
     if (r.ok) {
       await actualizarSesion(id, { avatar_estado: 'listo', avatar_error: null, avatar_para: url })

@@ -148,12 +148,14 @@ export async function analizarReferencia(id: string, userId: string | null, leer
  * SIN foto (opcional desde el 2026-12-11) el tipo físico sale del `sujeto` del forense, con la
  * misma regla de la cara nueva.
  */
-export async function construirPersonaje(id: string, userId: string | null, characterUrlPedida?: string): Promise<Resultado<{ avatarUrl: string; consistencyBlock: string; voiceProfile: unknown }>> {
+export async function construirPersonaje(id: string, userId: string | null, characterUrlPedida?: string, opts: { sinFoto?: boolean } = {}): Promise<Resultado<{ avatarUrl: string; consistencyBlock: string; voiceProfile: unknown }>> {
   const session = await getVideoSession(id, userId)
   if (!session) return falla(404, 'Not found')
   if (!session.forensic_analysis) return falla(409, 'Analiza el video de referencia primero')
 
   const characterUrl = characterUrlPedida ?? session.character_url
+  // Sin foto solo si el caller lo pide (el workflow de la vista nueva). Las rutas viejas exigen la foto.
+  if (!characterUrl && !opts.sinFoto) return falla(409, 'Sube la foto del personaje primero')
   const sinFoto = !characterUrl
 
   // Ya está construido PARA ESTA FOTO: se devuelve tal cual, ANTES del gate de cuota. ⚠️ La
