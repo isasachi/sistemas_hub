@@ -31,7 +31,7 @@ async function main() {
   const { createV2Session, saveV2Session } = await import('../lib/landing-v2/db')
   const { analyzeProduct } = await import('../lib/landing-v2/analyze')
   const { approveSection } = await import('../lib/landing-v2/flow')
-  const { generateSection, directSection, renderDirected, modelFromSize } = await import('../lib/landing-v2/section')
+  const { generateSection, directSection, renderDirected } = await import('../lib/landing-v2/section')
   const { latestVersion } = await import('../lib/landing-v2/schemas')
   const sharp = (await import('sharp')).default
   const ctx = { userId: 'qa-landing-v2', owner: null }
@@ -89,12 +89,11 @@ async function main() {
       const design = await directSection(s, id)
       for (const anchor of [true, false]) {
         const t = Date.now()
-        const b64 = await renderDirected(s, id, design, { anchor })
-        const raw = Buffer.from(b64, 'base64')
-        const meta = await sharp(raw).metadata()
+        const r = await renderDirected(s, id, design, { anchor })
+        const raw = r.data
         const name = `B-${id}-d${d}-${anchor ? 'con' : 'sin'}-ancla.jpg`
         await sharp(raw).resize(1080, 1920, { fit: 'cover' }).jpeg({ quality: 88 }).toFile(path.join(OUT, name))
-        console.log(`B ${name} (${((Date.now() - t) / 1000).toFixed(0)}s) por ${modelFromSize(meta.width, meta.height)}`)
+        console.log(`B ${name} (${((Date.now() - t) / 1000).toFixed(0)}s) por ${r.model}`)
       }
     }
   }

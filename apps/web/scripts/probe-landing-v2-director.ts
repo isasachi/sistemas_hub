@@ -38,12 +38,10 @@ async function main() {
   if (!s.visualSystem) s = await (await import('../lib/landing-v2/analyze')).analyzeProduct(s)
   console.log(`sesión ${s.id} · ${s.inputs.productName} · sección ${SECTION}`)
 
-  const save = async (name: string, b64: string, meta: object) => {
-    const raw = Buffer.from(b64, 'base64')
-    const { width, height } = await sharp(raw).metadata()
-    fs.writeFileSync(path.join(OUT, `${name}.jpg`), await sharp(raw).jpeg({ quality: 88 }).toBuffer())
-    fs.writeFileSync(path.join(OUT, `${name}.json`), JSON.stringify({ model: sec.modelFromSize(width, height), ...meta }, null, 2))
-    console.log(`${name}: ${sec.modelFromSize(width, height)}`)
+  const save = async (name: string, r: { data: Buffer; model: string }, meta: object) => {
+    fs.writeFileSync(path.join(OUT, `${name}.jpg`), await sharp(r.data).jpeg({ quality: 88 }).toBuffer())
+    fs.writeFileSync(path.join(OUT, `${name}.json`), JSON.stringify({ model: r.model, ...meta }, null, 2))
+    console.log(`${name}: ${r.model}`)
   }
 
   for (const draw of [1, 2]) {

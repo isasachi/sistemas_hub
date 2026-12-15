@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 
 // `section.ts` arrastra los SDK y la lectura de los recursos; acá solo se prueban sus funciones puras.
-vi.mock('@/lib/gemini', () => ({ generateImage: vi.fn(), editWithPrompt: vi.fn(), NANO_BANANA_PRO: 'x' }))
+vi.mock('@/lib/gemini', () => ({ instruccionDeCambio: (p: string) => p }))
+vi.mock('@/lib/ai-sdk', () => ({ imagen: vi.fn(), IMAGEN_PRIMARIO: 'gpt-image-2.5-sunburst' }))
 vi.mock('@/lib/storage', () => ({ fetchAsBase64: vi.fn(), uploadToStorage: vi.fn() }))
 vi.mock('./models', () => ({ structured: vi.fn(), DIRECTOR: ['director', 'respaldo'], DIRECTOR_TIMEOUT_MS: 1 }))
 vi.mock('./quota', () => ({ gate: vi.fn(), record: vi.fn(), sectionKind: (id: string) => id }))
@@ -9,7 +10,7 @@ vi.mock('./quota', () => ({ gate: vi.fn(), record: vi.fn(), sectionKind: (id: st
 import { SECTION_IDS, SECTIONS, inSkeletonOrder } from './catalog'
 import { approveSection, changesAnalysis, getNextSection, sectionSupport } from './flow'
 import { emptySession, LandingSessionSchema, missingInputs, type LandingInputs, type LandingSession, type SectionDesign } from './schemas'
-import { buildDirectedPrompt, designTexts, generateSection, modelFromSize, sinComillas, sinConfianzaInventada } from './section'
+import { buildDirectedPrompt, designTexts, generateSection, sinComillas, sinConfianzaInventada } from './section'
 import { sourceText, stripUnsupportedTexts, unsupported, verifyTexts } from './verify-copy'
 
 const inputs: LandingInputs = {
@@ -121,23 +122,20 @@ describe('prompt de imagen del director', () => {
     const b = 'The structure begins with a subtle trust bar. Bold headline left. The bottom closes with sleek micro-trust icons without buttons.'
     expect(sinConfianzaInventada(b)).toBe('Bold headline left.')
   })
-  it('la huella del modelo sale del tamaño antes de reescalar', () => {
-    expect(modelFromSize(864, 1536)).toBe('gpt-image-2.5-sunburst')
-    expect(modelFromSize(1152, 2048)).toMatch(/^google/)
-  })
 })
 
 describe('generateSection', () => {
   it('diseña con el par del director, pinta y GUARDA el diseño limpio (de él salen los textos a no repetir)', async () => {
     const { structured } = await import('./models')
-    const { generateImage } = await import('@/lib/gemini')
+    const { imagen } = await import('@/lib/ai-sdk')
     const { fetchAsBase64, uploadToStorage } = await import('@/lib/storage')
     const sharp = (await import('sharp')).default
     const design: SectionDesign = { visualConcept: 'c', composition: 'Bold "Hola" headline.', usesPerson: true, texts: [{ role: 'headline', text: 'Alivio para tus rodillas' }, { role: 'badge', text: 'Envío gratis' }] }
     vi.mocked(structured).mockResolvedValue({ output: design, model: 'gpt-5.5' })
     vi.mocked(fetchAsBase64).mockResolvedValue({ data: 'aGk=', mimeType: 'image/png' })
     const png = await sharp({ create: { width: 864, height: 1536, channels: 3, background: '#fff' } }).png().toBuffer()
-    vi.mocked(generateImage).mockResolvedValue(png.toString('base64'))
+    // El modelo lo dice `imagen()` (el router único): ya no se deduce del tamaño.
+    vi.mocked(imagen).mockResolvedValue({ data: png, mediaType: 'image/png', model: 'gpt-image-2.5-sunburst' })
     vi.mocked(uploadToStorage).mockResolvedValue('https://x/hero.jpg')
 
     const out = await generateSection(session({ visualSystem: vs }), 'hero', { userId: 'u', owner: null })
@@ -145,6 +143,10 @@ describe('generateSection', () => {
     expect(vi.mocked(structured).mock.calls[0][0]).toMatchObject({ models: ['director', 'respaldo'], name: 'landing_v2_section_design' })
     expect(out.designs.hero).toEqual({ visualConcept: 'c', composition: 'Bold headline.', usesPerson: true, texts: [design.texts[0]] })
     expect(out.sections.hero?.versions[0]).toMatchObject({ imageUrl: 'https://x/hero.jpg', model: 'gpt-image-2.5-sunburst' })
+    // Sin la regla de idioma, con respaldo pro y un dialecto por modelo (A/B fase 0, 2026-12-13).
+    const pedido = vi.mocked(imagen).mock.calls[0][0]
+    expect(pedido).toMatchObject({ reglaIdioma: false, respaldo: 'gemini-3-pro-image', aspectRatio: '9:16' })
+    expect(pedido.dialecto!('gemini-3-pro-image')).toBe(pedido.texto)
     expect(out.current).toBe('hero')
   })
 })

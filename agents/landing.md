@@ -46,6 +46,21 @@
 > no cambia nada medible. Dos "sobrantes" de imágenes limpias eran palabras de envase cortadas por
 > otro objeto: la puerta ya no las cuenta.
 
+> 🟢 **ROUTER ÚNICO Y ADAPTADORES (2026-12-13, fase 3).** El render y los cambios de sección salen
+> por `imagen()` (lib/ai-sdk.ts), el mismo router de anuncios y video, y ya no por `generateImage`:
+> la versión guarda el modelo que `imagen()` dice que respondió (`modelFromSize` se borró). `imagen()`
+> acepta `dialecto(modelId)`, que se llama por CADA intento (el respaldo recibe el suyo), y
+> `soloPrimario` solo para los A/B. Los dialectos de landing (`adaptadores.ts`) son hoy IGUALES a
+> propósito: la única diferencia medida entre modelos era la regla de idioma, ya resuelta. Otra
+> diferencia entra con su brazo en `probe-landing-ab.ts`, no por intuición. Los cambios pedidos
+> (`renderCambio`) conservan la regla de idioma; el render de sección va sin ella.
+>
+> ⚠️ **El lector de la puerta va SOLO por Gemini, sin respaldo** (`leerTextos`). Medido el mismo día con
+> el saldo de Google agotado: el respaldo `gpt-5.4-nano` "leyó" faltas inexistentes en 3 renders
+> limpios de sunburst ("lineatico", "rutiia", "rtuna"), la puerta pagó 2 reintentos y marcó las 3 como
+> no aprobadas. Sin Gemini la puerta queda "no se pudo revisar" y la sección se entrega y cobra como
+> antes. Si la puerta empieza a rechazar de golpe, mirá el saldo de Google antes que el prompt.
+
 > 🟡 **EL CABLEADO DE MODELOS DE ESTE DOC QUEDÓ VIEJO EL 2026-09-17.** Todo el hub pasó a los DOS
 > SDK directos y KIE quedó SOLO para el render de video con Grok. Donde abajo diga `preferGemini`,
 > `viaDirecta`, `GEMINI_VIA`/`IMAGE_VIA`/`LLM_PROVIDER`, `gpt-4o-mini`, `gpt-image-2` o

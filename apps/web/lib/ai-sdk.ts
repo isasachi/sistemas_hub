@@ -203,22 +203,33 @@ export async function imagen(opts: {
    * zona" de landing, AGENTS.md), y las anclas de video son justo eso (2026-12-11).
    */
   primarioGoogle?: RespaldoImagen
+  /**
+   * El ADAPTADOR por modelo (plan "landing agnóstico", 2026-12-13): recibe el id del modelo que va a
+   * pintar y devuelve el texto en SU dialecto. Sin él, el mismo `texto` va a los dos. La regla de
+   * idioma se agrega después, igual que sin adaptador.
+   */
+  dialecto?: (modelId: string) => string
+  /** SOLO para los A/B (`probe-landing-ab.ts`): pinta el primario y nada más, para que un respaldo no mezcle brazos. */
+  soloPrimario?: boolean
 }): Promise<{ data: Buffer; mediaType: string; model: string }> {
   const { imagenes, aspectRatio, respaldo, timeoutMs = TIMEOUT_IMAGEN_MS, reglaIdioma = true, maxRetries = 2, imageSizeGoogle } = opts
   const timeoutGoogleMs = opts.timeoutGoogleMs ?? timeoutMs
-  const text = reglaIdioma ? `${opts.texto}\n\n${SPANISH_RULE}` : opts.texto
-  const prompt = imagenes.length ? { text, images: imagenes.map((i) => i.data) } : text
+  const promptPara = (modelId: string) => {
+    const base = opts.dialecto ? opts.dialecto(modelId) : opts.texto
+    const text = reglaIdioma ? `${base}\n\n${SPANISH_RULE}` : base
+    return imagenes.length ? { text, images: imagenes.map((i) => i.data) } : text
+  }
   const deGoogle = (modelId: RespaldoImagen) => ({ model: google.image(modelId), modelId, aspectRatio, ms: timeoutGoogleMs })
   const intentos = [
     opts.primarioGoogle ? deGoogle(opts.primarioGoogle) : { model: openai.image(IMAGEN_PRIMARIO), modelId: IMAGEN_PRIMARIO, size: sizeFor(aspectRatio), ms: timeoutMs },
-    deGoogle(respaldo),
-  ] as const
+    ...(opts.soloPrimario ? [] : [deGoogle(respaldo)]),
+  ]
   let lastError: unknown = new Error(`${opts.name}: la imagen volvió vacía`)
   for (const [i, intento] of intentos.entries()) {
     try {
       const { image } = await generateImage({
         model: intento.model,
-        prompt,
+        prompt: promptPara(intento.modelId),
         ...('size' in intento
           ? { size: intento.size }
           : { aspectRatio: intento.aspectRatio, ...(imageSizeGoogle ? { providerOptions: { google: { imageConfig: { imageSize: imageSizeGoogle } } } } : {}) }),

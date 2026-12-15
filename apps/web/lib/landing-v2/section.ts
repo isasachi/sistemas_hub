@@ -10,11 +10,15 @@
 //    el vector por el que una instrucción termina impresa en la imagen.
 //  - Precios, packs y testimonios los pone el CÓDIGO desde los datos del usuario, no el modelo.
 //  - Sin botones en los renders (`rules.buttons` del system prompt).
-//  - Imagen por `generateImage(…, { respaldo: NANO_BANANA_PRO })` (motor del hub), el mismo par para
-//    render y revisión: un regen que cae a otro respaldo cambia la estética de una sola sección.
-import type { Part } from '@google/genai'
+//  - Imagen por `imagen()` (lib/ai-sdk.ts, el router único desde el 2026-12-13) con respaldo
+//    nano-banana-pro, el mismo par para render y revisión: un regen que cae a otro respaldo cambia la
+//    estética de una sola sección. Cada modelo recibe su dialecto (`adaptadores.ts`) y el render
+//    vuelve con el modelo que lo pintó.
 import sharp from 'sharp'
-import { editWithPrompt, generateImage, NANO_BANANA_PRO } from '@/lib/gemini'
+import { imagen, type ImagenEntrada } from '@/lib/ai-sdk'
+import { instruccionDeCambio } from '@/lib/gemini'
+import { NANO_BANANA_PRO } from '@/lib/modelos'
+import { dialectoDe } from './adaptadores'
 import { fetchAsBase64, uploadToStorage } from '@/lib/storage'
 import { SECTION_BY_ID, SECTION_IDS, type SectionId } from './catalog'
 import { sectionSupport } from './flow'
@@ -215,37 +219,62 @@ export function buildDirectedPrompt(o: { id: SectionId; design: SectionDesign; s
  * el layout del Hero; E2E del 2026-10-13, Beneficios repitió casi la escena del Hero. `anchor: true`
  * solo lo usa el QA de consistencia como brazo de control: no lo prendas en el producto sin medirlo.
  */
-export async function renderDirected(s: LandingSession, id: SectionId, design: SectionDesign, opts: { anchor?: boolean; correccion?: string } = {}): Promise<string> {
-  const parts = await partesDelRender(s, id, design, opts)
-  // SIN la regla de idioma (decisión del dueño, 2026-12-13, tras el A/B fase 0): el texto ya llega en
-  // español, y en nano-banana-pro la regla le hizo imprimir un rol y deformar la etiqueta (13 errores
-  // en 3 imágenes contra 1 sin ella); en sunburst no cambió nada. Ver `agents/landing.md`.
-  const b64 = await generateImage(parts, 3, { aspectRatio: '9:16', respaldo: NANO_BANANA_PRO, reglaIdioma: false })
-  if (!b64) throw new UserError('No se pudo generar la imagen de la sección. Inténtalo de nuevo.')
-  return b64
+/** Una imagen pintada, con el modelo que la pintó (la huella del tamaño ya no hace falta). */
+export interface Render { data: Buffer; mediaType: string; model: string }
+
+/** La imagen de una sección: el modelo la pinta 1080x1920 tras reescalar, 9:16 en el pedido. */
+const PAR_SECCION = { aspectRatio: '9:16', respaldo: NANO_BANANA_PRO } as const
+
+export async function renderDirected(s: LandingSession, id: SectionId, design: SectionDesign, opts: { anchor?: boolean; correccion?: string; soloPrimario?: boolean } = {}): Promise<Render> {
+  const encargo = await encargoDelRender(s, id, design, opts)
+  return imagen({
+    name: `landing_${id}`,
+    ...encargo,
+    texto: encargo.texto,
+    dialecto: (modelId) => dialectoDe(modelId)(encargo.texto),
+    ...PAR_SECCION,
+    // SIN la regla de idioma (decisión del dueño, 2026-12-13, tras el A/B fase 0): el texto ya llega
+    // en español, y en nano-banana-pro la regla le hizo imprimir un rol y deformar la etiqueta (13
+    // errores en 3 imágenes contra 1 sin ella); en sunburst no cambió nada. Ver `agents/landing.md`.
+    reglaIdioma: false,
+    // '2K' como pedía `generateImage` con ratio: sin él el de Google devuelve menos resolución.
+    imageSizeGoogle: '2K',
+    soloPrimario: opts.soloPrimario,
+  })
+}
+
+/** Un cambio pedido sobre la imagen actual de la sección. CON la regla de idioma: no se midió sin ella. */
+export async function renderCambio(imagenActual: string, pedido: string): Promise<Render> {
+  const { data, mimeType } = await fetchAsBase64(imagenActual)
+  return imagen({
+    name: 'landing_cambio',
+    imagenes: [{ data: Buffer.from(data, 'base64'), mediaType: mimeType }],
+    texto: instruccionDeCambio(pedido),
+    ...PAR_SECCION,
+    imageSizeGoogle: '2K',
+  })
 }
 
 /**
- * Las partes del pedido de imagen de una sección: el producto, las pruebas, el ancla (solo QA) y el
- * prompt. Aparte de `renderDirected` para que el A/B (`probe-landing-ab.ts`) mande el MISMO pedido a
- * cada modelo por separado. `correccion` va al final: es el reintento de la puerta de calidad.
+ * El encargo de imagen de una sección: las referencias (producto, pruebas, el ancla solo en QA) y el
+ * prompt neutro. Aparte de `renderDirected` para que el A/B (`probe-landing-ab.ts`) mande el MISMO
+ * encargo a cada modelo. `correccion` va al final: es el reintento de la puerta de calidad.
  */
-export async function partesDelRender(s: LandingSession, id: SectionId, design: SectionDesign, opts: { anchor?: boolean; correccion?: string } = {}): Promise<Part[]> {
+export async function encargoDelRender(s: LandingSession, id: SectionId, design: SectionDesign, opts: { anchor?: boolean; correccion?: string } = {}): Promise<{ imagenes: ImagenEntrada[]; texto: string }> {
   const { inputs, vs } = requireInputs(s)
-  const parts: Part[] = []
+  const imagenes: ImagenEntrada[] = []
   const push = async (url: string) => {
     const { data, mimeType } = await fetchAsBase64(url)
-    parts.push({ inlineData: { data, mimeType } })
-    return parts.length
+    imagenes.push({ data: Buffer.from(data, 'base64'), mediaType: mimeType })
+    return imagenes.length
   }
   await push(inputs.productImageUrl)
   const proof: number[] = []
   if (id === 'before_after') for (const u of inputs.proofImageUrls.slice(0, 2)) proof.push(await push(u))
   const anchorUrl = opts.anchor ? styleAnchor(s, id) : null
   const style = anchorUrl ? await push(anchorUrl) : null
-  parts.push({ text: buildDirectedPrompt({ id, design, s, inputs, vs, style, proof }) })
-  if (opts.correccion) parts.push({ text: opts.correccion })
-  return parts
+  const texto = [buildDirectedPrompt({ id, design, s, inputs, vs, style, proof }), opts.correccion].filter(Boolean).join('\n\n')
+  return { imagenes, texto }
 }
 
 // ─── Puerta de calidad (ver `puerta.ts`) ───────────────────────────────────────
@@ -266,13 +295,13 @@ function etiquetaDe(url: string): Promise<string[]> {
 }
 
 /** Los problemas de texto de un render. `null` = no se pudo revisar (la visión falló). */
-export async function revisarRender(s: LandingSession, id: SectionId, design: SectionDesign, b64: string): Promise<Problema[] | null> {
+export async function revisarRender(s: LandingSession, id: SectionId, design: SectionDesign, r: Render): Promise<Problema[] | null> {
   const { inputs } = requireInputs(s)
   try {
     // DOS lecturas y se juntan: la visión corrige en silencio la letra chica. Medido 2026-12-13 sobre
     // renders reales: "Puraza" (real, en el envase) salió en 1 de 2 lecturas, "glutem" en 2 de 2; en
     // 18 lecturas de imágenes sin errores, cero falsos positivos.
-    const img = { data: Buffer.from(b64, 'base64'), mediaType: 'image/png' }
+    const img = { data: r.data, mediaType: r.mediaType }
     const [a, b, etiqueta] = await Promise.all([leerTextos(img), leerTextos(img), etiquetaDe(inputs.productImageUrl)])
     const lectura = { seccion: [...a.seccion, ...b.seccion], envase: [...a.envase, ...b.envase] }
     return revisar(lectura, textosPermitidos(id, design, s, inputs), etiqueta)
@@ -288,45 +317,37 @@ export async function revisarRender(s: LandingSession, id: SectionId, design: Se
  * `pasa` = sin problemas (o no se pudo revisar: la puerta no retiene una imagen por una caída de la
  * visión); lo que quede se devuelve en `avisos`.
  */
-export async function renderConPuerta(s: LandingSession, id: SectionId, design: SectionDesign): Promise<{ b64: string; pasa: boolean; avisos: string[] }> {
-  const b64 = await renderDirected(s, id, design)
-  const problemas = await revisarRender(s, id, design, b64)
-  if (problemas === null) return { b64, pasa: true, avisos: ['no se pudo revisar el texto'] }
-  if (!problemas.length) return { b64, pasa: true, avisos: [] }
-  console.warn(`[landing-v2] puerta ${s.id}/${id}: ${problemas.map(describir).join('; ')} → reintento`)
-  const otro = await renderDirected(s, id, design, { correccion: correccionDe(problemas) }).catch(() => '')
+export async function renderConPuerta(s: LandingSession, id: SectionId, design: SectionDesign): Promise<{ render: Render; pasa: boolean; avisos: string[] }> {
+  const render = await renderDirected(s, id, design)
+  const problemas = await revisarRender(s, id, design, render)
+  if (problemas === null) return { render, pasa: true, avisos: ['no se pudo revisar el texto'] }
+  if (!problemas.length) return { render, pasa: true, avisos: [] }
+  console.warn(`[landing-v2] puerta ${s.id}/${id} (${render.model}): ${problemas.map(describir).join('; ')} → reintento`)
+  const otro = await renderDirected(s, id, design, { correccion: correccionDe(problemas) }).catch(() => null)
   const segundo = otro ? await revisarRender(s, id, design, otro) : null
   if (otro && segundo && segundo.length < problemas.length) {
-    if (segundo.length) console.warn(`[landing-v2] puerta ${s.id}/${id}: quedan ${segundo.map(describir).join('; ')}`)
-    return { b64: otro, pasa: !segundo.length, avisos: segundo.map(describir) }
+    if (segundo.length) console.warn(`[landing-v2] puerta ${s.id}/${id} (${otro.model}): quedan ${segundo.map(describir).join('; ')}`)
+    return { render: otro, pasa: !segundo.length, avisos: segundo.map(describir) }
   }
-  return { b64, pasa: false, avisos: problemas.map(describir) }
-}
-
-/** Qué modelo produjo la imagen, por su tamaño (la huella del repo), ANTES de reescalar. */
-export function modelFromSize(w?: number, h?: number): string {
-  if (w === 864 && h === 1536) return 'gpt-image-2.5-sunburst'
-  return `google-respaldo(${w}x${h})`
+  return { render, pasa: false, avisos: problemas.map(describir) }
 }
 
 /**
  * Reescala la imagen a 1080x1920, la sube y arma su versión, SIN tocar la sesión: los workflows de
  * la vista nueva la agregan con una sentencia atómica (`landing_v2_fin_seccion`).
  */
-export async function subirVersion(s: LandingSession, id: SectionId, b64: string, feedback: string | null, avisos?: string[]): Promise<SectionVersion> {
-  const raw = Buffer.from(b64, 'base64')
-  const meta = await sharp(raw).metadata()
-  const model = modelFromSize(meta.width, meta.height)
+export async function subirVersion(s: LandingSession, id: SectionId, r: Render, feedback: string | null, avisos?: string[]): Promise<SectionVersion> {
+  const { model } = r
   // El modelo no acepta 1080x1920 directo (lados múltiplos de 16): se pide 9:16 y se reescala.
-  const out = await sharp(raw).resize(OUT_W, OUT_H, { fit: 'cover' }).jpeg({ quality: 90 }).toBuffer()
+  const out = await sharp(r.data).resize(OUT_W, OUT_H, { fit: 'cover' }).jpeg({ quality: 90 }).toBuffer()
   const n = (s.sections[id]?.versions.length ?? 0) + 1
   const imageUrl = await uploadToStorage(s.id, out, 'image/jpeg', `v2-${id}-${n}`)
   console.info(`[landing-v2] render ${s.id}/${id} v${n} por ${model}`)
   return { imageUrl, model, feedback, createdAt: new Date().toISOString(), ...(avisos ? { avisos } : {}) }
 }
 
-async function finalize(s: LandingSession, id: SectionId, b64: string, feedback: string | null, avisos?: string[]): Promise<LandingSession> {
-  const version = await subirVersion(s, id, b64, feedback, avisos)
+async function finalize(s: LandingSession, id: SectionId, r: Render, feedback: string | null, avisos?: string[]): Promise<LandingSession> {
+  const version = await subirVersion(s, id, r, feedback, avisos)
   const prev = s.sections[id] ?? { versions: [], approved: false }
   return {
     ...s,
@@ -349,9 +370,9 @@ export async function generateSection(s: LandingSession, id: SectionId, ctx: Ctx
   const kind = sectionKind(id)
   await gate(kind, ctx)
   const design = await directSection(s, id)
-  const { b64, pasa, avisos } = await renderConPuerta(s, id, design)
+  const { render, pasa, avisos } = await renderConPuerta(s, id, design)
   // El diseño se guarda: de él salen los textos ya usados que el director no debe repetir.
-  const next = await finalize({ ...s, designs: { ...s.designs, [id]: design } }, id, b64, null, avisos)
+  const next = await finalize({ ...s, designs: { ...s.designs, [id]: design } }, id, render, null, avisos)
   // Se cobra solo si pasó la puerta (plan "landing agnóstico", 2026-12-13).
   if (pasa) await record(s.id, kind, ctx)
   return next
@@ -363,10 +384,8 @@ export async function reviseSection(s: LandingSession, id: SectionId, feedback: 
   if (!prev) return generateSection(s, id, ctx)
   const kind = sectionKind(id)
   await gate(kind, ctx)
-  const img = await fetchAsBase64(prev.imageUrl)
-  const b64 = await editWithPrompt(img.data, img.mimeType, feedback, { aspectRatio: '9:16', respaldo: NANO_BANANA_PRO })
-  if (!b64) throw new UserError('No se pudo aplicar el cambio. Inténtalo de nuevo.')
-  const next = await finalize(s, id, b64, feedback)
+  const r = await renderCambio(prev.imageUrl, feedback).catch(() => { throw new UserError('No se pudo aplicar el cambio. Inténtalo de nuevo.') })
+  const next = await finalize(s, id, r, feedback)
   await record(s.id, kind, ctx)
   return next
 }

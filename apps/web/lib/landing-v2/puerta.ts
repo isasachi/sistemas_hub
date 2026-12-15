@@ -12,7 +12,7 @@
 // La transcripción es la parte frágil (un modelo de visión también lee mal letra chica), por eso se le
 // pide omitir lo ilegible y la comparación ignora palabras de menos de 3 letras. Cifras: exactas.
 import { z } from 'zod'
-import { structured } from './models'
+import { primario, structured } from './models'
 
 export const LecturaSchema = z.object({
   seccion: z.array(z.string()).describe('Cada línea de texto de la SECCIÓN (titulares, textos, precios, etiquetas, rótulos de íconos), tal como está escrita, letra por letra. NO incluyas lo impreso en el envase del producto.'),
@@ -26,10 +26,16 @@ const INSTRUCCION = [
   'Separa el texto de la sección (todo lo que no está impreso sobre el producto) del texto impreso sobre el envase del producto.',
 ].join(' ')
 
-/** Lee los textos de una imagen (render o foto del producto). Visión por el par del hub. */
+/**
+ * Lee los textos de una imagen (render o foto del producto). SOLO Gemini, SIN respaldo: un lector malo
+ * es peor que ninguno. Medido el 2026-12-13 con el saldo de Google agotado: `gpt-5.4-nano` leyó
+ * "lineatico", "rutiia" y "rtuna" en tres renders limpios, y la puerta pagó reintentos y entregó sin
+ * cobrar imágenes que no tenían nada. Si Gemini falla, esto tira y la puerta queda "sin revisar".
+ */
 export async function leerTextos(img: { data: Buffer; mediaType: string }): Promise<Lectura> {
   const { output } = await structured({
     name: 'landing_v2_lectura',
+    models: [primario],
     schema: LecturaSchema,
     system: 'Eres un transcriptor de texto en imágenes. Copias lo que ves, letra por letra, sin corregir nada.',
     content: [

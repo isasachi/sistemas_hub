@@ -284,16 +284,19 @@ export async function editWithPrompt(
 ): Promise<string> {
   const parts: Part[] = [
     { inlineData: { mimeType: mime, data: base64 } },
-    {
-      text: [
-        `Image 1 is the current design. Apply ONLY the change requested below and treat it as`,
-        `exclusive: modify exactly what is asked and keep EVERYTHING else — product, logo, text,`,
-        `copy, layout, colors, background and composition — pixel-identical to image 1. Do NOT`,
-        `redesign, re-render or "improve" anything not asked. Change request: ${prompt}`,
-      ].join(' '),
-    },
+    { text: instruccionDeCambio(prompt) },
   ]
   return generateImage(parts, 3, opts)
+}
+
+/** El pedido de un cambio exclusivo sobre la imagen 1 (lo comparten `editWithPrompt` y landing por `imagen()`). */
+export function instruccionDeCambio(prompt: string): string {
+  return [
+    `Image 1 is the current design. Apply ONLY the change requested below and treat it as`,
+    `exclusive: modify exactly what is asked and keep EVERYTHING else — product, logo, text,`,
+    `copy, layout, colors, background and composition — pixel-identical to image 1. Do NOT`,
+    `redesign, re-render or "improve" anything not asked. Change request: ${prompt}`,
+  ].join(' ')
 }
 
 // ⚠️ La gente sale de la imagen ACTUAL, nunca de la referencia. `generate-image` adapta el

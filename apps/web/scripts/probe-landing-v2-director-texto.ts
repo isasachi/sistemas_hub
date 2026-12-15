@@ -62,15 +62,15 @@ async function main() {
       for (const x of output.texts) console.log(`  [${x.role}] ${x.text}`)
       // PROBE_RENDER=<dir>: pinta el diseño (PAGADO) con la misma limpieza y el mismo render que la app.
       if (process.env.PROBE_RENDER) {
-        const { cleanDesign, renderDirected, modelFromSize } = await import('../lib/landing-v2/section')
+        const { cleanDesign, renderDirected } = await import('../lib/landing-v2/section')
         const sharp = (await import('sharp')).default
         const design = cleanDesign(output, source)
-        const raw = Buffer.from(await renderDirected(s, id, design), 'base64')
-        const { width, height } = await sharp(raw).metadata()
+        const r = await renderDirected(s, id, design)
+        const raw = r.data
         fs.mkdirSync(process.env.PROBE_RENDER, { recursive: true })
         fs.writeFileSync(path.join(process.env.PROBE_RENDER, `${v}-${d}.jpg`), await sharp(raw).jpeg({ quality: 88 }).toBuffer())
-        fs.writeFileSync(path.join(process.env.PROBE_RENDER, `${v}-${d}.json`), JSON.stringify({ director: model, image: modelFromSize(width, height), design }, null, 2))
-        console.log(`  render ${v}-${d}: ${modelFromSize(width, height)}`)
+        fs.writeFileSync(path.join(process.env.PROBE_RENDER, `${v}-${d}.json`), JSON.stringify({ director: model, image: r.model, design }, null, 2))
+        console.log(`  render ${v}-${d}: ${r.model}`)
       }
     }
   }

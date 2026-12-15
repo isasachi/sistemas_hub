@@ -4,11 +4,14 @@
  *   npx tsx scripts/probe-landing-ab.ts <outDir> [draws=1]
  *
  * FASE 0 — `SPANISH_RULE` sí/no, en cada modelo. Un diseño del director POR SECCIÓN, compartido por
- * todas las celdas: la única variable es el brazo. Cada modelo va FORZADO, sin respaldo (un respaldo
- * silencioso mezclaría los brazos):
- *   sunburst-con / sunburst-sin  → `openaiGenerateImage` (con la regla agregada a mano en "con")
- *   pro-con / pro-sin            → `geminiGenerateImage(NANO_BANANA_PRO, …, { reglaIdioma })`
- * Brazo de control = "con" (el producto de hoy). 3 secciones × 4 brazos × draws imágenes.
+ * todas las celdas: la única variable es el brazo. Cada modelo va FORZADO por `imagen()` con
+ * `soloPrimario` (un respaldo silencioso mezclaría los brazos) y con el MISMO encargo y dialecto que
+ * la app (`encargoDelRender` + `dialectoDe`):
+ *   sunburst-con / sunburst-sin  → sunburst, con o sin la regla
+ *   pro-con / pro-sin            → `primarioGoogle: NANO_BANANA_PRO`, con o sin la regla
+ * Desde el 2026-12-13 la app va SIN la regla: el brazo de control (lo de antes) es "con".
+ * La corrida original de la fase 0 fue por los SDK directos (`openaiGenerateImage`/`geminiGenerateImage`).
+ * 3 secciones × 4 brazos × draws imágenes.
  *
  * Medición:
  *  - automática: la puerta de calidad (`revisarRender`: dos lecturas de visión + comparación en código)
@@ -39,11 +42,11 @@ async function main() {
   const sharp = (await import('sharp')).default
   const { emptySession } = await import('../lib/landing-v2/schemas')
   const { analyzeProduct } = await import('../lib/landing-v2/analyze')
-  const { directSection, partesDelRender, revisarRender } = await import('../lib/landing-v2/section')
+  const { directSection, encargoDelRender, revisarRender } = await import('../lib/landing-v2/section')
+  const { dialectoDe } = await import('../lib/landing-v2/adaptadores')
   const { describir } = await import('../lib/landing-v2/puerta')
-  const { geminiGenerateImage, NANO_BANANA_PRO } = await import('../lib/gemini')
-  const { openaiGenerateImage } = await import('../lib/llm-openai')
-  const { SPANISH_RULE } = await import('../lib/reglas-imagen')
+  const { imagen } = await import('../lib/ai-sdk')
+  const { NANO_BANANA_PRO } = await import('../lib/modelos')
 
   let s = emptySession(randomUUID(), 'wizard')
   s = {
@@ -73,11 +76,18 @@ async function main() {
   s = await analyzeProduct(s)
   console.log('análisis listo')
 
-  const pintar = async (brazo: Brazo, parts: Awaited<ReturnType<typeof partesDelRender>>): Promise<string> => {
-    const con = brazo.endsWith('-con')
-    if (brazo.startsWith('sunburst')) return openaiGenerateImage(con ? [...parts, { text: SPANISH_RULE }] : parts, 1, { aspectRatio: '9:16' })
-    return geminiGenerateImage(NANO_BANANA_PRO, parts, 1, { aspectRatio: '9:16', reglaIdioma: con })
-  }
+  const pintar = (brazo: Brazo, encargo: Awaited<ReturnType<typeof encargoDelRender>>) => imagen({
+    name: `ab_${brazo}`,
+    ...encargo,
+    dialecto: (modelId) => dialectoDe(modelId)(encargo.texto),
+    aspectRatio: '9:16',
+    respaldo: NANO_BANANA_PRO,
+    imageSizeGoogle: '2K',
+    reglaIdioma: brazo.endsWith('-con'),
+    soloPrimario: true,
+    maxRetries: 0,
+    ...(brazo.startsWith('pro') ? { primarioGoogle: NANO_BANANA_PRO } : {}),
+  })
 
   type Fila = { seccion: string; brazo: Brazo; draw: number; archivo: string | null; problemas: string[] | null; error?: string; seg: number }
   const filas: Fila[] = []
@@ -85,17 +95,16 @@ async function main() {
     const design = await directSection(s, id)
     fs.writeFileSync(path.join(OUT, `${id}.design.json`), JSON.stringify(design, null, 2))
     s = { ...s, designs: { ...s.designs, [id]: design } }
-    const parts = await partesDelRender(s, id, design)
+    const encargo = await encargoDelRender(s, id, design)
     // Los brazos de una sección en paralelo: comparten diseño y no dependen entre sí.
     const celdas = BRAZOS.flatMap((brazo) => Array.from({ length: DRAWS }, (_, i) => ({ brazo, draw: i + 1 })))
     const hechas = await Promise.all(celdas.map(async ({ brazo, draw }): Promise<Fila> => {
       const t = Date.now()
       try {
-        const b64 = await pintar(brazo, parts)
-        if (!b64) throw new Error('vacía')
+        const r = await pintar(brazo, encargo)
         const archivo = `${id}-${brazo}-d${draw}.jpg`
-        await sharp(Buffer.from(b64, 'base64')).resize(1080, 1920, { fit: 'cover' }).jpeg({ quality: 90 }).toFile(path.join(OUT, archivo))
-        const problemas = await revisarRender(s, id, design, b64)
+        await sharp(r.data).resize(1080, 1920, { fit: 'cover' }).jpeg({ quality: 90 }).toFile(path.join(OUT, archivo))
+        const problemas = await revisarRender(s, id, design, r)
         return { seccion: id, brazo, draw, archivo, problemas: problemas?.map(describir) ?? null, seg: Math.round((Date.now() - t) / 1000) }
       } catch (e) {
         return { seccion: id, brazo, draw, archivo: null, problemas: null, error: e instanceof Error ? e.message.slice(0, 200) : String(e), seg: Math.round((Date.now() - t) / 1000) }
