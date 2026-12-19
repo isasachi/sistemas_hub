@@ -100,6 +100,20 @@ export const tools: Tool[] = [
     tagStyle: "new",
     status: "live",
   },
+  {
+    name: "Clonador de Product Page",
+    slug: "clonador-product-page",
+    description:
+      "Pega el enlace de una product page y la replicamos adaptada a tu producto con imágenes y código Shopify OS 2.0 en ZIP.",
+    longDescription:
+      "Captura en navegador real (móvil y desktop) la estructura, estilos y assets de una landing de producto, adapta todo el copy e identidad visual a tu ficha, genera imágenes y SVGs propios y empaqueta tanto un tema completo Shopify OS 2.0 como secciones modulares .liquid listas para instalar.",
+    icon: "Copy",
+    navLabel: "Product page",
+    stage: "crear",
+    tag: "Nuevo",
+    tagStyle: "new",
+    status: "live",
+  },
 ];
 
 // Destino de una sesión guardada: cada herramienta es UNA página y la sesión se
@@ -125,6 +139,6 @@ export const NAV_STAGES: { stage: Tool["stage"]; label: string; slugs: string[] 
   {
     stage: "crear",
     label: "Crear",
-    slugs: ["generador-branding", "generador-anuncios", "generador-video-ads", "generador-landing"],
+    slugs: ["generador-branding", "generador-anuncios", "generador-video-ads", "generador-landing", "clonador-product-page"],
   },
 ];

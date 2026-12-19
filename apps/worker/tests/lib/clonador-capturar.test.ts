@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { CapturaPaginaSchema, validarUrlPublicaBasica, type CapturaSeccionDom } from '@ph/shared'
 import {
+  BROWSER_SCRIPTS,
   dividirFranjasVerticales,
+  emparejarSeccionesDesktop,
   esColorOscuro,
   filtrarYClasificarAssets,
   normalizarTokensDom,
   ratioAproximado,
   rgbAHex,
+  type RawSeccionDesktop,
 } from '../../lib/clonador/capturar'
 
 const seccionBase = (indice: number, pistas: Partial<CapturaSeccionDom['pistas']> = {}): CapturaSeccionDom => ({
@@ -155,5 +158,50 @@ describe('filtrarYClasificarAssets y CapturaPaginaSchema', () => {
       assets: [],
     })
     expect(parsed.dominio).toBe('mitienda.pe')
+  })
+
+  it('todos los scripts de browser compilan como JS puro sin __name ni helpers del bundler', () => {
+    expect(BROWSER_SCRIPTS).toHaveLength(6)
+    for (const src of BROWSER_SCRIPTS) {
+      expect(src).not.toContain('__name(')
+      expect(() => new Function(src)).not.toThrow()
+    }
+  })
+
+  it('emparejarSeccionesDesktop detecta barra sticky solo-móvil y adjunta estilos desktop', () => {
+    const movil: CapturaSeccionDom[] = [
+      { ...seccionBase(0), idDom: 'shopify-section-header', zona: 'header', titulo: 'Logo' },
+      { ...seccionBase(1), idDom: 'shopify-section-hero', zona: 'main', titulo: 'Hero' },
+      { ...seccionBase(2, { esBarraFija: true }), idDom: 'mobile-sticky-cta', zona: 'main', titulo: 'Comprar' },
+      { ...seccionBase(3), idDom: 'shopify-section-footer', zona: 'footer', titulo: 'Pie' },
+    ]
+    const estilosBase = {
+      fondo: 'rgb(255, 255, 255)',
+      texto: 'rgb(20, 20, 20)',
+      padding: '24px 16px 24px 16px',
+      maxWidth: '1200px',
+      display: 'grid',
+      columnas: 2,
+      alineacion: 'left',
+      position: 'static',
+      ancho: 1440,
+      alto: 620,
+    }
+    const desktop: RawSeccionDesktop[] = [
+      { dIdx: 0, idDom: 'shopify-section-header', zona: 'header', tag: 'div', titulo: 'Logo', y: 0, alto: 80, ancho: 1440, visibleDesktop: true, estilosDesktop: { ...estilosBase, alto: 80, columnas: 3 }, esBarraFija: false },
+      { dIdx: 1, idDom: 'shopify-section-hero', zona: 'main', tag: 'div', titulo: 'Hero', y: 80, alto: 620, ancho: 1440, visibleDesktop: true, estilosDesktop: estilosBase, esBarraFija: false },
+      { dIdx: 2, idDom: 'mobile-sticky-cta', zona: 'main', tag: 'div', titulo: 'Comprar', y: 0, alto: 0, ancho: 0, visibleDesktop: false, estilosDesktop: { ...estilosBase, alto: 0 }, esBarraFija: true },
+      { dIdx: 3, idDom: 'shopify-section-footer', zona: 'footer', tag: 'footer', titulo: 'Pie', y: 900, alto: 280, ancho: 1440, visibleDesktop: true, estilosDesktop: { ...estilosBase, alto: 280, columnas: 4 }, esBarraFija: false },
+    ]
+
+    const { seccionesEmparejadas, mapaDesktopIdx } = emparejarSeccionesDesktop(movil, desktop)
+    expect(seccionesEmparejadas[0]).toMatchObject({ visibleMovil: true, visibleDesktop: true, estilosDesktop: { columnas: 3 } })
+    expect(seccionesEmparejadas[1]).toMatchObject({ visibleMovil: true, visibleDesktop: true, estilosDesktop: { maxWidth: '1200px', columnas: 2 } })
+    expect(seccionesEmparejadas[2]).toMatchObject({ visibleMovil: true, visibleDesktop: false })
+    expect(seccionesEmparejadas[3]).toMatchObject({ visibleMovil: true, visibleDesktop: true, estilosDesktop: { columnas: 4 } })
+    expect(mapaDesktopIdx.get(0)).toBe(0)
+    expect(mapaDesktopIdx.get(1)).toBe(1)
+    expect(mapaDesktopIdx.has(2)).toBe(false)
+    expect(mapaDesktopIdx.get(3)).toBe(3)
   })
 })

@@ -43,6 +43,7 @@ export const CREDIT_KINDS = [
   'branding-identidad', 'branding-logo', 'branding-etiqueta', 'branding-mockup',
   'anuncios-image',
   'landing-section',
+  'clonador-asset',
 ]
 
 export function isCreditKind(kind: string): boolean {
@@ -143,7 +144,7 @@ export function herramientaDeKind(kind: string): keyof UsoPorHerramienta | null 
   if (!isCreditKind(kind)) return null
   if (kind.startsWith('anuncios')) return 'anuncios'
   if (kind.startsWith('branding')) return 'branding'
-  if (kind.startsWith('landing')) return 'landing'
+  if (kind.startsWith('landing') || kind.startsWith('clonador')) return 'landing'
   return null
 }
 

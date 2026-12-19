@@ -28,6 +28,7 @@ export function Herramientas() {
     { slug: "generador-anuncios", port: ports.anuncios.history },
     { slug: "generador-video-ads", port: ports.video.history },
     { slug: "generador-landing", port: ports.landing.history },
+    { slug: "clonador-product-page", port: ports.clonador.history },
     { slug: "calculadora-costos", port: ports.calculadora.history },
   ];
   const q = useAsync(

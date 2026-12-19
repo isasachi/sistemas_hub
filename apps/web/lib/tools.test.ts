@@ -33,6 +33,7 @@ const CON_SESION = [
   'generador-landing',
   'generador-video-ads',
   'calculadora-costos',
+  'clonador-product-page',
 ]
 
 describe('rutas de las tools', () => {

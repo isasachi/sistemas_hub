@@ -7,6 +7,7 @@ import {
   Calculator,
   DollarSign,
   LayoutTemplate,
+  Copy,
   type LucideIcon,
 } from "lucide-react";
 
@@ -20,6 +21,7 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   Calculator,
   DollarSign,
   LayoutTemplate,
+  Copy,
 };
 
 export function toolIcon(name: string): LucideIcon {

@@ -14,7 +14,8 @@ export type ToolSlug =
   | "generador-anuncios"
   | "generador-video-ads"
   | "generador-branding"
-  | "generador-landing";
+  | "generador-landing"
+  | "clonador-product-page";
 
 /**
  * La ficha del producto. Vive en la barra superior de toda la app y es la

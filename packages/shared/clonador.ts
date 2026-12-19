@@ -62,6 +62,20 @@ export const CapturaSeccionPistasSchema = z.object({
 })
 export type CapturaSeccionPistas = z.infer<typeof CapturaSeccionPistasSchema>
 
+export const CapturaSeccionEstilosSchema = z.object({
+  fondo: z.string().nullable(),
+  texto: z.string().nullable(),
+  padding: z.string(),
+  maxWidth: z.string(),
+  display: z.string(),
+  columnas: z.number().int().min(1).max(6),
+  alineacion: z.string(),
+  position: z.string(),
+  ancho: z.number().int().nonnegative(),
+  alto: z.number().int().nonnegative(),
+})
+export type CapturaSeccionEstilos = z.infer<typeof CapturaSeccionEstilosSchema>
+
 export const CapturaSeccionDomSchema = z.object({
   indice: z.number().int().nonnegative(),
   idDom: z.string(),
@@ -72,6 +86,14 @@ export const CapturaSeccionDomSchema = z.object({
   textos: z.array(z.string()),
   ctas: z.array(z.string()),
   pistas: CapturaSeccionPistasSchema,
+  zona: z.enum(['header', 'main', 'footer']).optional(),
+  visibleMovil: z.boolean().optional(),
+  visibleDesktop: z.boolean().optional(),
+  screenshotMovilUrl: z.string().nullable().optional(),
+  screenshotDesktopUrl: z.string().nullable().optional(),
+  htmlEsqueleto: z.string().optional(),
+  estilosMovil: CapturaSeccionEstilosSchema.optional(),
+  estilosDesktop: CapturaSeccionEstilosSchema.optional(),
 })
 export type CapturaSeccionDom = z.infer<typeof CapturaSeccionDomSchema>
 

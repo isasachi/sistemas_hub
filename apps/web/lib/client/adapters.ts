@@ -7,6 +7,7 @@ import { mockAnuncios } from "./mock/anuncios";
 import { mockVideo } from "./mock/video";
 import { mockBranding } from "./mock/branding";
 import { mockLanding } from "./mock/landing";
+import { mockClonador } from "./mock/clonador";
 import { httpFichas } from "./http/fichas";
 import { createHttpBuscador } from "./http/buscador";
 import { httpCredits } from "./http/credits";
@@ -15,6 +16,7 @@ import { httpAnuncios } from "./http/anuncios";
 import { httpBranding } from "./http/branding";
 import { httpVideo } from "./http/video";
 import { httpLanding } from "./http/landing";
+import { httpClonador } from "./http/clonador";
 import { httpJobs } from "./http/jobs";
 
 /**
@@ -43,5 +45,6 @@ export function createPorts({ tier, demo }: { tier: Tier; demo: boolean }): HubP
     video: demo ? mockVideo : httpVideo,
     branding: demo ? mockBranding : httpBranding,
     landing: demo ? mockLanding : httpLanding,
+    clonador: demo ? mockClonador : httpClonador,
   };
 }

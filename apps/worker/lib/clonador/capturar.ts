@@ -21,14 +21,16 @@ import {
   type CapturaDesignTokens,
   type CapturaPagina,
   type CapturaSeccionDom,
+  type CapturaSeccionEstilos,
   type CapturaSeccionPistas,
 } from '@ph/shared'
 import { ipPrivada, traer, urlPermitida } from '@ph/shared/tienda'
 
 const MOBILE_VIEWPORT = { width: 390, height: 844 }
 const DESKTOP_VIEWPORT = { width: 1440, height: 900 }
-const MAX_FRANJAS_MOBILE = 6
-const MAX_SECCIONES = 16
+const MAX_FRANJAS_MOBILE = 4
+const MAX_SECCIONES = 20
+const MAX_ALTO_LOCATOR_SHOT = 1800
 const MAX_IMAGENES_INVENTARIO = 28
 const MAX_SVGS_INVENTARIO = 16
 const MAX_ASSETS_DESCARGAR = 16
@@ -78,6 +80,27 @@ export interface CapturaScreenshotBuffer {
   mimeType: 'image/jpeg'
 }
 
+export interface CapturaSeccionScreenshotBuffer {
+  seccionIndice: number
+  vista: 'mobile' | 'desktop'
+  buffer: Buffer
+  mimeType: 'image/jpeg'
+}
+
+export interface RawSeccionDesktop {
+  dIdx: number
+  idDom: string
+  zona: 'header' | 'main' | 'footer'
+  tag: string
+  titulo: string
+  y: number
+  alto: number
+  ancho: number
+  visibleDesktop: boolean
+  estilosDesktop: CapturaSeccionEstilos
+  esBarraFija: boolean
+}
+
 export interface CapturaAssetDescargado {
   assetId: string
   buffer: Buffer
@@ -88,6 +111,7 @@ export interface CapturaAssetDescargado {
 export interface ResultadoCaptura {
   captura: CapturaPagina
   screenshots: CapturaScreenshotBuffer[]
+  seccionScreenshots: CapturaSeccionScreenshotBuffer[]
   assetsDescargados: CapturaAssetDescargado[]
 }
 
@@ -345,6 +369,78 @@ export function filtrarYClasificarAssets(
   return [...imgs, ...svgs]
 }
 
+const normMatch = (s: string | null | undefined) => (s ?? '').toLowerCase().replace(/\s+/g, ' ').trim()
+
+/**
+ * Empareja secciones capturadas en móvil con sus equivalentes en desktop para determinar
+ * visibilidad real por dispositivo (`visibleDesktop`) y estilos desktop por sección.
+ */
+export function emparejarSeccionesDesktop(
+  movil: CapturaSeccionDom[],
+  desktop: RawSeccionDesktop[],
+): {
+  seccionesEmparejadas: CapturaSeccionDom[]
+  mapaDesktopIdx: Map<number, number>
+} {
+  const usados = new Set<number>()
+  const mapaDesktopIdx = new Map<number, number>()
+
+  const elegirDesktop = (m: CapturaSeccionDom): RawSeccionDesktop | null => {
+    const idM = m.idDom.trim()
+    if (idM) {
+      const porId = desktop.find((d) => !usados.has(d.dIdx) && d.idDom.trim() === idM)
+      if (porId) return porId
+    }
+    const zonaM = m.zona ?? 'main'
+    const titM = normMatch(m.titulo)
+    if (titM.length >= 3) {
+      const porTitulo = desktop.find(
+        (d) => !usados.has(d.dIdx) && d.zona === zonaM && normMatch(d.titulo) === titM,
+      )
+      if (porTitulo) return porTitulo
+    }
+    if (zonaM === 'header' || zonaM === 'footer') {
+      const delMismoZona = desktop.filter((d) => !usados.has(d.dIdx) && d.zona === zonaM && d.visibleDesktop)
+      if (delMismoZona.length === 1) return delMismoZona[0]
+      if (delMismoZona.length > 1 && m.pistas.esBarraFija) {
+        const fija = delMismoZona.find((d) => d.esBarraFija)
+        if (fija) return fija
+      }
+      if (delMismoZona.length > 0 && !m.pistas.esBarraFija) {
+        const noFija = delMismoZona.find((d) => !d.esBarraFija && d.tag === m.tag)
+        if (noFija) return noFija
+      }
+    }
+    return null
+  }
+
+  const seccionesEmparejadas = movil.map((m) => {
+    const match = elegirDesktop(m)
+    if (!match) {
+      return {
+        ...m,
+        visibleMovil: m.visibleMovil ?? true,
+        visibleDesktop: false,
+        screenshotMovilUrl: m.screenshotMovilUrl ?? null,
+        screenshotDesktopUrl: m.screenshotDesktopUrl ?? null,
+      }
+    }
+    usados.add(match.dIdx)
+    const visible = Boolean(match.visibleDesktop && match.alto >= 16)
+    if (visible) mapaDesktopIdx.set(m.indice, match.dIdx)
+    return {
+      ...m,
+      visibleMovil: m.visibleMovil ?? true,
+      visibleDesktop: visible,
+      estilosDesktop: match.estilosDesktop,
+      screenshotMovilUrl: m.screenshotMovilUrl ?? null,
+      screenshotDesktopUrl: m.screenshotDesktopUrl ?? null,
+    }
+  })
+
+  return { seccionesEmparejadas, mapaDesktopIdx }
+}
+
 // ─── Seguridad SSRF ──────────────────────────────────────────────────────────
 
 /** Comprueba sintaxis, protocolo, puerto y que TODAS las IPs resueltas por DNS sean públicas. */
@@ -389,83 +485,725 @@ async function protegerContexto(context: BrowserContext): Promise<void> {
   })
 }
 
-async function limpiarPopups(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const clickables = Array.from(
-      document.querySelectorAll<HTMLElement>(
-        'button[aria-label*="close" i], button[aria-label*="cerrar" i], [data-testid*="close" i], .needsclick[aria-label*="close" i], #onetrust-accept-btn-handler, button[id*="cookie" i]',
-      ),
+// Scripts JS puros (strings) para `page.evaluate(...)`: evita que `tsx`/esbuild
+// inyecte `__name(...)` dentro de funciones evaluadas en el contexto de Chromium.
+export const SCRIPT_LIMPIAR_POPUPS = `(() => {
+  var clickables = Array.from(
+    document.querySelectorAll(
+      'button[aria-label*="close" i], button[aria-label*="cerrar" i], [data-testid*="close" i], .needsclick[aria-label*="close" i], #onetrust-accept-btn-handler, button[id*="cookie" i]'
     )
-    for (const el of clickables.slice(0, 8)) {
-      const r = el.getBoundingClientRect()
-      if (r.width > 0 && r.height > 0 && r.width < 220 && r.height < 80) {
-        try {
-          el.click()
-        } catch {
-          /* ignorar */
-        }
-      }
+  );
+  for (var i = 0; i < Math.min(8, clickables.length); i++) {
+    var el = clickables[i];
+    var r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0 && r.width < 220 && r.height < 80) {
+      try { el.click(); } catch (e) {}
     }
+  }
 
-    const vh = window.innerHeight || 800
-    const vw = window.innerWidth || 390
-    const todos = Array.from(document.querySelectorAll<HTMLElement>('body *'))
-    for (const el of todos) {
-      const cs = window.getComputedStyle(el)
-      if (cs.position !== 'fixed' && cs.position !== 'sticky') continue
-      const z = parseInt(cs.zIndex || '0', 10)
-      if (!Number.isFinite(z) || z < 20) continue
-      const r = el.getBoundingClientRect()
-      const areaRatio = (r.width * r.height) / Math.max(1, vw * vh)
-      const texto = (el.innerText || '').toLowerCase()
-      const esOverlayGrande = areaRatio > 0.45 && r.height > vh * 0.45
-      const esBannerCookie =
-        r.height < vh * 0.4 &&
-        /(cookie|privacidad|privacy|consent|suscr[ií]b|newsletter|descuento|off your first|spin to win)/i.test(texto) &&
-        !/(agregar al carrito|añadir al carrito|add to cart|comprar ahora|buy now)/i.test(texto)
-      if (esOverlayGrande || esBannerCookie) {
-        el.style.setProperty('display', 'none', 'important')
-        el.style.setProperty('visibility', 'hidden', 'important')
+  var vh = window.innerHeight || 800;
+  var vw = window.innerWidth || 390;
+  var todos = Array.from(document.querySelectorAll('body *'));
+  for (var j = 0; j < todos.length; j++) {
+    var node = todos[j];
+    var cs = window.getComputedStyle(node);
+    if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
+    var z = parseInt(cs.zIndex || '0', 10);
+    if (!Number.isFinite(z) || z < 20) continue;
+    var nr = node.getBoundingClientRect();
+    var areaRatio = (nr.width * nr.height) / Math.max(1, vw * vh);
+    var texto = (node.innerText || '').toLowerCase();
+    var esOverlayGrande = areaRatio > 0.45 && nr.height > vh * 0.45;
+    var esBannerCookie =
+      nr.height < vh * 0.4 &&
+      /(cookie|privacidad|privacy|consent|suscr[ií]b|newsletter|descuento|off your first|spin to win)/i.test(texto) &&
+      !/(agregar al carrito|añadir al carrito|add to cart|comprar ahora|buy now)/i.test(texto);
+    if (esOverlayGrande || esBannerCookie) {
+      node.style.setProperty('display', 'none', 'important');
+      node.style.setProperty('visibility', 'hidden', 'important');
+    }
+  }
+  document.documentElement.style.setProperty('overflow', 'auto', 'important');
+  document.body.style.setProperty('overflow', 'auto', 'important');
+})()`
+
+export const SCRIPT_SCROLL_PROGRESIVO = `(async () => {
+  var paso = 650;
+  var maxPasos = 12;
+  var y = 0;
+  for (var i = 0; i < maxPasos; i++) {
+    y += paso;
+    window.scrollTo(0, y);
+    await new Promise(function (r) { setTimeout(r, 220); });
+    if (y + window.innerHeight >= document.documentElement.scrollHeight) break;
+  }
+  window.scrollTo(0, 0);
+  await new Promise(function (r) { setTimeout(r, 250); });
+})()`
+
+export const SCRIPT_ESPERAR_IMAGENES = `(async () => {
+  var imgs = Array.from(document.querySelectorAll('img')).slice(0, 32);
+  await Promise.race([
+    Promise.all(
+      imgs.map(function (img) {
+        if (img.complete) return Promise.resolve();
+        return new Promise(function (resolve) {
+          img.addEventListener('load', function () { resolve(); }, { once: true });
+          img.addEventListener('error', function () { resolve(); }, { once: true });
+        });
+      })
+    ),
+    new Promise(function (resolve) { setTimeout(resolve, 3500); }),
+  ]);
+})()`
+
+export const SCRIPT_EXTRAER_DOM_MOVIL = `(() => {
+  function norm(s) { return (s || '').replace(/\\s+/g, ' ').trim(); }
+  function trunc(s, n) { return s.length > n ? s.slice(0, n) : s; }
+  function esAddToCart(t) { return /(agregar|añadir|add to cart|comprar|buy now|pedir|lo quiero|order now)/i.test(t); }
+  function estaOculto(el, cs, r) {
+    if (!cs || cs.display === 'none' || cs.visibility === 'hidden') return true;
+    if (parseFloat(cs.opacity || '1') <= 0.02) return true;
+    if (r.height < 20 || r.width < 120) return true;
+    return false;
+  }
+  function hexColor(c) {
+    if (!c || c === 'transparent' || c === 'rgba(0, 0, 0, 0)') return null;
+    return c;
+  }
+  function contarColumnas(el) {
+    var nodos = [el];
+    var kids = el.children || [];
+    for (var i = 0; i < Math.min(4, kids.length); i++) {
+      nodos.push(kids[i]);
+      var gk = kids[i].children || [];
+      for (var j = 0; j < Math.min(2, gk.length); j++) nodos.push(gk[j]);
+    }
+    var maxCols = 1;
+    for (var k = 0; k < nodos.length; k++) {
+      var n = nodos[k];
+      if (!(n instanceof HTMLElement)) continue;
+      var cs = window.getComputedStyle(n);
+      if (cs.display === 'grid' && cs.gridTemplateColumns && cs.gridTemplateColumns !== 'none') {
+        var cols = cs.gridTemplateColumns.split(' ').filter(function (x) { return parseFloat(x) > 40; }).length;
+        if (cols > maxCols && cols <= 6) maxCols = cols;
+      } else if ((cs.display === 'flex' || cs.display === 'inline-flex') && cs.flexDirection.indexOf('row') === 0) {
+        var nr = n.getBoundingClientRect();
+        var vis = Array.from(n.children).filter(function (c) {
+          var cr = c.getBoundingClientRect();
+          return cr.width >= 48 && cr.height >= 24 && Math.abs(cr.top - nr.top) < 120;
+        }).length;
+        if (vis > maxCols && vis <= 6) maxCols = vis;
       }
     }
-    document.documentElement.style.setProperty('overflow', 'auto', 'important')
-    document.body.style.setProperty('overflow', 'auto', 'important')
-  })
+    return maxCols;
+  }
+  function maxWidthContenedor(el, cs) {
+    if (cs.maxWidth && cs.maxWidth !== 'none') return cs.maxWidth;
+    var inner = el.querySelector(':scope > div, :scope > section, :scope > nav, :scope > .page-width, :scope > [class*="container" i], :scope > [class*="wrapper" i]');
+    if (inner) {
+      var ics = window.getComputedStyle(inner);
+      if (ics.maxWidth && ics.maxWidth !== 'none') return ics.maxWidth;
+    }
+    return 'none';
+  }
+  function extraerEstilos(el) {
+    var cs = window.getComputedStyle(el);
+    var r = el.getBoundingClientRect();
+    var fondo = hexColor(cs.backgroundColor);
+    if (!fondo) {
+      var firstChild = el.firstElementChild;
+      if (firstChild) fondo = hexColor(window.getComputedStyle(firstChild).backgroundColor);
+    }
+    var inner = el.querySelector(':scope > div, :scope > section, :scope > [class*="container" i]');
+    var pad = cs.paddingTop + ' ' + cs.paddingRight + ' ' + cs.paddingBottom + ' ' + cs.paddingLeft;
+    if (pad === '0px 0px 0px 0px' && inner) {
+      var ics = window.getComputedStyle(inner);
+      pad = ics.paddingTop + ' ' + ics.paddingRight + ' ' + ics.paddingBottom + ' ' + ics.paddingLeft;
+    }
+    return {
+      fondo: fondo,
+      texto: hexColor(cs.color),
+      padding: trunc(pad, 64),
+      maxWidth: trunc(maxWidthContenedor(el, cs), 32),
+      display: trunc(cs.display || 'block', 24),
+      columnas: contarColumnas(el),
+      alineacion: trunc(cs.textAlign || 'left', 24),
+      position: trunc(cs.position || 'static', 24),
+      ancho: Math.max(0, Math.round(r.width)),
+      alto: Math.max(0, Math.round(r.height)),
+    };
+  }
+  function detectarZona(el, top, alto, docAlto) {
+    var tag = el.tagName.toLowerCase();
+    var ident = ((el.id || '') + ' ' + (typeof el.className === 'string' ? el.className : '')).toLowerCase();
+    if (tag === 'header' || /announcement|header|navbar|top-bar|topbar/.test(ident) || (el.querySelector('header') && top < 320 && alto < 320)) {
+      return 'header';
+    }
+    if (tag === 'footer' || /footer/.test(ident) || (el.querySelector('footer') && top > docAlto * 0.55)) {
+      return 'footer';
+    }
+    return 'main';
+  }
+  var TAGS_OK = {
+    header:1, nav:1, section:1, article:1, aside:1, main:1, footer:1, div:1,
+    h1:1, h2:1, h3:1, h4:1, h5:1, h6:1, p:1, span:1, a:1, button:1,
+    ul:1, ol:1, li:1, img:1, svg:1, table:1, thead:1, tbody:1, tr:1, th:1, td:1,
+    details:1, summary:1, form:1, select:1, option:1, input:1, label:1, strong:1, small:1
+  };
+  function serializarEsqueleto(rootEl) {
+    var maxLen = 4200;
+    var out = '';
+    function walk(node, depth) {
+      if (out.length >= maxLen || depth > 6) return;
+      if (node.nodeType === 3) {
+        var txt = norm(node.nodeValue);
+        if (txt) out += trunc(txt, 90);
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      var tag = node.tagName.toLowerCase();
+      if (tag === 'script' || tag === 'style' || tag === 'noscript' || tag === 'template') return;
+      if (!TAGS_OK[tag]) {
+        for (var ci = 0; ci < node.childNodes.length; ci++) {
+          walk(node.childNodes[ci], depth);
+          if (out.length >= maxLen) break;
+        }
+        return;
+      }
+      var cs = window.getComputedStyle(node);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return;
+      if (tag === 'svg') {
+        var sr = node.getBoundingClientRect();
+        out += '<svg data-w="' + Math.round(sr.width) + '" data-h="' + Math.round(sr.height) + '"/>';
+        return;
+      }
+      if (tag === 'img') {
+        var ir = node.getBoundingClientRect();
+        var alt = trunc(norm(node.getAttribute('alt')).replace(/"/g, ''), 50);
+        out += '<img alt="' + alt + '" data-w="' + Math.round(ir.width) + '" data-h="' + Math.round(ir.height) + '"/>';
+        return;
+      }
+      var attrs = '';
+      var clsRaw = typeof node.className === 'string' ? node.className : '';
+      var clsList = clsRaw.split(/\\s+/).filter(function (c) { return c && c.length <= 28; }).slice(0, 3);
+      if (clsList.length) attrs += ' class="' + clsList.join(' ') + '"';
+      if (cs.display === 'grid') {
+        var gcols = (cs.gridTemplateColumns || '').split(' ').filter(function (x) { return parseFloat(x) > 40; }).length;
+        if (gcols >= 2) attrs += ' data-layout="grid:' + gcols + '"';
+      } else if (cs.display === 'flex' && cs.flexDirection.indexOf('row') === 0 && node.children.length >= 2) {
+        attrs += ' data-layout="flex-row:' + Math.min(6, node.children.length) + '"';
+      }
+      if (tag === 'a' || tag === 'button') {
+        var rBtn = node.getBoundingClientRect();
+        if (rBtn.width >= 60 && rBtn.height >= 24) attrs += ' data-w="' + Math.round(rBtn.width) + '"';
+      }
+      out += '<' + tag + attrs + '>';
+      if (tag !== 'input') {
+        for (var i = 0; i < node.childNodes.length; i++) {
+          walk(node.childNodes[i], depth + 1);
+          if (out.length >= maxLen) break;
+        }
+        out += '</' + tag + '>';
+      }
+    }
+    walk(rootEl, 0);
+    return trunc(out, maxLen);
+  }
+
+  var docAlto = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight, window.innerHeight);
+  var bodyStyle = window.getComputedStyle(document.body);
+  var htmlStyle = window.getComputedStyle(document.documentElement);
+  var fondo = bodyStyle.backgroundColor && bodyStyle.backgroundColor !== 'rgba(0, 0, 0, 0)'
+    ? bodyStyle.backgroundColor
+    : htmlStyle.backgroundColor;
+
+  var h1 = document.querySelector('h1');
+  var h2 = document.querySelector('h2');
+  var hStyle = h1 ? window.getComputedStyle(h1) : h2 ? window.getComputedStyle(h2) : bodyStyle;
+
+  var botones = Array.from(document.querySelectorAll('button, a[role="button"], input[type="submit"], form[action*="/cart"] button'));
+  var ctaEl = null;
+  for (var bi = 0; bi < botones.length; bi++) {
+    var b = botones[bi];
+    var br = b.getBoundingClientRect();
+    if (br.width < 120 || br.height < 32) continue;
+    var bt = norm(b.innerText || b.getAttribute('value'));
+    if (esAddToCart(bt)) { ctaEl = b; break; }
+  }
+  if (!ctaEl) {
+    ctaEl = botones.find(function (b) {
+      var r = b.getBoundingClientRect();
+      return r.width >= 120 && r.height >= 36;
+    }) || null;
+  }
+  var ctaStyle = ctaEl ? window.getComputedStyle(ctaEl) : null;
+
+  var card = Array.from(document.querySelectorAll('article, [class*="card"], [class*="review"], [class*="testimonial"]')).find(function (el) {
+    var cs = window.getComputedStyle(el);
+    return cs.backgroundColor && cs.backgroundColor !== 'rgba(0, 0, 0, 0)';
+  });
+  var cardStyle = card ? window.getComputedStyle(card) : null;
+
+  var precioEl = document.querySelector('[class*="price" i], [data-price], [itemprop="price"]') ||
+    Array.from(document.querySelectorAll('span, p, div')).find(function (el) {
+      return el.children.length === 0 && /(?:S\\/\\.?|US\\$|\\$|€|MXN|COP)\\s?\\d+[\\d.,]*/i.test(el.textContent || '');
+    }) || null;
+  var precioTexto = norm(precioEl && precioEl.textContent).slice(0, 48);
+  var monedaMatch = precioTexto.match(/(S\\/\\.?|USD|US\\$|PEN|MXN|COP|CLP|EUR|€|\\$)/i);
+
+  var w = window;
+  var esShopify = Boolean(w.Shopify) || document.querySelector('[id^="shopify-section-"]') !== null;
+  var metaDescEl = document.querySelector('meta[name="description"]');
+  var ogTitleEl = document.querySelector('meta[property="og:title"]');
+  var metaDesc = (metaDescEl && metaDescEl.getAttribute('content')) || '';
+  var ogTitle = (ogTitleEl && ogTitleEl.getAttribute('content')) || '';
+  var titulo = trunc(norm((h1 && h1.textContent) || ogTitle || document.title), 160);
+  var descripcion = trunc(norm(metaDesc), 400);
+
+  var excluidosRe = /popup|cart-drawer|cookie|modal|drawer|predictive-search|password/;
+  var shopifySecs = Array.from(document.querySelectorAll('[id^="shopify-section-"]')).filter(function (el) {
+    var id = (el.id || '').toLowerCase();
+    if (excluidosRe.test(id)) return false;
+    var cs = window.getComputedStyle(el);
+    var r = el.getBoundingClientRect();
+    return !estaOculto(el, cs, r);
+  });
+
+  var candidatos = shopifySecs.slice();
+  if (candidatos.length < 2) {
+    var root = document.querySelector('main, [role="main"]') || document.body;
+    var hijos = Array.from(root.children).filter(function (el) {
+      if (!(el instanceof HTMLElement)) return false;
+      var tag = el.tagName.toLowerCase();
+      if (tag === 'script' || tag === 'style' || tag === 'noscript') return false;
+      var cs = window.getComputedStyle(el);
+      var r = el.getBoundingClientRect();
+      return !estaOculto(el, cs, r);
+    });
+    if (hijos.length === 1 && hijos[0].children.length >= 2) {
+      candidatos = Array.from(hijos[0].children).filter(function (el) {
+        if (!(el instanceof HTMLElement)) return false;
+        var cs = window.getComputedStyle(el);
+        var r = el.getBoundingClientRect();
+        return !estaOculto(el, cs, r);
+      });
+    } else {
+      candidatos = hijos;
+    }
+  }
+
+  function contieneOEstaDentro(a, arr) {
+    for (var i = 0; i < arr.length; i++) {
+      if (arr[i] === a || arr[i].contains(a) || a.contains(arr[i])) return true;
+    }
+    return false;
+  }
+
+  // Asegurar header, footer y barras fijas/sticky visibles aunque estén fuera de shopify-section-*
+  var extras = Array.from(document.querySelectorAll('header, footer, [id*="sticky" i], [class*="sticky" i], [id*="announcement" i]'));
+  for (var ei = 0; ei < extras.length; ei++) {
+    var ex = extras[ei];
+    if (!(ex instanceof HTMLElement)) continue;
+    if (contieneOEstaDentro(ex, candidatos)) continue;
+    var exId = ((ex.id || '') + ' ' + (typeof ex.className === 'string' ? ex.className : '')).toLowerCase();
+    if (excluidosRe.test(exId)) continue;
+    var ecs = window.getComputedStyle(ex);
+    var er = ex.getBoundingClientRect();
+    if (estaOculto(ex, ecs, er)) continue;
+    var tagEx = ex.tagName.toLowerCase();
+    var esStickyReal = (ecs.position === 'fixed' || ecs.position === 'sticky') && er.height >= 36 && er.height <= 180;
+    if (tagEx === 'header' || tagEx === 'footer' || esStickyReal || /announcement/.test(exId)) {
+      candidatos.push(ex);
+    }
+  }
+
+  var scrollOffset = window.scrollY || 0;
+  var itemsOrden = candidatos.map(function (el, domIdx) {
+    var r = el.getBoundingClientRect();
+    var top = Math.max(0, Math.round(r.top + scrollOffset));
+    var alto = Math.round(r.height);
+    var zona = detectarZona(el, top, alto, docAlto);
+    var cs = window.getComputedStyle(el);
+    var esFija = cs.position === 'fixed' || cs.position === 'sticky';
+    var esFijaInferior = esFija && r.top > (window.innerHeight || 800) * 0.5;
+    var rank = zona === 'header' ? 0 : zona === 'footer' ? 2 : esFijaInferior ? 3 : 1;
+    return { el: el, top: top, alto: alto, zona: zona, rank: rank, domIdx: domIdx, esFija: esFija };
+  });
+  itemsOrden.sort(function (a, b) {
+    if (a.rank !== b.rank) return a.rank - b.rank;
+    if (a.top !== b.top) return a.top - b.top;
+    return a.domIdx - b.domIdx;
+  });
+
+  var secRefs = [];
+  var secciones = [];
+
+  for (var si = 0; si < Math.min(20, itemsOrden.length); si++) {
+    var item = itemsOrden[si];
+    var secEl = item.el;
+    var indice = secciones.length;
+    secEl.setAttribute('data-clon-m-idx', String(indice));
+    secRefs.push({ el: secEl, indice: indice, top: item.top, bottom: item.top + item.alto });
+
+    var heading = secEl.querySelector('h1, h2, h3, h4');
+    var tituloSec = trunc(norm(heading && heading.textContent), 140);
+    var textos = Array.from(secEl.querySelectorAll('h1, h2, h3, h4, p, li, summary, blockquote, a, span'))
+      .map(function (n) { return trunc(norm(n.textContent), 200); })
+      .filter(function (t, i, arr) { return t.length >= 3 && arr.indexOf(t) === i; })
+      .slice(0, 14);
+    var ctas = Array.from(secEl.querySelectorAll('button, a'))
+      .map(function (n) { return trunc(norm(n.innerText || n.getAttribute('value')), 60); })
+      .filter(function (t, i, arr) { return t.length >= 2 && t.length <= 60 && arr.indexOf(t) === i; })
+      .slice(0, 5);
+    var fullText = norm(secEl.innerText).toLowerCase();
+
+    secciones.push({
+      indice: indice,
+      idDom: trunc(secEl.id || '', 80),
+      tag: secEl.tagName.toLowerCase(),
+      y: item.top,
+      alto: item.alto,
+      titulo: tituloSec,
+      textos: textos,
+      ctas: ctas,
+      zona: item.zona,
+      visibleMovil: true,
+      visibleDesktop: true,
+      screenshotMovilUrl: null,
+      screenshotDesktopUrl: null,
+      htmlEsqueleto: serializarEsqueleto(secEl),
+      estilosMovil: extraerEstilos(secEl),
+      pistas: {
+        tienePrecio: /(?:s\\/\\.?|us\\$|\\$|€|mxn|cop)\\s?\\d+/.test(fullText),
+        tieneAgregarCarrito: /(agregar al carrito|añadir al carrito|add to cart|comprar ahora|buy now|pedir ahora|lo quiero)/.test(fullText),
+        tieneVariantes: secEl.querySelector('select, input[type="radio"], [class*="swatch" i], [class*="variant" i]') !== null,
+        tieneAcordeon: secEl.querySelector('details, summary, [class*="accordion" i], [class*="faq" i]') !== null,
+        tieneTestimonios: /(testimoni|reseña|review|opini[oó]n|calificaci[oó]n|estrellas|verified buyer)/.test(fullText),
+        tieneTablaComparativa: secEl.querySelector('table') !== null || /\\bvs\\b|comparativ|otros productos|marca tradicional/.test(fullText),
+        esBarraFija: item.esFija,
+        cantidadImagenes: secEl.querySelectorAll('img').length,
+      },
+    });
+  }
+
+  function buscarSeccion(el) {
+    for (var i = 0; i < secRefs.length; i++) {
+      if (secRefs[i].el.contains(el)) return secRefs[i].indice;
+    }
+    var r = el.getBoundingClientRect();
+    var y = r.top + scrollOffset;
+    for (var j = 0; j < secRefs.length; j++) {
+      if (y >= secRefs[j].top - 20 && y <= secRefs[j].bottom + 20) return secRefs[j].indice;
+    }
+    return null;
+  }
+
+  var rawAssets = [];
+  var allImgs = Array.from(document.querySelectorAll('img'));
+  for (var ii = 0; ii < allImgs.length; ii++) {
+    var img = allImgs[ii];
+    var src = img.currentSrc || img.getAttribute('src') || img.getAttribute('data-src') || '';
+    if (!src) continue;
+    var urlAbs = src;
+    try { urlAbs = new URL(src, window.location.href).toString(); } catch (e) { continue; }
+    var ir = img.getBoundingClientRect();
+    var iw = Math.max(img.naturalWidth || 0, Math.round(ir.width));
+    var ih = Math.max(img.naturalHeight || 0, Math.round(ir.height));
+    if (iw < 24 || ih < 24) continue;
+    rawAssets.push({
+      url: urlAbs,
+      tipo: 'imagen',
+      svgCodigo: null,
+      alt: norm(img.getAttribute('alt')),
+      seccionIndice: buscarSeccion(img),
+      ancho: iw,
+      alto: ih,
+      y: Math.round(ir.top + scrollOffset),
+    });
+  }
+
+  var bgEls = Array.from(document.querySelectorAll('[style*="background-image"]'));
+  for (var gi = 0; gi < bgEls.length; gi++) {
+    var bgEl = bgEls[gi];
+    var bg = window.getComputedStyle(bgEl).backgroundImage;
+    var bgMatch = /url\\(["']?([^"')]+)["']?\\)/.exec(bg || '');
+    if (!bgMatch || !bgMatch[1]) continue;
+    var bgUrl = bgMatch[1];
+    try { bgUrl = new URL(bgMatch[1], window.location.href).toString(); } catch (e) { continue; }
+    var gr = bgEl.getBoundingClientRect();
+    if (gr.width < 80 || gr.height < 60) continue;
+    rawAssets.push({
+      url: bgUrl,
+      tipo: 'imagen',
+      svgCodigo: null,
+      alt: norm(bgEl.getAttribute('aria-label')),
+      seccionIndice: buscarSeccion(bgEl),
+      ancho: Math.round(gr.width),
+      alto: Math.round(gr.height),
+      y: Math.round(gr.top + scrollOffset),
+    });
+  }
+
+  var svgs = Array.from(document.querySelectorAll('svg')).slice(0, 48);
+  for (var vi = 0; vi < svgs.length; vi++) {
+    var svg = svgs[vi];
+    var vr = svg.getBoundingClientRect();
+    if (vr.width < 16 || vr.height < 16 || vr.width > 240 || vr.height > 240) continue;
+    var clone = svg.cloneNode(true);
+    clone.removeAttribute('class');
+    clone.removeAttribute('style');
+    var code = clone.outerHTML;
+    if (!code || code.length > 8192) continue;
+    var titleEl = svg.querySelector('title');
+    rawAssets.push({
+      url: '',
+      tipo: 'svg',
+      svgCodigo: code,
+      alt: norm(svg.getAttribute('aria-label') || (titleEl && titleEl.textContent)),
+      seccionIndice: buscarSeccion(svg),
+      ancho: Math.round(vr.width),
+      alto: Math.round(vr.height),
+      y: Math.round(vr.top + scrollOffset),
+    });
+  }
+
+  var currency = w.Shopify && w.Shopify.currency && w.Shopify.currency.active;
+  return {
+    altoMovil: docAlto,
+    titulo: titulo,
+    descripcion: descripcion,
+    precioTexto: precioTexto,
+    moneda: String(currency || (monedaMatch && monedaMatch[1]) || '').toUpperCase().slice(0, 12),
+    esShopify: esShopify,
+    tokensRaw: {
+      fondo: fondo,
+      superficie: (cardStyle && cardStyle.backgroundColor) || null,
+      texto: bodyStyle.color,
+      textoSuave: null,
+      acento: (ctaStyle && ctaStyle.backgroundColor) || null,
+      ctaFondo: (ctaStyle && ctaStyle.backgroundColor) || null,
+      ctaTexto: (ctaStyle && ctaStyle.color) || null,
+      fuenteTitulos: hStyle.fontFamily,
+      fuenteCuerpo: bodyStyle.fontFamily,
+      radioControles: (ctaStyle && ctaStyle.borderRadius) || null,
+      radioTarjetas: (cardStyle && cardStyle.borderRadius) || null,
+    },
+    secciones: secciones,
+    rawAssets: rawAssets,
+  };
+})()`
+
+export const SCRIPT_EXTRAER_DOM_DESKTOP = `(() => {
+  function norm(s) { return (s || '').replace(/\\s+/g, ' ').trim(); }
+  function trunc(s, n) { return s.length > n ? s.slice(0, n) : s; }
+  function hexColor(c) {
+    if (!c || c === 'transparent' || c === 'rgba(0, 0, 0, 0)') return null;
+    return c;
+  }
+  function contarColumnas(el) {
+    var nodos = [el];
+    var kids = el.children || [];
+    for (var i = 0; i < Math.min(4, kids.length); i++) {
+      nodos.push(kids[i]);
+      var gk = kids[i].children || [];
+      for (var j = 0; j < Math.min(2, gk.length); j++) nodos.push(gk[j]);
+    }
+    var maxCols = 1;
+    for (var k = 0; k < nodos.length; k++) {
+      var n = nodos[k];
+      if (!(n instanceof HTMLElement)) continue;
+      var cs = window.getComputedStyle(n);
+      if (cs.display === 'grid' && cs.gridTemplateColumns && cs.gridTemplateColumns !== 'none') {
+        var cols = cs.gridTemplateColumns.split(' ').filter(function (x) { return parseFloat(x) > 40; }).length;
+        if (cols > maxCols && cols <= 6) maxCols = cols;
+      } else if ((cs.display === 'flex' || cs.display === 'inline-flex') && cs.flexDirection.indexOf('row') === 0) {
+        var nr = n.getBoundingClientRect();
+        var vis = Array.from(n.children).filter(function (c) {
+          var cr = c.getBoundingClientRect();
+          return cr.width >= 48 && cr.height >= 24 && Math.abs(cr.top - nr.top) < 120;
+        }).length;
+        if (vis > maxCols && vis <= 6) maxCols = vis;
+      }
+    }
+    return maxCols;
+  }
+  function maxWidthContenedor(el, cs) {
+    if (cs.maxWidth && cs.maxWidth !== 'none') return cs.maxWidth;
+    var inner = el.querySelector(':scope > div, :scope > section, :scope > nav, :scope > .page-width, :scope > [class*="container" i], :scope > [class*="wrapper" i]');
+    if (inner) {
+      var ics = window.getComputedStyle(inner);
+      if (ics.maxWidth && ics.maxWidth !== 'none') return ics.maxWidth;
+    }
+    return 'none';
+  }
+  function extraerEstilos(el) {
+    var cs = window.getComputedStyle(el);
+    var r = el.getBoundingClientRect();
+    var fondo = hexColor(cs.backgroundColor);
+    if (!fondo) {
+      var firstChild = el.firstElementChild;
+      if (firstChild) fondo = hexColor(window.getComputedStyle(firstChild).backgroundColor);
+    }
+    var inner = el.querySelector(':scope > div, :scope > section, :scope > [class*="container" i]');
+    var pad = cs.paddingTop + ' ' + cs.paddingRight + ' ' + cs.paddingBottom + ' ' + cs.paddingLeft;
+    if (pad === '0px 0px 0px 0px' && inner) {
+      var ics = window.getComputedStyle(inner);
+      pad = ics.paddingTop + ' ' + ics.paddingRight + ' ' + ics.paddingBottom + ' ' + ics.paddingLeft;
+    }
+    return {
+      fondo: fondo,
+      texto: hexColor(cs.color),
+      padding: trunc(pad, 64),
+      maxWidth: trunc(maxWidthContenedor(el, cs), 32),
+      display: trunc(cs.display || 'block', 24),
+      columnas: contarColumnas(el),
+      alineacion: trunc(cs.textAlign || 'left', 24),
+      position: trunc(cs.position || 'static', 24),
+      ancho: Math.max(0, Math.round(r.width)),
+      alto: Math.max(0, Math.round(r.height)),
+    };
+  }
+  function detectarZona(el, top, alto, docAlto) {
+    var tag = el.tagName.toLowerCase();
+    var ident = ((el.id || '') + ' ' + (typeof el.className === 'string' ? el.className : '')).toLowerCase();
+    if (tag === 'header' || /announcement|header|navbar|top-bar|topbar/.test(ident) || (el.querySelector('header') && top < 320 && alto < 320)) {
+      return 'header';
+    }
+    if (tag === 'footer' || /footer/.test(ident) || (el.querySelector('footer') && top > docAlto * 0.55)) {
+      return 'footer';
+    }
+    return 'main';
+  }
+  function contieneOEstaDentro(a, arr) {
+    for (var i = 0; i < arr.length; i++) {
+      if (arr[i] === a || arr[i].contains(a) || a.contains(arr[i])) return true;
+    }
+    return false;
+  }
+
+  var docAlto = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight, window.innerHeight);
+  var scrollOffset = window.scrollY || 0;
+  var excluidosRe = /popup|cart-drawer|cookie|modal|drawer|predictive-search|password/;
+
+  var candidatos = Array.from(document.querySelectorAll('[id^="shopify-section-"]')).filter(function (el) {
+    return !excluidosRe.test((el.id || '').toLowerCase());
+  });
+  if (candidatos.length < 2) {
+    var root = document.querySelector('main, [role="main"]') || document.body;
+    var hijos = Array.from(root.children).filter(function (el) {
+      if (!(el instanceof HTMLElement)) return false;
+      var tag = el.tagName.toLowerCase();
+      return tag !== 'script' && tag !== 'style' && tag !== 'noscript';
+    });
+    if (hijos.length === 1 && hijos[0].children.length >= 2) {
+      candidatos = Array.from(hijos[0].children).filter(function (el) { return el instanceof HTMLElement; });
+    } else {
+      candidatos = hijos;
+    }
+  }
+  var extras = Array.from(document.querySelectorAll('header, footer, [id*="sticky" i], [class*="sticky" i], [id*="announcement" i]'));
+  for (var ei = 0; ei < extras.length; ei++) {
+    var ex = extras[ei];
+    if (!(ex instanceof HTMLElement) || contieneOEstaDentro(ex, candidatos)) continue;
+    var exId = ((ex.id || '') + ' ' + (typeof ex.className === 'string' ? ex.className : '')).toLowerCase();
+    if (excluidosRe.test(exId)) continue;
+    var tagEx = ex.tagName.toLowerCase();
+    if (tagEx === 'header' || tagEx === 'footer' || /announcement|sticky/.test(exId)) {
+      candidatos.push(ex);
+    }
+  }
+
+  var layoutCols = 1;
+  var colCands = Array.from(document.querySelectorAll('[class*="product" i], [id^="shopify-section-"] > div, main section > div')).slice(0, 24);
+  for (var ci = 0; ci < colCands.length; ci++) {
+    var ce = colCands[ci];
+    var cr = ce.getBoundingClientRect();
+    if (cr.top > 700 || cr.width < 800 || cr.height < 300) continue;
+    var ccs = window.getComputedStyle(ce);
+    if (ccs.display === 'grid') {
+      var gcols = ccs.gridTemplateColumns.split(' ').filter(function (x) { return parseFloat(x) > 120; }).length;
+      if (gcols >= 2 && gcols <= 3) { layoutCols = gcols; break; }
+    }
+    if (ccs.display === 'flex' && ccs.flexDirection === 'row') {
+      var fh = Array.from(ce.children).filter(function (c) {
+        var hr = c.getBoundingClientRect();
+        return hr.width >= 260 && hr.height >= 200;
+      });
+      if (fh.length >= 2 && fh.length <= 3) { layoutCols = fh.length; break; }
+    }
+  }
+
+  var secciones = [];
+  for (var i = 0; i < Math.min(28, candidatos.length); i++) {
+    var el = candidatos[i];
+    var cs = window.getComputedStyle(el);
+    var r = el.getBoundingClientRect();
+    var visible = cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity || '1') > 0.02 && r.height >= 16 && r.width >= 100;
+    var top = Math.max(0, Math.round(r.top + scrollOffset));
+    var alto = Math.round(r.height);
+    var dIdx = secciones.length;
+    if (visible) el.setAttribute('data-clon-d-idx', String(dIdx));
+    var heading = el.querySelector('h1, h2, h3, h4');
+    secciones.push({
+      dIdx: dIdx,
+      idDom: trunc(el.id || '', 80),
+      zona: detectarZona(el, top, alto, docAlto),
+      tag: el.tagName.toLowerCase(),
+      titulo: trunc(norm(heading && heading.textContent), 140),
+      y: top,
+      alto: alto,
+      ancho: Math.round(r.width),
+      visibleDesktop: visible,
+      estilosDesktop: extraerEstilos(el),
+      esBarraFija: cs.position === 'fixed' || cs.position === 'sticky',
+    });
+  }
+
+  return { altoDesktop: docAlto, layoutDesktopColumnas: layoutCols, secciones: secciones };
+})()`
+
+export const SCRIPT_DETECTAR_COLUMNAS = `(() => {
+  var candidatos = Array.from(document.querySelectorAll('[class*="product" i], [id^="shopify-section-"] > div, main section > div')).slice(0, 24);
+  for (var i = 0; i < candidatos.length; i++) {
+    var el = candidatos[i];
+    var r = el.getBoundingClientRect();
+    if (r.top > 700 || r.width < 800 || r.height < 300) continue;
+    var cs = window.getComputedStyle(el);
+    if (cs.display === 'grid') {
+      var cols = cs.gridTemplateColumns.split(' ').filter(function (x) { return parseFloat(x) > 120; }).length;
+      if (cols >= 2 && cols <= 3) return cols;
+    }
+    if (cs.display === 'flex' && cs.flexDirection === 'row') {
+      var hijos = Array.from(el.children).filter(function (c) {
+        var hr = c.getBoundingClientRect();
+        return hr.width >= 260 && hr.height >= 200;
+      });
+      if (hijos.length >= 2 && hijos.length <= 3) return hijos.length;
+    }
+  }
+  return 1;
+})()`
+
+export const BROWSER_SCRIPTS = [
+  SCRIPT_LIMPIAR_POPUPS,
+  SCRIPT_SCROLL_PROGRESIVO,
+  SCRIPT_ESPERAR_IMAGENES,
+  SCRIPT_EXTRAER_DOM_MOVIL,
+  SCRIPT_EXTRAER_DOM_DESKTOP,
+  SCRIPT_DETECTAR_COLUMNAS,
+] as const
+
+async function limpiarPopups(page: Page): Promise<void> {
+  await page.evaluate(SCRIPT_LIMPIAR_POPUPS)
 }
 
 async function scrollProgresivo(page: Page): Promise<void> {
-  await page.evaluate(async () => {
-    const paso = 650
-    const maxPasos = 12
-    const delay = (ms: number) => new Promise((r) => setTimeout(r, ms))
-    let y = 0
-    for (let i = 0; i < maxPasos; i++) {
-      y += paso
-      window.scrollTo(0, y)
-      await delay(220)
-      if (y + window.innerHeight >= document.documentElement.scrollHeight) break
-    }
-    window.scrollTo(0, 0)
-    await delay(250)
-  })
+  await page.evaluate(SCRIPT_SCROLL_PROGRESIVO)
 }
 
 async function esperarImagenesVisibles(page: Page): Promise<void> {
-  await page.evaluate(async () => {
-    const imgs = Array.from(document.querySelectorAll('img')).slice(0, 32)
-    await Promise.race([
-      Promise.all(
-        imgs.map((img) => {
-          if (img.complete) return Promise.resolve()
-          return new Promise<void>((resolve) => {
-            img.addEventListener('load', () => resolve(), { once: true })
-            img.addEventListener('error', () => resolve(), { once: true })
-          })
-        }),
-      ),
-      new Promise((resolve) => setTimeout(resolve, 3500)),
-    ])
-  })
+  await page.evaluate(SCRIPT_ESPERAR_IMAGENES)
 }
 
 interface ExtraidoMovil {
@@ -480,269 +1218,39 @@ interface ExtraidoMovil {
   rawAssets: RawAssetDom[]
 }
 
-async function extraerDomMovil(page: Page): Promise<ExtraidoMovil> {
-  return page.evaluate(() => {
-    const norm = (s: string | null | undefined) => (s || '').replace(/\s+/g, ' ').trim()
-    const trunc = (s: string, n: number) => (s.length > n ? s.slice(0, n) : s)
-
-    const bodyStyle = window.getComputedStyle(document.body)
-    const htmlStyle = window.getComputedStyle(document.documentElement)
-    const fondo =
-      bodyStyle.backgroundColor && bodyStyle.backgroundColor !== 'rgba(0, 0, 0, 0)'
-        ? bodyStyle.backgroundColor
-        : htmlStyle.backgroundColor
-
-    const h1 = document.querySelector('h1')
-    const h2 = document.querySelector('h2')
-    const hStyle = h1 ? window.getComputedStyle(h1) : h2 ? window.getComputedStyle(h2) : bodyStyle
-
-    const botones = Array.from(document.querySelectorAll<HTMLElement>('button, a[role="button"], input[type="submit"], form[action*="/cart"] button'))
-    const esAddToCart = (t: string) =>
-      /(agregar|añadir|add to cart|comprar|buy now|pedir|lo quiero|order now)/i.test(t)
-    let ctaEl: HTMLElement | null = null
-    for (const b of botones) {
-      const r = b.getBoundingClientRect()
-      if (r.width < 120 || r.height < 32) continue
-      const t = norm(b.innerText || b.getAttribute('value'))
-      if (esAddToCart(t)) {
-        ctaEl = b
-        break
-      }
-    }
-    if (!ctaEl) {
-      ctaEl = botones.find((b) => {
-        const r = b.getBoundingClientRect()
-        return r.width >= 120 && r.height >= 36
-      }) || null
-    }
-    const ctaStyle = ctaEl ? window.getComputedStyle(ctaEl) : null
-
-    const card = Array.from(document.querySelectorAll<HTMLElement>('article, [class*="card"], [class*="review"], [class*="testimonial"]')).find((el) => {
-      const cs = window.getComputedStyle(el)
-      return cs.backgroundColor && cs.backgroundColor !== 'rgba(0, 0, 0, 0)'
-    })
-    const cardStyle = card ? window.getComputedStyle(card) : null
-
-    const precioEl =
-      document.querySelector<HTMLElement>('[class*="price" i], [data-price], [itemprop="price"]') ||
-      Array.from(document.querySelectorAll<HTMLElement>('span, p, div')).find((el) =>
-        el.children.length === 0 && /(?:S\/\.?|US\$|\$|€|MXN|COP)\s?\d+[\d.,]*/i.test(el.textContent || ''),
-      ) ||
-      null
-    const precioTexto = norm(precioEl?.textContent).slice(0, 48)
-    const monedaMatch = precioTexto.match(/(S\/\.?|USD|US\$|PEN|MXN|COP|CLP|EUR|€|\$)/i)
-
-    const w = window as unknown as { Shopify?: { currency?: { active?: string } } }
-    const esShopify = Boolean(w.Shopify) || document.querySelector('[id^="shopify-section-"]') !== null
-    const metaDesc = document.querySelector('meta[name="description"]')?.getAttribute('content') || ''
-    const ogTitle = document.querySelector('meta[property="og:title"]')?.getAttribute('content') || ''
-    const titulo = trunc(norm(h1?.textContent || ogTitle || document.title), 160)
-    const descripcion = trunc(norm(metaDesc), 400)
-
-    // Secciones visibles top-to-bottom
-    const shopifySecs = Array.from(document.querySelectorAll<HTMLElement>('[id^="shopify-section-"]')).filter((el) => {
-      const id = el.id.toLowerCase()
-      if (/announcement|header|footer|popup|cart-drawer|cookie/.test(id)) return false
-      const r = el.getBoundingClientRect()
-      return r.height >= 40 && r.width >= 200
-    })
-
-    let candidatos: HTMLElement[] = shopifySecs
-    if (candidatos.length < 2) {
-      const root = document.querySelector<HTMLElement>('main, [role="main"]') || document.body
-      const hijos = Array.from(root.children).filter((el): el is HTMLElement => {
-        if (!(el instanceof HTMLElement)) return false
-        const tag = el.tagName.toLowerCase()
-        if (['script', 'style', 'noscript', 'header', 'footer', 'nav'].includes(tag)) return false
-        const r = el.getBoundingClientRect()
-        return r.height >= 40 && r.width >= 200
-      })
-      if (hijos.length === 1 && hijos[0].children.length >= 2) {
-        candidatos = Array.from(hijos[0].children).filter((el): el is HTMLElement => {
-          if (!(el instanceof HTMLElement)) return false
-          const r = el.getBoundingClientRect()
-          return r.height >= 40 && r.width >= 200
-        })
-      } else {
-        candidatos = hijos
-      }
-    }
-
-    const secRefs: { el: HTMLElement; indice: number; top: number; bottom: number }[] = []
-    const secciones: CapturaSeccionDom[] = []
-    const scrollOffset = window.scrollY || 0
-
-    for (const el of candidatos.slice(0, 16)) {
-      const r = el.getBoundingClientRect()
-      const top = Math.max(0, Math.round(r.top + scrollOffset))
-      const alto = Math.round(r.height)
-      const indice = secciones.length
-      secRefs.push({ el, indice, top, bottom: top + alto })
-
-      const heading = el.querySelector('h1, h2, h3, h4')
-      const tituloSec = trunc(norm(heading?.textContent), 140)
-      const textos = Array.from(el.querySelectorAll('h1, h2, h3, h4, p, li, summary, blockquote'))
-        .map((n) => trunc(norm(n.textContent), 220))
-        .filter((t, i, arr) => t.length >= 3 && arr.indexOf(t) === i)
-        .slice(0, 14)
-      const ctas = Array.from(el.querySelectorAll<HTMLElement>('button, a'))
-        .map((n) => trunc(norm(n.innerText || n.getAttribute('value')), 60))
-        .filter((t, i, arr) => t.length >= 2 && t.length <= 60 && arr.indexOf(t) === i)
-        .slice(0, 5)
-      const fullText = norm(el.innerText).toLowerCase()
-      const cs = window.getComputedStyle(el)
-
-      secciones.push({
-        indice,
-        idDom: trunc(el.id || '', 80),
-        tag: el.tagName.toLowerCase(),
-        y: top,
-        alto,
-        titulo: tituloSec,
-        textos,
-        ctas,
-        pistas: {
-          tienePrecio: /(?:s\/\.?|us\$|\$|€|mxn|cop)\s?\d+/.test(fullText),
-          tieneAgregarCarrito: /(agregar al carrito|añadir al carrito|add to cart|comprar ahora|buy now|pedir ahora|lo quiero)/.test(fullText),
-          tieneVariantes: el.querySelector('select, input[type="radio"], [class*="swatch" i], [class*="variant" i]') !== null,
-          tieneAcordeon: el.querySelector('details, summary, [class*="accordion" i], [class*="faq" i]') !== null,
-          tieneTestimonios: /(testimoni|reseña|review|opini[oó]n|calificaci[oó]n|estrellas|verified buyer)/.test(fullText),
-          tieneTablaComparativa: el.querySelector('table') !== null || /\bvs\b|comparativ|otros productos|marca tradicional/.test(fullText),
-          esBarraFija: cs.position === 'fixed' || cs.position === 'sticky',
-          cantidadImagenes: el.querySelectorAll('img').length,
-        },
-      })
-    }
-
-    const buscarSeccion = (el: Element): number | null => {
-      for (const s of secRefs) {
-        if (s.el.contains(el)) return s.indice
-      }
-      const r = el.getBoundingClientRect()
-      const y = r.top + scrollOffset
-      for (const s of secRefs) {
-        if (y >= s.top - 20 && y <= s.bottom + 20) return s.indice
-      }
-      return null
-    }
-
-    const rawAssets: RawAssetDom[] = []
-    for (const img of Array.from(document.querySelectorAll('img'))) {
-      const src = img.currentSrc || img.getAttribute('src') || img.getAttribute('data-src') || ''
-      if (!src) continue
-      let urlAbs = src
-      try {
-        urlAbs = new URL(src, window.location.href).toString()
-      } catch {
-        continue
-      }
-      const r = img.getBoundingClientRect()
-      const ancho = Math.max(img.naturalWidth || 0, Math.round(r.width))
-      const alto = Math.max(img.naturalHeight || 0, Math.round(r.height))
-      if (ancho < 24 || alto < 24) continue
-      rawAssets.push({
-        url: urlAbs,
-        tipo: 'imagen',
-        svgCodigo: null,
-        alt: norm(img.getAttribute('alt')),
-        seccionIndice: buscarSeccion(img),
-        ancho,
-        alto,
-        y: Math.round(r.top + scrollOffset),
-      })
-    }
-
-    for (const el of Array.from(document.querySelectorAll<HTMLElement>('[style*="background-image"]'))) {
-      const bg = window.getComputedStyle(el).backgroundImage
-      const match = /url\(["']?([^"')]+)["']?\)/.exec(bg || '')
-      if (!match || !match[1]) continue
-      let urlAbs = match[1]
-      try {
-        urlAbs = new URL(match[1], window.location.href).toString()
-      } catch {
-        continue
-      }
-      const r = el.getBoundingClientRect()
-      if (r.width < 80 || r.height < 60) continue
-      rawAssets.push({
-        url: urlAbs,
-        tipo: 'imagen',
-        svgCodigo: null,
-        alt: norm(el.getAttribute('aria-label')),
-        seccionIndice: buscarSeccion(el),
-        ancho: Math.round(r.width),
-        alto: Math.round(r.height),
-        y: Math.round(r.top + scrollOffset),
-      })
-    }
-
-    for (const svg of Array.from(document.querySelectorAll('svg')).slice(0, 48)) {
-      const r = svg.getBoundingClientRect()
-      if (r.width < 16 || r.height < 16 || r.width > 240 || r.height > 240) continue
-      const clone = svg.cloneNode(true) as SVGElement
-      clone.removeAttribute('class')
-      clone.removeAttribute('style')
-      const code = clone.outerHTML
-      if (!code || code.length > 8192) continue
-      rawAssets.push({
-        url: '',
-        tipo: 'svg',
-        svgCodigo: code,
-        alt: norm(svg.getAttribute('aria-label') || svg.querySelector('title')?.textContent),
-        seccionIndice: buscarSeccion(svg),
-        ancho: Math.round(r.width),
-        alto: Math.round(r.height),
-        y: Math.round(r.top + scrollOffset),
-      })
-    }
-
-    return {
-      altoMovil: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight, window.innerHeight),
-      titulo,
-      descripcion,
-      precioTexto,
-      moneda: (w.Shopify?.currency?.active || monedaMatch?.[1] || '').toUpperCase().slice(0, 12),
-      esShopify,
-      tokensRaw: {
-        fondo,
-        superficie: cardStyle?.backgroundColor || null,
-        texto: bodyStyle.color,
-        textoSuave: null,
-        acento: ctaStyle?.backgroundColor || null,
-        ctaFondo: ctaStyle?.backgroundColor || null,
-        ctaTexto: ctaStyle?.color || null,
-        fuenteTitulos: hStyle.fontFamily,
-        fuenteCuerpo: bodyStyle.fontFamily,
-        radioControles: ctaStyle?.borderRadius || null,
-        radioTarjetas: cardStyle?.borderRadius || null,
-      },
-      secciones,
-      rawAssets,
-    }
-  })
+interface ExtraidoDesktop {
+  altoDesktop: number
+  layoutDesktopColumnas: number
+  secciones: RawSeccionDesktop[]
 }
 
-async function detectarColumnasDesktop(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const candidatos = Array.from(document.querySelectorAll<HTMLElement>('[class*="product" i], [id^="shopify-section-"] > div, main section > div'))
-    for (const el of candidatos.slice(0, 24)) {
-      const r = el.getBoundingClientRect()
-      if (r.top > 700 || r.width < 800 || r.height < 300) continue
-      const cs = window.getComputedStyle(el)
-      if (cs.display === 'grid') {
-        const cols = cs.gridTemplateColumns.split(' ').filter((x) => parseFloat(x) > 120).length
-        if (cols >= 2 && cols <= 3) return cols
-      }
-      if (cs.display === 'flex' && cs.flexDirection === 'row') {
-        const hijos = Array.from(el.children).filter((c) => {
-          const hr = c.getBoundingClientRect()
-          return hr.width >= 260 && hr.height >= 200
-        })
-        if (hijos.length >= 2 && hijos.length <= 3) return hijos.length
-      }
+async function extraerDomMovil(page: Page): Promise<ExtraidoMovil> {
+  return page.evaluate(SCRIPT_EXTRAER_DOM_MOVIL) as Promise<ExtraidoMovil>
+}
+
+async function extraerDomDesktop(page: Page): Promise<ExtraidoDesktop> {
+  return page.evaluate(SCRIPT_EXTRAER_DOM_DESKTOP) as Promise<ExtraidoDesktop>
+}
+
+async function capturarSeccionScreenshot(
+  page: Page,
+  selector: string,
+  alto: number,
+  onLog: (msg: string) => void,
+): Promise<Buffer | null> {
+  try {
+    const loc = page.locator(selector).first()
+    if ((await loc.count()) === 0) return null
+    await loc.scrollIntoViewIfNeeded({ timeout: 4_000 }).catch(() => {})
+    await page.waitForTimeout(120)
+    if (alto > 0 && alto <= MAX_ALTO_LOCATOR_SHOT) {
+      return await loc.screenshot({ type: 'jpeg', quality: 76, animations: 'disabled', timeout: 5_000 })
     }
-    return 1
-  })
+    return await page.screenshot({ type: 'jpeg', quality: 76, animations: 'disabled', timeout: 5_000 })
+  } catch (e) {
+    onLog(`  ⚠ screenshot sección ${selector} omitido: ${e instanceof Error ? e.message : String(e)}`)
+    return null
+  }
 }
 
 async function descargarAssetsClave(
@@ -781,6 +1289,7 @@ export async function capturarProductPage(
 
   let browser: Browser | null = null
   const screenshots: CapturaScreenshotBuffer[] = []
+  const seccionScreenshots: CapturaSeccionScreenshotBuffer[] = []
 
   try {
     browser = await chromium.launch({
@@ -809,12 +1318,14 @@ export async function capturarProductPage(
     await limpiarPopups(mobilePage)
 
     const extraido = await extraerDomMovil(mobilePage)
+
+    // Screenshots overview (hasta 4 franjas)
     const franjas = dividirFranjasVerticales(extraido.altoMovil, MOBILE_VIEWPORT.height, MAX_FRANJAS_MOBILE)
     for (let i = 0; i < franjas.length; i++) {
       const y = franjas[i]
       await mobilePage.evaluate((pos) => window.scrollTo(0, pos), y)
-      await mobilePage.waitForTimeout(180)
-      const buffer = await mobilePage.screenshot({ type: 'jpeg', quality: 82 })
+      await mobilePage.waitForTimeout(140)
+      const buffer = await mobilePage.screenshot({ type: 'jpeg', quality: 80, animations: 'disabled' })
       screenshots.push({
         vista: 'mobile',
         indice: i,
@@ -824,6 +1335,14 @@ export async function capturarProductPage(
         buffer,
         mimeType: 'image/jpeg',
       })
+    }
+
+    // Screenshots por sección en móvil
+    for (const sec of extraido.secciones.slice(0, MAX_SECCIONES)) {
+      const buf = await capturarSeccionScreenshot(mobilePage, `[data-clon-m-idx="${sec.indice}"]`, sec.alto, onLog)
+      if (buf) {
+        seccionScreenshots.push({ seccionIndice: sec.indice, vista: 'mobile', buffer: buf, mimeType: 'image/jpeg' })
+      }
     }
     await mobileCtx.close()
 
@@ -838,17 +1357,19 @@ export async function capturarProductPage(
     await desktopPage.goto(urlFinal.toString(), { waitUntil: 'domcontentloaded', timeout: 30_000 })
     await desktopPage.waitForLoadState('networkidle', { timeout: 6_000 }).catch(() => {})
     await limpiarPopups(desktopPage)
+    await scrollProgresivo(desktopPage)
     await esperarImagenesVisibles(desktopPage)
+    await limpiarPopups(desktopPage)
 
-    const layoutDesktopColumnas = await detectarColumnasDesktop(desktopPage)
-    const altoDesktop = await desktopPage.evaluate(() => Math.max(document.documentElement.scrollHeight, document.body.scrollHeight))
-    const desktopOffsets = altoDesktop > 1200 ? [0, Math.min(900, Math.max(0, altoDesktop - DESKTOP_VIEWPORT.height))] : [0]
+    const desk = await extraerDomDesktop(desktopPage)
+    const { seccionesEmparejadas, mapaDesktopIdx } = emparejarSeccionesDesktop(extraido.secciones, desk.secciones)
+    const desktopOffsets = desk.altoDesktop > 1200 ? [0, Math.min(900, Math.max(0, desk.altoDesktop - DESKTOP_VIEWPORT.height))] : [0]
 
     for (let i = 0; i < desktopOffsets.length; i++) {
       const y = desktopOffsets[i]
       await desktopPage.evaluate((pos) => window.scrollTo(0, pos), y)
-      await desktopPage.waitForTimeout(180)
-      const buffer = await desktopPage.screenshot({ type: 'jpeg', quality: 82 })
+      await desktopPage.waitForTimeout(140)
+      const buffer = await desktopPage.screenshot({ type: 'jpeg', quality: 80, animations: 'disabled' })
       screenshots.push({
         vista: 'desktop',
         indice: i,
@@ -859,11 +1380,23 @@ export async function capturarProductPage(
         mimeType: 'image/jpeg',
       })
     }
+
+    // Screenshots por sección en desktop (solo las visibles en desktop)
+    for (const sec of seccionesEmparejadas) {
+      if (!sec.visibleDesktop) continue
+      const dIdx = mapaDesktopIdx.get(sec.indice)
+      if (dIdx === undefined) continue
+      const altoD = sec.estilosDesktop?.alto ?? sec.alto
+      const buf = await capturarSeccionScreenshot(desktopPage, `[data-clon-d-idx="${dIdx}"]`, altoD, onLog)
+      if (buf) {
+        seccionScreenshots.push({ seccionIndice: sec.indice, vista: 'desktop', buffer: buf, mimeType: 'image/jpeg' })
+      }
+    }
     await desktopCtx.close()
 
     // 3. Inventario + copias seguras de assets clave
-    const assetsClasificados = filtrarYClasificarAssets(extraido.rawAssets, extraido.secciones)
-    onLog(`  DOM: ${extraido.secciones.length} secciones, ${assetsClasificados.length} assets, ${screenshots.length} screenshots`)
+    const assetsClasificados = filtrarYClasificarAssets(extraido.rawAssets, seccionesEmparejadas)
+    onLog(`  DOM: ${seccionesEmparejadas.length} secciones, ${assetsClasificados.length} assets, ${screenshots.length} overview, ${seccionScreenshots.length} shots por sección`)
     const assetsDescargados = await descargarAssetsClave(assetsClasificados, onLog)
     onLog(`  descargados: ${assetsDescargados.length} assets`)
 
@@ -879,7 +1412,7 @@ export async function capturarProductPage(
         precioTexto: extraido.precioTexto,
         moneda: extraido.moneda,
         esShopify: extraido.esShopify,
-        layoutDesktopColumnas,
+        layoutDesktopColumnas: desk.layoutDesktopColumnas,
       },
       tokens: normalizarTokensDom(extraido.tokensRaw),
       screenshots: screenshots.map((s) => ({
@@ -890,11 +1423,15 @@ export async function capturarProductPage(
         alto: s.alto,
         scrollY: s.scrollY,
       })),
-      secciones: extraido.secciones,
+      secciones: seccionesEmparejadas.map((s) => ({
+        ...s,
+        screenshotMovilUrl: null,
+        screenshotDesktopUrl: null,
+      })),
       assets: assetsClasificados.map((a) => ({ ...a, urlCopia: null })),
     })
 
-    return { captura, screenshots, assetsDescargados }
+    return { captura, screenshots, seccionScreenshots, assetsDescargados }
   } finally {
     if (browser) await browser.close().catch(() => {})
   }

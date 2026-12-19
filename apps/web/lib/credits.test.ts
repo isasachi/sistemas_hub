@@ -43,7 +43,7 @@ describe('planes', () => {
 })
 
 describe('CREDIT_KINDS', () => {
-  it.each(['branding-logo', 'anuncios-image', 'landing-section:hero'])(
+  it.each(['branding-logo', 'anuncios-image', 'landing-section:hero', 'clonador-asset', 'clonador-asset:clon-asset-01'])(
     '%s gasta un crédito', (k) => expect(isCreditKind(k)).toBe(true),
   )
 
@@ -57,6 +57,9 @@ describe('CREDIT_KINDS', () => {
   it('los kinds de texto tampoco gastan', () => {
     expect(isCreditKind('landing-copy')).toBe(false)
     expect(isCreditKind('anuncios-copy')).toBe(false)
+    expect(isCreditKind('clonador-analisis')).toBe(false)
+    expect(isCreditKind('clonador-svg')).toBe(false)
+    expect(isCreditKind('clonador-liquid')).toBe(false)
   })
 })
 
