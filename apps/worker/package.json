@@ -10,7 +10,8 @@
     "ph:analyze": "tsx scripts/analyze.ts",
     "ph:pipeline": "tsx scripts/pipeline.ts",
     "worker:loop": "bash scripts/worker-loop.sh",
-    "fichas:completar": "tsx scripts/completar-fichas.ts --loop"
+    "fichas:completar": "tsx scripts/completar-fichas.ts --loop",
+    "clonador:capturar": "tsx scripts/capturar-product-page.ts --loop"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.71.0",

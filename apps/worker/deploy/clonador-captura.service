@@ -1,0 +1,28 @@
+# Capturas reales con Playwright para el Clonador de Product Page (scripts/capturar-product-page.ts --loop).
+# Drena `clonador_sessions` donde `captura_estado = 'pendiente'`, abre la URL en móvil y desktop,
+# sube screenshots y copias de assets a Supabase Storage y deja el resultado listo para apps/web.
+#
+# Instalar como user unit (misma máquina que completar-fichas):
+#   cp apps/worker/deploy/clonador-captura.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now clonador-captura
+# Ver:      journalctl --user -u clonador-captura -f
+#
+# No navega Meta: no necesita la salida por Tailscale ni require-egress.sh.
+# Ajustar WorkingDirectory si el clon está en otra ruta.
+
+[Unit]
+Description=Clonador de Product Page — captura real con Playwright
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/isasachi/chamba/sistemas_hub/apps/worker
+ExecStart=/usr/bin/env bash -c 'export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" >/dev/null 2>&1; exec npx tsx scripts/capturar-product-page.ts --loop'
+Restart=always
+RestartSec=30
+SyslogIdentifier=clonador-captura
+
+[Install]
+WantedBy=default.target

@@ -16,7 +16,7 @@ U="$HOME/.config/systemd/user"
 PROHIBIDA="${1:-}"
 mkdir -p "$U"
 
-for f in scan-nicho.service scan-nicho.timer completar-fichas.service clean-niches.service clean-niches.timer \
+for f in scan-nicho.service scan-nicho.timer completar-fichas.service clonador-captura.service clean-niches.service clean-niches.timer \
          refresh-active.service refresh-active.timer refresh-guardados.service refresh-guardados.timer \
          refresh-clusters.service refresh-clusters.timer; do
   sed -e "s#^WorkingDirectory=.*#WorkingDirectory=$W#" "$D/$f" > "$U/$f"
@@ -34,6 +34,6 @@ fi
 
 systemctl --user daemon-reload
 echo "units instaladas en $U (WorkingDirectory=$W${PROHIBIDA:+, salida prohibida $PROHIBIDA})"
-echo "  no tocan Meta:   systemctl --user enable --now completar-fichas clean-niches.timer"
+echo "  no tocan Meta:   systemctl --user enable --now completar-fichas clonador-captura clean-niches.timer"
 echo "  tocan Meta:      systemctl --user enable --now scan-nicho.timer refresh-active.timer refresh-guardados.timer refresh-clusters.timer"
 echo "  un barrido ya:   systemctl --user start scan-nicho"

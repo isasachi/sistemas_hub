@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import type { CapturaPagina, ClonadorSesionRow } from './clonador'
 import type { ProductRow, NicheRow, PePoolRow, WatchlistRow, StoredAnalysis, UrlResearchRow, UrlResearchResult, RawProductRow, RawClusterRow } from './types'
 import { bucketRange, type RawBucket } from './raw-buckets'
 import { conservaJuicio, type EstadoPrevio } from './juicio'
@@ -1728,5 +1729,29 @@ export async function completarFicha(id: string, userId: string, patch: Record<s
   const { error } = await getDb()
     .from('fichas').update({ ...patch, updated_at: new Date().toISOString() })
     .eq('id', id).eq('user_id', userId)
+  if (error) throw new Error(error.message)
+}
+
+/** Worker: reclama la próxima captura del clonador de forma atómica (ver migración 20261219000001). */
+export async function reclamarCapturaClonador(): Promise<ClonadorSesionRow | null> {
+  const { data, error } = await getDb().rpc('clonador_reclamar_captura')
+  if (error) throw new Error(error.message)
+  return ((data as ClonadorSesionRow[] | null) ?? [])[0] ?? null
+}
+
+/** Worker: guarda el resultado (o error) de una captura Playwright en `clonador_sessions`. */
+export async function guardarCapturaClonador(
+  id: string,
+  patch: {
+    captura_estado: 'lista' | 'error'
+    captura?: CapturaPagina | null
+    captura_error?: string | null
+    titulo?: string
+  },
+): Promise<void> {
+  const { error } = await getDb()
+    .from('clonador_sessions')
+    .update({ ...patch, actualizada_en: new Date().toISOString() })
+    .eq('id', id)
   if (error) throw new Error(error.message)
 }
