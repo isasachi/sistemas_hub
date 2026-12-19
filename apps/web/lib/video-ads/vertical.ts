@@ -30,3 +30,26 @@ export async function toVerticalCanvas(input: Buffer): Promise<Buffer> {
     .jpeg({ quality: 92 })
     .toBuffer()
 }
+
+/**
+ * Valida que un ancla ya sea vertical y la normaliza a 9:16 exacto (1080x1920 JPEG).
+ * Grok ignora `aspect_ratio` cuando recibe una sola imagen: mandar un ratio aproximado
+ * (p. ej. 1536x2752 = 0.558) arriesga que el clip salga fuera de 9:16, y un ancla horizontal
+ * o cuadrada nunca debe recortarse a ciegas.
+ */
+export async function asegurarAnclaVertical(input: Buffer): Promise<Buffer> {
+  const meta = await sharp(input).metadata()
+  if (!meta.width || !meta.height) {
+    throw new Error('No se pudieron leer las dimensiones del ancla.')
+  }
+  if (meta.width >= meta.height) {
+    throw new Error(`El ancla salió horizontal (${meta.width}x${meta.height}) en vez de vertical 9:16.`)
+  }
+  return sharp(input)
+    .resize(VERTICAL_WIDTH, VERTICAL_HEIGHT, {
+      fit: 'cover',
+      position: 'centre',
+    })
+    .jpeg({ quality: 92 })
+    .toBuffer()
+}

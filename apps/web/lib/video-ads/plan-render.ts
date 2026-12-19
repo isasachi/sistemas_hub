@@ -15,6 +15,7 @@ import { groupIntoLotes, type Lote, type LoteImage } from './lotes'
 import { insumosDeRender, promptDeLote } from './render-lotes'
 import { insumosPorToma, lotesPorToma, promptDeToma } from './render-toma'
 import { anclasListas, visualesVigentes } from './visuales'
+import { necesitaAvatar } from './storyboard'
 import type { VideoSessionResponse } from './types'
 
 export interface PlanDeRender {
@@ -44,6 +45,8 @@ export function planDeRender(session: Sesion, adapted: AdaptedScript, voz: Voice
     const tv = visualesVigentes(session)
     if (!tv) throw new Error('Las escenas del video son de otro personaje u otro producto. Vuelve a adaptar para prepararlas de nuevo.')
     if (!anclasListas(tv)) throw new Error('Faltan escenas por preparar. Vuelve a adaptar para terminarlas.')
+    if (necesitaAvatar(tv.tomas) && !(session.avatar_url ?? session.character_url))
+      throw new Error('Falta el avatar del personaje. Vuelve a adaptar para crearlo.')
     const ins = insumosPorToma(adapted, tv, voz)
     return { camino: 'toma', lotes: ins.lotes, huella: ins.huella, armar: (i) => promptDeToma(i, ins) }
   }

@@ -128,11 +128,75 @@ describe('personaje sin foto', () => {
 })
 
 describe('referencia de una plantilla del catálogo', () => {
-  it('trae su póster al lado del video; una subida propia no', () => {
+  it('trae su póster al lado del video y expone plantillaId; una subida propia no', () => {
     const url = 'https://x.supabase.co/storage/v1/object/public/ad-uploads/video-plantillas/ugc.mp4?v=2026-12-15'
     const s = aVideoSesion(fila({ reference_video_url: url, reference_name: 'Plantilla · UGC', forensic_analysis: forense, analisis_estado: 'lista' }), { tieneFoto: true }, AHORA)
     expect(s.referencia?.posterUrl).toBe('https://x.supabase.co/storage/v1/object/public/ad-uploads/video-plantillas/ugc.jpg?v=2026-12-15')
+    expect(s.plantillaId).toBe('ugc')
     const propia = aVideoSesion(fila({ reference_video_url: 'https://x.supabase.co/storage/v1/object/public/ad-uploads/s1/reference-video.mp4', reference_name: 'mio.mp4', forensic_analysis: forense, analisis_estado: 'lista' }), { tieneFoto: true }, AHORA)
     expect(propia.referencia?.posterUrl).toBeNull()
+    expect(propia.plantillaId).toBeNull()
+  })
+
+  it('hidrata entrada.duracion y entrada.voz desde reference_meta y voice con fallback auto', () => {
+    const s = aVideoSesion(
+      fila({
+        reference_meta: { duracionSeg: 20, ancho: 720, alto: 1280, duracionObjetivo: 'corto' },
+        voice: 'mujer',
+      }),
+      { tieneFoto: true },
+      AHORA,
+    )
+    expect(s.entrada.duracion).toBe('corto')
+    expect(s.entrada.voz).toBe('mujer')
+
+    const legacy = aVideoSesion(
+      fila({
+        reference_meta: { duracionSeg: 20, ancho: 720, alto: 1280 },
+        voice: 'tono cercano y amable',
+      }),
+      { tieneFoto: true },
+      AHORA,
+    )
+    expect(legacy.entrada.duracion).toBe('auto')
+    expect(legacy.entrada.voz).toBe('auto')
+  })
+})
+
+describe('video sin rostro ni foto de personaje', () => {
+  it('con tomas_visuales vigentes sin rostro y voice_profile listo, no bloquea por personaje', async () => {
+    const { huellaVisual } = await import('./visuales')
+    const row = fila({
+      adapted: ADAPTED,
+      forensic_analysis: forense,
+      product_url: 'https://b/prod.png',
+      avatar_url: null,
+      character_url: null,
+      voice_profile: {} as SesionRow['voice_profile'],
+    })
+    const huella = huellaVisual(row)
+    const s = aVideoSesion(
+      {
+        ...row,
+        tomas_visuales: {
+          version: 1,
+          huella,
+          storyboard: { estilo: 'animacion_3d', cortes: [{ n: 1, primerCuadro: 'a', movimiento: 'b' }] },
+          tomas: [
+            { n: 1, espacio: 1, persona: 'ninguna', producto: true, vozEnOff: false, hablante: 'gomita', promptImagen: 'x', promptMovimiento: 'y', ancla: 'https://b/a1.png', anclaModelo: 'm' },
+            { n: 2, espacio: 1, persona: 'sin_rostro', producto: true, vozEnOff: true, hablante: '', promptImagen: 'x', promptMovimiento: 'y', ancla: 'https://b/a2.png', anclaModelo: 'm' },
+          ],
+        },
+      },
+      { tieneFoto: true },
+      AHORA,
+    )
+    expect(s.plan?.checks.find((c) => c.id === 'personaje')).toEqual({
+      id: 'personaje',
+      ok: true,
+      bloquea: false,
+      label: 'Sin personaje en cámara',
+    })
+    expect(s.plan?.checks.filter((c) => !c.ok && c.bloquea)).toEqual([])
   })
 })

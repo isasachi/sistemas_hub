@@ -1,4 +1,7 @@
 import type { HistoryPort } from "../types";
+import type { PlantillaVideoId, VideoDuracionObjetivo, VideoVozPreferida } from "@/lib/video-ads/plantillas";
+
+export type { PlantillaVideoId, VideoDuracionObjetivo, VideoVozPreferida };
 
 // Contrato del generador de video ads.
 //
@@ -56,6 +59,10 @@ export interface VideoEntrada {
   problema: string;
   /** Opcional: "No mencionar precios". */
   restricciones: string;
+  /** Solo cuando la sesión viene de una plantilla del catálogo (default: `'auto'`). */
+  duracion?: VideoDuracionObjetivo;
+  /** Solo cuando la sesión viene de una plantilla del catálogo (default: `'auto'`). */
+  voz?: VideoVozPreferida;
 }
 
 /** Una toma del guion: lo que se dice y lo que se ve. */
@@ -152,6 +159,8 @@ export interface VideoSesion {
   estado: VideoEstado;
   /** "anuncio" = el guion salió de un anuncio del generador de anuncios. */
   origen: "referencia" | "anuncio";
+  /** Id de la plantilla del catálogo si la sesión nació de una; `null` si es referencia propia. */
+  plantillaId: PlantillaVideoId | null;
   referencia: VideoReferencia | null;
   personaje: VideoPersonaje | null;
   entrada: VideoEntrada;

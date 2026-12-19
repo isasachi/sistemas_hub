@@ -11,7 +11,7 @@ import type {
   VideoPort,
   VideoSesion,
 } from "../ports/video";
-import { PLANTILLAS_VIDEO } from "@/lib/video-ads/plantillas";
+import { PLANTILLAS_VIDEO, type PlantillaVideoId } from "@/lib/video-ads/plantillas";
 import type { HistoryEntry } from "../types";
 import { plural } from "../format";
 import { MAX_VIDEO_MB } from "@/lib/video-ads/limits";
@@ -39,6 +39,7 @@ type Interna = {
   titulo: string;
   creadaEn: string;
   origen: "referencia" | "anuncio";
+  plantillaId?: PlantillaVideoId | null;
   referencia: {
     nombre: string;
     duracionSeg: number;
@@ -347,6 +348,7 @@ function materializar(s: Interna): VideoSesion {
     creadaEn: s.creadaEn,
     estado,
     origen: s.origen,
+    plantillaId: s.plantillaId ?? null,
     referencia: ref && {
       nombre: ref.nombre,
       duracionSeg: ref.duracionSeg,
@@ -361,7 +363,11 @@ function materializar(s: Interna): VideoSesion {
       fotoUrl: s.personaje.fotoUrl,
       avatar: personajeListo ? { estado: "listo" } : { estado: "construyendo" },
     },
-    entrada: { ...s.entrada },
+    entrada: {
+      ...s.entrada,
+      duracion: s.entrada.duracion ?? "auto",
+      voz: s.entrada.voz ?? "auto",
+    },
     adaptacion: adaptando ? Math.min(0.97, (now - (s.adaptandoDesde ?? now)) / ADAPTA_MS) : null,
     adaptacionError: null,
     plan: plan && {
@@ -535,6 +541,7 @@ export const mockVideo: VideoPort = {
     };
     const prev = base ? sesiones.find((x) => x.id === base) : undefined;
     if (prev && !prev.aprobado) {
+      prev.plantillaId = null;
       prev.referencia = referencia;
       prev.entrada = { ...e };
       prev.plan = null;
@@ -548,6 +555,7 @@ export const mockVideo: VideoPort = {
       titulo: e.angulo.trim() || "Video sin ángulo",
       creadaEn: new Date().toISOString(),
       origen: "referencia",
+      plantillaId: null,
       referencia,
       personaje: prev?.personaje ? { ...prev.personaje } : null,
       entrada: { ...e },
@@ -575,12 +583,12 @@ export const mockVideo: VideoPort = {
     const referencia = { nombre: p.nombreReferencia, duracionSeg: 20, orientacion: "vertical" as const, cortes: 4, desde: Date.now() - 10 * 60_000 };
     const prev = base ? sesiones.find((x) => x.id === base) : undefined;
     if (prev && !prev.aprobado) {
-      Object.assign(prev, { referencia, entrada: { ...e }, plan: null, clips: [], adaptandoDesde: null });
+      Object.assign(prev, { plantillaId: p.id, referencia, entrada: { ...e }, plan: null, clips: [], adaptandoDesde: null });
       return materializar(prev);
     }
     const s: Interna = {
       id: uid("vid"), fichaId, titulo: e.angulo.trim() || "Video sin ángulo", creadaEn: new Date().toISOString(),
-      origen: "referencia", referencia, personaje: prev?.personaje ? { ...prev.personaje } : null,
+      origen: "referencia", plantillaId: p.id, referencia, personaje: prev?.personaje ? { ...prev.personaje } : null,
       entrada: { ...e }, adaptandoDesde: null, plan: null, aprobado: false, clips: [], descargado: false,
     };
     sesiones.unshift(s);
@@ -611,7 +619,14 @@ export const mockVideo: VideoPort = {
     if (!e.problema.trim()) throw new Error("Falta el problema o deseo principal. Escríbelo en el panel y vuelve a adaptar.");
     s.entrada = { ...e };
     s.titulo = e.angulo.trim();
-    s.plan = adaptarGuion(s.fichaId, e, s.referencia.cortes, s.referencia.duracionSeg);
+    const ajuste = s.plantillaId && e.duracion === "corto"
+      ? { cortes: 3, duracionRef: 18 }
+      : s.plantillaId && e.duracion === "estandar"
+        ? { cortes: 4, duracionRef: 30 }
+        : s.plantillaId && e.duracion === "largo"
+          ? { cortes: 5, duracionRef: 45 }
+          : { cortes: s.referencia.cortes, duracionRef: s.referencia.duracionSeg };
+    s.plan = adaptarGuion(s.fichaId, e, ajuste.cortes, ajuste.duracionRef);
     s.clips = s.plan.map(() => ({ base: "sin_iniciar" }));
     s.adaptandoDesde = Date.now();
     return materializar(s);

@@ -21,9 +21,12 @@
 import fs from 'fs'
 import path from 'path'
 
-for (const line of fs.readFileSync(path.join(process.cwd(), '.env.local'), 'utf-8').split('\n')) {
-  const m = line.match(/^([A-Z_]+)=(.*)$/)
-  if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim()
+const envPath = path.join(process.cwd(), '.env.local')
+if (fs.existsSync(envPath)) {
+  for (const line of fs.readFileSync(envPath, 'utf-8').split('\n')) {
+    const m = line.match(/^([A-Z0-9_]+)=(.*)$/)
+    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim().replace(/^(['"])(.*)\1$/, '$2')
+  }
 }
 
 const OUT = process.argv[2] ?? path.join(process.cwd(), '.plantillas-video')
@@ -56,7 +59,7 @@ async function bajoTope(mp4: Buffer): Promise<Buffer> {
   try {
     for (const crf of [26, 29, 32]) {
       const salida = path.join(tmp, `out-${crf}.mp4`)
-      const r = spawnSync(ffmpeg, ['-y', '-i', entrada, '-map', '0:v:0', '-map', '0:a:0', '-c:v', 'libx264', '-preset', 'medium', '-crf', String(crf), '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-movflags', '+faststart', salida])
+      const r = spawnSync(ffmpeg, ['-y', '-i', entrada, '-map', '0:v:0', '-map', '0:a:0?', '-c:v', 'libx264', '-preset', 'medium', '-crf', String(crf), '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-movflags', '+faststart', salida])
       if (r.status !== 0) throw new Error(`ffmpeg falló: ${r.stderr?.toString().slice(-400)}`)
       const out = fs.readFileSync(salida)
       console.log(`  recomprimido crf ${crf}: ${(mp4.length / 1e6).toFixed(1)} → ${(out.length / 1e6).toFixed(1)} MB`)
@@ -80,7 +83,8 @@ async function main() {
   const { VOZ_ESTANDAR, promptDeAvatar } = await import('../lib/video-ads/character')
   const { createVideoTask, getTaskDetail, clampDuration } = await import('../lib/video-ads/kie')
   const { CPS_MAX } = await import('../lib/video-ads/forensic')
-  const { concatenarClips } = await import('../lib/video-ads/concat')
+  const { concatenarClips, dimensionesDeBuffer } = await import('../lib/video-ads/concat')
+  const { asegurarAnclaVertical } = await import('../lib/video-ads/vertical')
   const { desglosarVideo } = await import('../lib/video-ads/motor')
   const { getKieKey } = await import('../lib/user-settings')
 
@@ -132,21 +136,17 @@ async function main() {
       if (t.producto) refs.push({ tipo: 'producto', url: e.producto! })
       const lugar = primeraDe.get(t.espacio)!
       if (lugar !== n) refs.push({ tipo: 'lugar', url: e.anclas[lugar] })
-      const texto = g.estilo === 'foto'
-        ? textoDeAncla(t.imagen, refs.map((r) => r.tipo))
-        : [
-            refs.map((r, k) => `Imagen ${k + 1}: ${r.tipo === 'producto' ? 'el producto: cópialo idéntico, con su forma, sus colores y su etiqueta tal como están' : 'el lugar: es el mismo escenario, con la misma luz y los mismos objetos'}.`).join('\n'),
-            t.imagen,
-            'Imagen vertical. Solo lo que está descrito: no agregues personas, objetos, texto, subtítulos ni logos que no estén en esta descripción o en el producto.',
-          ].filter(Boolean).join('\n\n')
+      const estiloVisual = g.id === 'motion-graphics' ? 'motion_graphics' : g.estilo === '3d' ? 'animacion_3d' : 'foto'
+      const texto = textoDeAncla(t.imagen, refs.map((r) => r.tipo), estiloVisual)
       const r = await imagen({
         name: 'plantilla_ancla', imagenes: await Promise.all(refs.map((x) => bajar(x.url))), texto,
         aspectRatio: '9:16', primarioGoogle: NANO_BANANA_2, respaldo: NANO_BANANA_PRO,
         reglaIdioma: false, maxRetries: 0, imageSizeGoogle: '2K', timeoutGoogleMs: 60_000,
       })
-      e.anclas[n] = await uploadToStorage(carpeta, r.data, r.mediaType, `ancla-${n}`)
-      fs.writeFileSync(path.join(dir, `ancla-${n}.png`), r.data)
-      guardar(); log(`ancla ${n} por ${r.model}`)
+      const vertical = await asegurarAnclaVertical(r.data)
+      e.anclas[n] = await uploadToStorage(carpeta, vertical, 'image/jpeg', `ancla-${n}`)
+      fs.writeFileSync(path.join(dir, `ancla-${n}.jpg`), vertical)
+      guardar(); log(`ancla ${n} por ${r.model} (1080x1920)`)
     }
 
     if (process.env.SOLO_ANCLAS) { log('anclas listas (SOLO_ANCLAS: sin render)'); return }
@@ -158,9 +158,10 @@ async function main() {
       const n = i + 1
       if (e.clips[n]) return
       if (!e.tareas[n]) {
-        const prompt = t.hablante
+        const promptBase = t.hablante
           ? [`${t.movimiento.replace(/\.?$/, '.')} ${t.hablante} mueve la boca y dice en voz alta, en español, con una voz aguda, alegre y caricaturesca, con acento ${g.acento}: "${t.locucion}"`, 'Sin texto ni subtítulos en pantalla.'].join('\n\n')
           : armarPromptVideo({ locucion: t.locucion, vozEnOff: t.vozEnOff }, t.movimiento, voz)
+        const prompt = promptBase.replace('Sin texto ni subtítulos en pantalla.', 'Formato vertical 9:16. Sin texto ni subtítulos en pantalla.')
         const durationSec = clampDuration(Math.max(t.duracionSeg, t.locucion.length / CPS_MAX))
         e.tareas[n] = await createVideoTask({ images: [{ url: e.anclas[n], role: 'el primer cuadro' }], prompt, durationSec }, key)
         fs.writeFileSync(path.join(dir, `prompt-${n}.txt`), `${durationSec}s\n\n${prompt}`)
@@ -170,7 +171,20 @@ async function main() {
       while (Date.now() < hasta) {
         await new Promise((r) => setTimeout(r, 15_000))
         const d = await getTaskDetail(e.tareas[n], key).catch(() => null)
-        if (d?.state === 'success' && d.videoUrl) { e.clips[n] = d.videoUrl; guardar(); log(`toma ${n}: clip listo`); return }
+        if (d?.state === 'success' && d.videoUrl) {
+          const res = await fetch(d.videoUrl, { signal: AbortSignal.timeout(120_000) })
+          if (!res.ok) throw new Error(`no se pudo verificar el clip ${n}: HTTP ${res.status}`)
+          const buf = Buffer.from(await res.arrayBuffer())
+          const dims = await dimensionesDeBuffer(buf)
+          if (dims && dims.ancho >= dims.alto) {
+            log(`toma ${n}: KIE devolvió horizontal (${dims.ancho}x${dims.alto}) — se descarta para reintentar`)
+            delete e.tareas[n]; guardar(); return
+          }
+          e.clips[n] = d.videoUrl
+          guardar()
+          log(`toma ${n}: clip listo (${dims ? `${dims.ancho}x${dims.alto}` : '?'})`)
+          return
+        }
         if (d?.state === 'fail') {
           log(`toma ${n}: FALLÓ (${d.failMsg}) — se borra la tarea para reintentar en la próxima corrida`)
           delete e.tareas[n]; guardar(); return

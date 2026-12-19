@@ -5,7 +5,7 @@ import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import ffmpegPath from 'ffmpeg-static'
-import { concatenarClips, SinClips } from './concat'
+import { concatenarClips, dimensionesDeMp4, SinClips } from './concat'
 
 /**
  * Corre el ffmpeg REAL sobre mp4 de verdad, no sobre un mock. El modo de fallo de un concat
@@ -20,10 +20,10 @@ const dur = (ruta: string): number => {
 }
 
 /** Un mp4 mínimo con los MISMOS parámetros que devuelve grok, más el stream mjpeg. */
-function generar(ruta: string, segundos: number, color: string) {
+function generar(ruta: string, segundos: number, color: string, size = '180x320') {
   const r = spawnSync(ffmpegPath!, [
     '-y', '-loglevel', 'error',
-    '-f', 'lavfi', '-i', `color=c=${color}:s=180x320:r=24:d=${segundos}`,
+    '-f', 'lavfi', '-i', `color=c=${color}:s=${size}:r=24:d=${segundos}`,
     '-f', 'lavfi', '-i', `sine=frequency=440:sample_rate=48000:duration=${segundos}`,
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ac', '2',
     ruta,
@@ -40,6 +40,7 @@ describe('concatenarClips', () => {
     dir = await mkdtemp(join(tmpdir(), 'concat-test-'))
     generar(join(dir, 'a.mp4'), 2, 'red')
     generar(join(dir, 'b.mp4'), 3, 'blue')
+    generar(join(dir, 'horiz.mp4'), 2, 'green', '320x180')
     server = createServer(async (req, res) => {
       // Se lee ANTES de mandar la cabecera: al revés, un 404 llega con los headers ya
       // enviados y el servidor muere con ERR_HTTP_HEADERS_SENT en vez de responder 404.
@@ -118,6 +119,22 @@ describe('concatenarClips', () => {
     const [r, , b] = px.stdout
     expect(b).toBeGreaterThan(r)
   }, 60_000)
+
+  it('dimensionesDeMp4 lee ancho y alto reales', async () => {
+    expect(await dimensionesDeMp4(join(dir, 'a.mp4'))).toEqual({ ancho: 180, alto: 320 })
+    expect(await dimensionesDeMp4(join(dir, 'horiz.mp4'))).toEqual({ ancho: 320, alto: 180 })
+  }, 60_000)
+
+  it('si un clip viene horizontal (16:9) sin recortes, normaliza todo a 720x1280 en vez de mezclar resoluciones', async () => {
+    const bytes = await concatenarClips([{ videoUrl: `${base}/a.mp4` }, { videoUrl: `${base}/horiz.mp4` }])
+    const salida = join(dir, 'normalizado.mp4')
+    await writeFile(salida, bytes)
+    expect(await dimensionesDeMp4(salida)).toEqual({ ancho: 720, alto: 1280 })
+    const err = spawnSync(ffmpegPath!, ['-i', salida], { encoding: 'utf8' }).stderr
+    expect(err.match(/Stream #0:\d/g) ?? []).toHaveLength(2)
+    expect(dur(salida)).toBeGreaterThan(3.9)
+    expect(dur(salida)).toBeLessThan(4.15)
+  }, 120_000)
 
   it('sin clips lanza SinClips y no un error genérico', async () => {
     await expect(concatenarClips([])).rejects.toBeInstanceOf(SinClips)

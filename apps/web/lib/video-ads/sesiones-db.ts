@@ -3,7 +3,10 @@
 // segundo plano. Solo filas: las reglas viven en `sesiones.ts` y los pasos en `motor.ts`.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { MetaVideo } from '@/lib/client/ports/video'
+import type { VideoDuracionObjetivo } from './plantillas'
 import type { VideoSessionResponse } from './types'
+
+export type ReferenceMetaRow = MetaVideo & { duracionObjetivo?: VideoDuracionObjetivo }
 
 let _db: SupabaseClient | null = null
 function getDb(): SupabaseClient {
@@ -15,7 +18,7 @@ export interface SesionRow extends VideoSessionResponse {
   user_id: string | null
   ficha_id: string | null
   reference_name: string | null
-  reference_meta: MetaVideo | null
+  reference_meta: ReferenceMetaRow | null
   analisis_estado: 'analizando' | 'lista' | 'error' | null
   analisis_desde: string | null
   analisis_error: string | null

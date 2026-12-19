@@ -48,6 +48,27 @@ describe('planDeRender', () => {
   it('con escenas de OTRO avatar o producto (huella vieja) no renderiza', () => {
     expect(() => planDeRender(conVisuales(['a', 'b'], 'otra'), adapted, VOZ)).toThrow(/otro personaje u otro producto/)
   })
+
+  it('por toma sin avatar: permite videos sin rostro y bloquea si alguna toma tiene rostro', () => {
+    const sinPersonaBase = { ...(base as object), avatar_url: null, character_url: null } as Parameters<typeof planDeRender>[0]
+    const tvSinRostro = {
+      version: 1,
+      huella: huellaVisual(sinPersonaBase),
+      storyboard: { estilo: 'motion_graphics', cortes: [{ n: 1, primerCuadro: 'a', movimiento: 'b' }] },
+      tomas: [
+        { ...visual(1, 'https://b/a1.png'), persona: 'ninguna' },
+        { ...visual(2, 'https://b/a2.png'), persona: 'sin_rostro' },
+      ],
+    }
+    const p = planDeRender({ ...sinPersonaBase, tomas_visuales: tvSinRostro } as never, adapted, VOZ)
+    expect(p.camino).toBe('toma')
+
+    const tvConRostro = {
+      ...tvSinRostro,
+      tomas: [visual(1, 'https://b/a1.png'), visual(2, 'https://b/a2.png')],
+    }
+    expect(() => planDeRender({ ...sinPersonaBase, tomas_visuales: tvConRostro } as never, adapted, VOZ)).toThrow(/Falta el avatar/)
+  })
 })
 
 describe('lotesDelPlan', () => {

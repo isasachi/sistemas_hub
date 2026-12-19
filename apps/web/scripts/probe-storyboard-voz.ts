@@ -37,7 +37,7 @@ async function main() {
     console.log(`tirada ${i}: ${((Date.now() - t0) / 1000).toFixed(0)} s`)
   }
 
-  const corto = { persona_en_cuadro: 'CÁMARA', voz_en_off: 'off', nadie: '—' } as const
+  const corto = { persona_en_cuadro: 'CÁMARA', personaje_animado: '3D', voz_en_off: 'off', nadie: '—' } as const
   let estables = 0
   console.log(`\ncorte | ${tiradas.map((_, i) => `t${i + 1}`.padEnd(14)).join(' | ')} | estable · se oye`)
   for (const c of cortes) {

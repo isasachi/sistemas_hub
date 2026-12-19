@@ -15,14 +15,25 @@ import { applyScriptEdits, AdaptedScriptSchema } from './adapt'
 import { generarLotes, rehacerLote, mensajeDe } from './motor'
 import { isInFlight } from './lote-ui'
 import {
-  actualizarSesion, borrarSesion, crearSesionRow, getSesionRow, listarSesionRows, type SesionRow,
+  actualizarSesion, borrarSesion, crearSesionRow, getSesionRow, listarSesionRows, type ReferenceMetaRow, type SesionRow,
 } from './sesiones-db'
 import { aVideoSesion, clipsDelPlan, edicionesDe, estadoDe, renderLanzadoEn } from './sesion-vista'
 import { claveDelUnido, hayRecortes, MontajeSchema, montajePorDefecto, validarMontaje, type Segmento } from './montaje'
 import type { ClipListo } from './concat'
-import type { ForensicReport } from './forensic'
+import { ForensicReportSchema, type ForensicReport } from './forensic'
 import { archivoPlantillaVideo } from './plantillas-db'
-import { plantillaVideoDe } from './plantillas'
+import { leerVozPreferida, plantillaVideoDe } from './plantillas'
+
+function metaConDuracion(meta: ReferenceMetaRow | null, duracion: VideoEntrada['duracion']): ReferenceMetaRow | null {
+  if (!meta) return null
+  if (duracion === 'corto' || duracion === 'estandar' || duracion === 'largo') {
+    return { duracionSeg: meta.duracionSeg, ancho: meta.ancho, alto: meta.alto, duracionObjetivo: duracion }
+  }
+  return { duracionSeg: meta.duracionSeg, ancho: meta.ancho, alto: meta.alto }
+}
+
+const vozParaColumna = (voz: VideoEntrada['voz']): string | null =>
+  voz === 'mujer' || voz === 'varon' ? voz : null
 
 export class VideoError extends Error {
   constructor(message: string, readonly status = 400) {
@@ -130,15 +141,18 @@ export async function usarPlantilla(
   const p = plantillaVideoDe(a.plantillaId)
   if (!p) throw new VideoError('Esa plantilla ya no existe. Elige otra.', 404)
   const forense = await leerForense(archivoPlantillaVideo(p.id, 'forense.json'))
-  const row = await sesionParaReferencia(ctx, {
-    ...a, nombre: p.nombreReferencia,
-    meta: { duracionSeg: forense.duracionTotalSeg, ancho: 720, alto: 1280 },
-  })
-  await actualizarSesion(row.id, {
-    reference_video_url: archivoPlantillaVideo(p.id, 'mp4'),
-    forensic_analysis: forense,
-    analisis_estado: 'lista', analisis_desde: new Date().toISOString(), analisis_error: null,
-  })
+  const row = await sesionParaReferencia(
+    ctx,
+    {
+      ...a, nombre: p.nombreReferencia,
+      meta: { duracionSeg: forense.duracionTotalSeg, ancho: 720, alto: 1280 },
+    },
+    {
+      reference_video_url: archivoPlantillaVideo(p.id, 'mp4'),
+      forensic_analysis: forense,
+      analisis_estado: 'lista', analisis_desde: new Date().toISOString(), analisis_error: null,
+    },
+  )
   if (row.character_url) await ctx.lanzar({ tipo: 'avatar', id: row.id }).catch((e) => console.error('[video] no se pudo lanzar el avatar', e))
   return obtener(ctx, row.id)
 }
@@ -146,7 +160,7 @@ export async function usarPlantilla(
 async function leerForense(url: string): Promise<ForensicReport> {
   try {
     const { buffer } = await fetchAsBuffer(url)
-    return JSON.parse(buffer.toString('utf-8')) as ForensicReport
+    return ForensicReportSchema.parse(JSON.parse(buffer.toString('utf-8')))
   } catch (e) {
     console.error('[video] no se pudo leer el desglose de la plantilla', url, e)
     throw new VideoError('Esa plantilla no está disponible ahora. Elige otra o sube tu referencia.', 503)
@@ -157,6 +171,7 @@ async function leerForense(url: string): Promise<ForensicReport> {
 async function sesionParaReferencia(
   ctx: Ctx,
   a: { fichaId: string; base: string | null; nombre: string; meta: MetaVideo | null; entrada: VideoEntrada },
+  extra?: Partial<SesionRow>,
 ): Promise<SesionRow> {
   const fichaRow = await getFichaRow(a.fichaId, ctx.userId)
   if (!fichaRow) throw new VideoError('No encontramos esa ficha. Elige otra en la barra de arriba.', 404)
@@ -168,7 +183,7 @@ async function sesionParaReferencia(
 
   const comun: Partial<SesionRow> = {
     reference_name: a.nombre.slice(0, 200),
-    reference_meta: a.meta,
+    reference_meta: metaConDuracion(a.meta, a.entrada.duracion),
     reference_video_url: null,
     analisis_estado: null, analisis_desde: null, analisis_error: null,
     // Lo que el avatar y el guion leen del producto: sale de la ficha.
@@ -176,25 +191,35 @@ async function sesionParaReferencia(
     what_it_does: [ficha.problema, ...ficha.beneficios].filter(Boolean).join('. '),
     target_audience: ficha.publico,
     angle: a.entrada.angulo.trim(), problem: a.entrada.problema.trim(), constraints: a.entrada.restricciones.trim(),
+    voice: vozParaColumna(a.entrada.voz),
   }
 
   let row: SesionRow
   if (base && base.ficha_id === a.fichaId && !renderLanzadoEn(base.lotes)) {
+    const limpiarAvatar: Partial<SesionRow> = !base.character_url
+      ? {
+          avatar_url: null, avatar_para: null, avatar_estado: null, avatar_error: null,
+          consistency_block: null, voice_profile: null, character_prompt: null,
+        }
+      : {}
     await actualizarSesion(base.id, {
       ...comun,
       forensic_analysis: null, template: null, adapted: null, validation: null, lotes: null,
+      tomas_visuales: null, anclas_estado: null, anclas_desde: null, anclas_error: null, montaje: null,
       render_done: false, video_url: null, adaptacion_estado: null, adaptacion_error: null, step: 0,
+      ...limpiarAvatar,
+      ...extra,
     })
     row = (await getSesionRow(base.id, ctx.userId))!
   } else {
-    const hereda: Partial<SesionRow> = base && base.ficha_id === a.fichaId
+    const hereda: Partial<SesionRow> = base && base.ficha_id === a.fichaId && base.character_url
       ? {
           character_url: base.character_url, avatar_url: base.avatar_url, avatar_para: base.avatar_para,
           avatar_estado: base.avatar_estado, consistency_block: base.consistency_block,
           voice_profile: base.voice_profile, character_prompt: base.character_prompt,
         }
       : {}
-    row = await crearSesionRow({ ...comun, ...hereda, user_id: ctx.userId, ficha_id: a.fichaId })
+    row = await crearSesionRow({ ...comun, ...hereda, ...extra, user_id: ctx.userId, ficha_id: a.fichaId })
   }
   return row
 }
@@ -256,11 +281,27 @@ export async function adaptar(ctx: Ctx, id: string, e: VideoEntrada): Promise<Vi
   const ficha = await fichaDe(row, ctx.userId)
   if (!ficha || !fotoPropia(ficha.fotos))
     throw new VideoError('Tu ficha no tiene foto del producto. Agrégala en la ficha o genera tu marca en Branding.', 409)
+  const vozNueva = leerVozPreferida(e.voz)
+  const vozPrevia = leerVozPreferida(row.voice)
+  const metaBase: ReferenceMetaRow | null = row.reference_meta ?? (
+    row.forensic_analysis
+      ? { duracionSeg: row.forensic_analysis.duracionTotalSeg, ancho: 720, alto: 1280 }
+      : null
+  )
+  const limpiarAvatarPorVoz: Partial<SesionRow> = !row.character_url && vozNueva !== vozPrevia
+    ? {
+        avatar_url: null, avatar_para: null, avatar_estado: null, avatar_error: null,
+        consistency_block: null, voice_profile: null, character_prompt: null,
+      }
+    : {}
   await actualizarSesion(id, {
     angle: e.angulo.trim(), problem: e.problema.trim(), constraints: e.restricciones.trim(),
+    reference_meta: metaConDuracion(metaBase, e.duracion),
+    voice: vozParaColumna(e.voz),
     product_name: ficha.nombre, what_it_does: [ficha.problema, ...ficha.beneficios].filter(Boolean).join('. '),
     target_audience: ficha.publico,
     adaptacion_estado: 'adaptando', adaptacion_desde: new Date().toISOString(), adaptacion_error: null,
+    ...limpiarAvatarPorVoz,
   })
   await ctx.lanzar({ tipo: 'adaptar', id }).catch(async (err) => {
     console.error('[video] no se pudo lanzar la adaptación', err)

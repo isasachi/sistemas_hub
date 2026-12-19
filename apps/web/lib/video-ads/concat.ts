@@ -48,6 +48,44 @@ export class SinClips extends Error {}
  * llame no debe reordenar ni filtrar los fallidos hacia el final — un lote caído se salta,
  * y saltarlo cambia el guión, cosa que la ruta tiene que decirle al usuario.
  */
+export type VideoDimensiones = { ancho: number; alto: number }
+
+/**
+ * Lee el ancho y alto del primer stream de video de un mp4 usando ffmpeg.
+ * Si el stream trae rotación de ±90°/270°, intercambia las dimensiones para devolver
+ * la orientación visual real. Devuelve `null` si no se puede leer (fail-open).
+ */
+export async function dimensionesDeMp4(ruta: string): Promise<VideoDimensiones | null> {
+  if (!ffmpegPath) return null
+  const stderr = await leerStderr(ffmpegPath, ['-i', ruta]).catch(() => '')
+  const videoLine = stderr.split(/\r?\n/).find((l) => /Stream #.*Video:/.test(l))
+  if (!videoLine) return null
+  const m = videoLine.match(/,\s*(\d{2,5})x(\d{2,5})(?:[\s,]|$)/)
+  if (!m) return null
+  const ancho = Number(m[1])
+  const alto = Number(m[2])
+  if (!Number.isFinite(ancho) || !Number.isFinite(alto) || ancho <= 0 || alto <= 0) return null
+  const rot = stderr.match(/rotation of\s+(-?\d+(?:\.\d+)?)\s*degrees/i)
+  if (rot) {
+    const deg = Math.abs(Math.round(Number(rot[1]))) % 360
+    if (deg === 90 || deg === 270) return { ancho: alto, alto: ancho }
+  }
+  return { ancho, alto }
+}
+
+/** Versión sobre Buffer: escribe a un archivo temporal y limpia al salir. */
+export async function dimensionesDeBuffer(buf: Buffer): Promise<VideoDimensiones | null> {
+  if (!ffmpegPath || !buf.length) return null
+  const dir = await mkdtemp(join(tmpdir(), 'video-ads-probe-'))
+  try {
+    const ruta = join(dir, 'clip.mp4')
+    await writeFile(ruta, buf)
+    return await dimensionesDeMp4(ruta)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
 export async function concatenarClips(clips: ClipListo[]): Promise<Buffer> {
   if (!clips.length) throw new SinClips('No hay ningún clip renderizado todavía')
   if (!ffmpegPath) throw new Error('ffmpeg-static no resolvió un binario en esta plataforma')
@@ -68,6 +106,21 @@ export async function concatenarClips(clips: ClipListo[]): Promise<Buffer> {
     const rutas = clips.map((c) => rutaDe.get(c.videoUrl)!)
 
     if (clips.some((c) => c.desde !== undefined || c.hasta !== undefined)) return await recortarYPegar(clips, rutas, dir)
+
+    // Verifica dimensiones antes de `-c copy`: si algún clip salió horizontal o con otra
+    // resolución, el demuxer concat produce un MP4 corrupto con frames de tamaños mezclados.
+    const unicas = [...rutaDe.values()]
+    const dims = await Promise.all(unicas.map((r) => dimensionesDeMp4(r)))
+    const todasConocidas = dims.every((d): d is VideoDimensiones => d !== null)
+    const primero = dims[0]
+    const igualesYVerticales =
+      todasConocidas &&
+      !!primero &&
+      dims.every((d) => d.ancho < d.alto && d.ancho === primero.ancho && d.alto === primero.alto)
+    if (!igualesYVerticales) {
+      console.warn('[video-ads/concat] clips con distinta resolución u orientación; se normaliza a 720x1280:', dims)
+      return await recortarYPegar(clips, rutas, dir)
+    }
 
     // El formato de la lista del demuxer escapa la comilla simple como '\''.
     const lista = join(dir, 'lista.txt')
@@ -129,6 +182,16 @@ async function recortarYPegar(clips: ClipListo[], rutas: string[], dir: string):
     salida,
   ])
   return readFile(salida)
+}
+
+function leerStderr(bin: string, args: string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const p = spawn(bin, args)
+    let err = ''
+    p.stderr.on('data', (d) => { err += String(d) })
+    p.on('error', reject)
+    p.on('close', () => resolve(err))
+  })
 }
 
 function correr(bin: string, args: string[]): Promise<void> {

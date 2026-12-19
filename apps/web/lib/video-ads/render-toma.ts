@@ -91,7 +91,11 @@ export function promptDeToma(i: number, ins: InsumosPorToma): { prompt: string; 
   const visual = ins.visuales[i]
   const toma = lote.tomas[0]
   const durationSec = clampDuration(Math.max(lote.duracionSeg, toma.locucion.length / CPS_MAX))
-  const prompt = armarPromptVideo({ locucion: toma.locucion.trim(), vozEnOff: visual.vozEnOff }, visual.promptMovimiento, ins.voz)
+  const prompt = armarPromptVideo(
+    { locucion: toma.locucion.trim(), vozEnOff: visual.vozEnOff, hablante: visual.hablante || undefined },
+    visual.promptMovimiento,
+    ins.voz,
+  )
   return { prompt, durationSec, images: [{ url: visual.ancla!, role: 'el primer cuadro' }] }
 }
 
@@ -114,6 +118,7 @@ export function huellaPorToma(lotes: Lote[], visuales: TomaVisual[], voz: VoiceP
     const t = l.tomas[0]
     const v = visuales[i]
     campos.push(String(l.n), num(l.duracionSeg), String(t.n), t.locucion, t.tiempoOriginal, v.ancla ?? '', v.promptMovimiento, String(v.vozEnOff))
+    if (v.hablante) campos.push(v.hablante)
   })
   return createHash('sha256').update(campos.join(SEP)).digest('hex')
 }

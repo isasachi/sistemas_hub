@@ -143,9 +143,9 @@ describe('la adaptación visual (2026-12-11)', () => {
     expect(p).not.toMatch(/DECIDE SI LA ESCENA SIRVE|en el anuncio nuevo se dice|Para qué sirve/)
   })
 
-  it('el schema de salida decide antes de escribir: encaja → adaptacion → muestraProducto → textos', () => {
+  it('el schema de salida decide antes de escribir: encaja → adaptacion → muestraProducto → textos → hablante', () => {
     const j = z.toJSONSchema(PromptsTomaOut, { io: 'input' }) as unknown as { properties: { tomas: { items: { properties: object } } } }
-    expect(Object.keys(j.properties.tomas.items.properties)).toEqual(['n', 'encaja', 'adaptacion', 'cambiaLugar', 'muestraProducto', 'promptImagen', 'promptMovimiento'])
+    expect(Object.keys(j.properties.tomas.items.properties)).toEqual(['n', 'encaja', 'adaptacion', 'cambiaLugar', 'muestraProducto', 'promptImagen', 'promptMovimiento', 'hablante'])
   })
 
   it('una toma que "no encaja" tiene que decir qué cambió', () => {
@@ -170,5 +170,40 @@ describe('el lugar se conserva si encaja (A/B sobre bb530417)', () => {
   })
   it('coherente → null', () => {
     expect(verificarPromptsToma({ tomas: [t(1, { encaja: false, adaptacion: 'x', cambiaLugar: false }), t(2, { encaja: true, cambiaLugar: false })] }, tomas)).toBeNull()
+  })
+})
+
+describe('estilos 3D, motion graphics y personaje animado que habla', () => {
+  it('buildPromptsTomaInstruction omite LA PERSONA si está vacío y adapta según el estilo', () => {
+    const base = {
+      tomas: [toma(1, { corte: corte({ n: 1, persona: 'ninguna', producto: true, quienHabla: 'personaje_animado' }) })],
+      producto: { nombre: 'Frutix', descripcion: 'frasco naranja' },
+      personaje: '',
+    }
+    const p3d = buildPromptsTomaInstruction({ ...base, estilo: 'animacion_3d' })
+    expect(p3d).not.toContain('LA PERSONA del anuncio')
+    expect(p3d).toContain('animación 3D estilo película animada')
+    expect(p3d).toContain('habla un objeto o personaje animado en cuadro')
+
+    const pmg = buildPromptsTomaInstruction({ ...base, estilo: 'motion_graphics' })
+    expect(pmg).toContain('motion graphics 3D limpia y publicitaria')
+  })
+
+  it('verificarPromptsToma exige hablante en personaje_animado y caza fugas en hablante', () => {
+    const base = { n: 1, promptImagen: 'Escena 3D de una gomita', promptMovimiento: 'La gomita salta' }
+    const animado = [{ n: 1, corte: { espacio: 1, quienHabla: 'personaje_animado' as const } }]
+    expect(verificarPromptsToma({ tomas: [{ ...base, hablante: '' }] }, animado)).toMatch(/`hablante` está vacío/)
+    expect(verificarPromptsToma({ tomas: [{ ...base, hablante: 'la gomita naranja' }] }, animado)).toBeNull()
+    expect(verificarPromptsToma({ tomas: [{ ...base, hablante: 'la gomita del video original' }] }, animado)).toMatch(/toma 1 hablante/)
+  })
+
+  it('lineaDeVoz y armarPromptVideo ponen al hablante animado a hablar en el mismo párrafo', () => {
+    const l = lineaDeVoz({ locucion: '¡Hola!', vozEnOff: false, hablante: 'la gomita naranja' }, VOZ)
+    expect(l).toBe('La gomita naranja mueve la boca y dice en voz alta, en español, con voz medio-agudo, animada y expresiva, con acento peruano de Lima: "¡Hola!"')
+    const p = armarPromptVideo({ locucion: '¡Hola!', vozEnOff: false, hablante: 'la gomita naranja' }, 'La gomita salta.', VOZ)
+    expect(p.split('\n\n')).toEqual([
+      `La gomita salta. ${l}`,
+      'Sin texto ni subtítulos en pantalla.',
+    ])
   })
 })

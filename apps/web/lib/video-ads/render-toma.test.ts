@@ -11,11 +11,11 @@ const toma = (n: number, over: Partial<TomaFinal> = {}): TomaFinal => ({
   n, tiempoOriginal: `00:0${n} - 00:0${n + 1}`, duracionSeg: 3, accionVisual: '', personaje: '', producto: '', locucion: 'Hola, te cuento.', ...over,
 })
 const visual = (n: number, over: Partial<TomaVisual> = {}): TomaVisual => ({
-  n, espacio: 1, persona: 'rostro', producto: false, vozEnOff: false,
+  n, espacio: 1, persona: 'rostro', producto: false, vozEnOff: false, hablante: '',
   promptImagen: 'una joven', promptMovimiento: 'La joven sonríe y señala hacia adelante.', adaptacion: '', ancla: `https://b/ancla-${n}.png`, anclaModelo: 'm', ...over,
 })
 const adapted = (tomas: TomaFinal[]) => ({ tomas } as AdaptedScript)
-const tv = (tomas: TomaVisual[]): TomasVisuales => ({ version: 1, huella: 'h', huellaGuion: 'g', storyboard: { cortes: [] as never }, tomas })
+const tv = (tomas: TomaVisual[]): TomasVisuales => ({ version: 1, huella: 'h', huellaGuion: 'g', storyboard: { estilo: 'foto', cortes: [] as never }, tomas })
 
 describe('insumosPorToma', () => {
   it('un clip por toma, cada uno con SU ancla', () => {
@@ -48,6 +48,15 @@ describe('promptDeToma', () => {
     }
   })
 
+  it('con un hablante animado lo incluye en el prompt', () => {
+    const iAnim = insumosPorToma(
+      adapted([toma(1, { locucion: '¡Hola!' })]),
+      tv([visual(1, { persona: 'ninguna', hablante: 'la gomita naranja', promptMovimiento: 'La gomita salta.' })]),
+      VOZ,
+    )
+    expect(promptDeToma(0, iAnim).prompt).toContain('La gomita salta. La gomita naranja mueve la boca')
+  })
+
   it('la duración va en el parámetro, con el piso de habla', () => {
     const largo = 'a'.repeat(100) // 100 car / 20 car/s = 5 s
     const i2 = insumosPorToma(adapted([toma(1, { duracionSeg: 2, locucion: largo })]), tv([visual(1)]), VOZ)
@@ -74,11 +83,12 @@ describe('partirTomaLarga', () => {
 
 describe('huellaPorToma', () => {
   const base = insumosPorToma(adapted([toma(1)]), tv([visual(1)]), VOZ)
-  it('cambia si cambia el ancla, el movimiento o la voz en off; no por el estado del lote', () => {
+  it('cambia si cambia el ancla, el movimiento, la voz en off o el hablante; no por el estado del lote', () => {
     const h = huellaPorToma(base.lotes, base.visuales, VOZ)
     expect(huellaPorToma(base.lotes, [visual(1, { ancla: 'otra' })], VOZ)).not.toBe(h)
     expect(huellaPorToma(base.lotes, [visual(1, { promptMovimiento: 'otro' })], VOZ)).not.toBe(h)
     expect(huellaPorToma(base.lotes, [visual(1, { vozEnOff: true })], VOZ)).not.toBe(h)
+    expect(huellaPorToma(base.lotes, [visual(1, { hablante: 'la gomita' })], VOZ)).not.toBe(h)
     expect(huellaPorToma(base.lotes.map((l) => ({ ...l, taskId: 't', status: 'success' as const })), base.visuales, VOZ)).toBe(h)
   })
 })

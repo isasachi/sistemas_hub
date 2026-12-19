@@ -3,14 +3,15 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Upload } from "lucide-react";
-import { Button, Card, EmptyState, Field, Input, Meter, Panel, Segmented, Skeleton, StatusLine } from "@/components/ds";
+import { Button, Card, ChipGroup, EmptyState, Field, Input, Meter, Panel, Segmented, Skeleton, StatusLine } from "@/components/ds";
 import { FichaCard, GenerateBar, HistoryButton, PanelSection, ToolHeader, ToolLayout } from "@/components/tool/ToolLayout";
 import { HistoryDrawer } from "@/components/tool/HistoryDrawer";
 import { useFicha, useHub } from "@/lib/client/HubProvider";
 import { useAction, useAsync, usePoll } from "@/lib/client/hooks";
 import { plural } from "@/lib/client/format";
 import type { HistoryEntry } from "@/lib/client/types";
-import type { ClipPlan, SegmentoMontaje, VideoEntrada, VideoSesion } from "@/lib/client/ports";
+import type { ClipPlan, SegmentoMontaje, VideoDuracionObjetivo, VideoEntrada, VideoSesion, VideoVozPreferida } from "@/lib/client/ports";
+import { DURACION_PLANTILLA_GUIA, leerDuracionObjetivo, leerVozPreferida, plantillaVideoDe } from "@/lib/video-ads/plantillas";
 import { Clips, ClipsSkeleton } from "./Clips";
 import { Editor } from "./Editor";
 import { PersonajeCard, ReferenciaCard } from "./PanelCards";
@@ -21,17 +22,24 @@ import { bajar, enCurso, leerMeta, renderLanzado } from "./util";
 const TITULO = "Generador de video ads";
 
 function subtitulo(s: VideoSesion | null): string {
+  const esPlantilla = !!s?.plantillaId;
   switch (s?.estado) {
     case undefined:
       return "Sube un video que ya funciona y lo adaptamos a tu producto con la misma estructura: cortes, ritmo y encuadres.";
     case "analizando":
       return "Estamos desglosando tu referencia corte por corte. Tarda unos segundos.";
     case "lista_para_adaptar":
-      return "Tu referencia ya está desglosada. Escribe el ángulo y adapta el guion: adaptar no gasta.";
+      return esPlantilla
+        ? "Tu plantilla está lista. Define tu ángulo, duración y voz para crear un guion original: adaptar no gasta."
+        : "Tu referencia ya está desglosada. Escribe el ángulo y adapta el guion: adaptar no gasta.";
     case "adaptando":
-      return "Estamos escribiendo el guion con la estructura de tu referencia y preparando la escena de cada toma.";
+      return esPlantilla
+        ? "Estamos creando un guion original con el formato elegido y preparando la escena de cada toma."
+        : "Estamos escribiendo el guion con la estructura de tu referencia y preparando la escena de cada toma.";
     case "esperando_aprobacion":
-      return "El guion ya tiene la estructura de tu referencia. Revisa el plan antes de renderizar: es el único paso que gasta.";
+      return esPlantilla
+        ? "Tu guion original ya está listo con el formato de la plantilla. Revisa el plan antes de renderizar: es el único paso que gasta."
+        : "El guion ya tiene la estructura de tu referencia. Revisa el plan antes de renderizar: es el único paso que gasta.";
     case "renderizando":
       return "El plan está aprobado y los clips se están renderizando en tu cuenta de KIE.";
     case "listo":
@@ -42,7 +50,11 @@ function subtitulo(s: VideoSesion | null): string {
 }
 
 const mismaEntrada = (a: VideoEntrada, b: VideoEntrada) =>
-  a.angulo.trim() === b.angulo.trim() && a.problema.trim() === b.problema.trim() && a.restricciones.trim() === b.restricciones.trim();
+  a.angulo.trim() === b.angulo.trim() &&
+  a.problema.trim() === b.problema.trim() &&
+  a.restricciones.trim() === b.restricciones.trim() &&
+  leerDuracionObjetivo(a.duracion) === leerDuracionObjetivo(b.duracion) &&
+  leerVozPreferida(a.voz) === leerVozPreferida(b.voz);
 
 export function VideoView() {
   const { ports, bump, pulse } = useHub();
@@ -155,7 +167,7 @@ export function VideoView() {
   }, [visible?.estado]);
 
   // ── Lo que escribe el usuario ──────────────────────────────────────
-  const vacia = useCallback((): VideoEntrada => ({ angulo: "", problema: ficha?.problema ?? "", restricciones: "" }), [ficha?.problema]);
+  const vacia = useCallback((): VideoEntrada => ({ angulo: "", problema: ficha?.problema ?? "", restricciones: "", duracion: "auto", voz: "auto" }), [ficha?.problema]);
   const [entrada, setEntrada] = useState<VideoEntrada>(vacia);
   const draftKey = visible?.id ?? `nueva:${fichaId}`;
   useEffect(() => {
@@ -241,6 +253,11 @@ export function VideoView() {
 
   // ── Panel ──────────────────────────────────────────────────────────
   const lanzado = !!visible && renderLanzado(visible);
+  const plantillaActiva = visible?.plantillaId ? plantillaVideoDe(visible.plantillaId) : null;
+  const duracionActual = leerDuracionObjetivo(entrada.duracion);
+  const vozActual = leerVozPreferida(entrada.voz);
+  const conFotoPropia = !!visible?.personaje && !visible.personaje.desdeReferencia;
+  const bloquearOpcionesPlantilla = lanzado || visible?.estado === "adaptando";
   const refLista = visible?.referencia?.analisis.estado === "lista";
   // La foto del personaje es OPCIONAL (2026-12-11): sin ella, el avatar se crea al adaptar desde la
   // descripción de la persona de la referencia.
@@ -259,7 +276,7 @@ export function VideoView() {
         <ReferenciaCard
           referencia={visible?.referencia ?? null}
           busy={subirRef.pending}
-          disabled={!fichaId || visible?.estado === "adaptando"}
+          disabled={!fichaId || visible?.estado === "adaptando" || visible?.estado === "analizando" || elegirPlantilla.pending}
           onFile={(f) => void subirRef.run(f)}
         />
         <SelectorPlantillaVideo
@@ -267,8 +284,11 @@ export function VideoView() {
           plantillas={plantillas.data}
           busy={elegirPlantilla.pending}
           error={elegirPlantilla.error}
-          disabled={!fichaId || visible?.estado === "adaptando" || subirRef.pending}
+          loadError={plantillas.error ? (plantillas.error.message || "No pudimos cargar las plantillas. Vuelve a intentarlo.") : null}
+          disabled={!fichaId || visible?.estado === "adaptando" || visible?.estado === "analizando" || subirRef.pending}
           onElegir={elegirPlantilla.run}
+          onReintentar={() => void plantillas.reload()}
+          onLimpiarError={elegirPlantilla.clearError}
         />
         {subirRef.error && (
           <StatusLine tone="danger" size="small">
@@ -284,7 +304,15 @@ export function VideoView() {
         <FichaCard tool="generador-video-ads" detalle="Foto, descripción y público vienen de la ficha activa." />
       </PanelSection>
 
-      <Field label="Ángulo del video" htmlFor="video-angulo" hint="Reemplaza al ángulo del original y conserva su estructura.">
+      <Field
+        label="Ángulo del video"
+        htmlFor="video-angulo"
+        hint={
+          plantillaActiva
+            ? "Define el enfoque único de este video: el guion, los escenarios y el ritmo se crean desde cero."
+            : "Reemplaza al ángulo del original y conserva su estructura."
+        }
+      >
         <Input
           id="video-angulo"
           value={entrada.angulo}
@@ -297,10 +325,60 @@ export function VideoView() {
         <Input id="video-problema" value={entrada.problema} onChange={(e) => set({ problema: e.target.value })} />
       </Field>
 
+      {plantillaActiva && (
+        <>
+          <Field
+            label="Duración objetivo"
+            hint={
+              duracionActual === "auto"
+                ? "El guion define su propia duración según tu ángulo y el formato."
+                : `${DURACION_PLANTILLA_GUIA[duracionActual].rangoSeg} · ${DURACION_PLANTILLA_GUIA[duracionActual].guiaLocucion}.`
+            }
+          >
+            <ChipGroup<VideoDuracionObjetivo>
+              label="Duración objetivo"
+              value={duracionActual}
+              onChange={(duracion) => set({ duracion })}
+              options={[
+                { value: "auto", label: "Auto", disabled: bloquearOpcionesPlantilla },
+                { value: "corto", label: "Corto", disabled: bloquearOpcionesPlantilla },
+                { value: "estandar", label: "Estándar", disabled: bloquearOpcionesPlantilla },
+                { value: "largo", label: "Largo", disabled: bloquearOpcionesPlantilla },
+              ]}
+            />
+          </Field>
+
+          <Field
+            label="Voz del video"
+            optional
+            hint={
+              conFotoPropia
+                ? "La voz se toma del personaje que subiste."
+                : "En Auto se elige la voz más natural para tu público."
+            }
+          >
+            <ChipGroup<VideoVozPreferida>
+              label="Voz del video"
+              value={vozActual}
+              onChange={(voz) => set({ voz })}
+              options={[
+                { value: "auto", label: "Auto", disabled: bloquearOpcionesPlantilla || conFotoPropia },
+                { value: "mujer", label: "Mujer", disabled: bloquearOpcionesPlantilla || conFotoPropia },
+                { value: "varon", label: "Varón", disabled: bloquearOpcionesPlantilla || conFotoPropia },
+              ]}
+            />
+          </Field>
+        </>
+      )}
+
       <PanelSection
         label="Personaje"
         id="video-personaje"
-        hint="Opcional. Sin foto, el avatar se crea desde la persona del video de referencia. La cara siempre es una persona nueva."
+        hint={
+          plantillaActiva && !plantillaActiva.blueprint.requierePersona
+            ? "Este formato no lleva persona a cámara: no necesitas subir foto."
+            : "Opcional. Sin foto, el avatar se crea desde la persona del video de referencia. La cara siempre es una persona nueva."
+        }
       >
         <PersonajeCard
           personaje={visible?.personaje ?? null}
@@ -394,14 +472,18 @@ export function VideoView() {
       <SinReferencia
         onFile={(f) => void subirRef.run(f)}
         busy={subirRef.pending}
+        disabled={!fichaId || elegirPlantilla.pending}
         error={subirRef.error}
         plantilla={
           <SelectorPlantillaVideo
             plantillas={plantillas.data}
             busy={elegirPlantilla.pending}
             error={elegirPlantilla.error}
+            loadError={plantillas.error ? (plantillas.error.message || "No pudimos cargar las plantillas. Vuelve a intentarlo.") : null}
             disabled={!fichaId || subirRef.pending}
             onElegir={elegirPlantilla.run}
+            onReintentar={() => void plantillas.reload()}
+            onLimpiarError={elegirPlantilla.clearError}
           />
         }
       />
@@ -422,7 +504,11 @@ export function VideoView() {
       <div className="flex flex-col gap-10">
         <Progreso
           titulo="Escribiendo el guion"
-          detalle={`Adaptamos ${visible.referencia?.analisis.estado === "lista" ? plural(visible.referencia.analisis.cortes, "corte", "cortes") : "los cortes"} a tu producto, con tu ángulo, y preparamos la escena de cada toma. No gasta.`}
+          detalle={
+            plantillaActiva
+              ? "Escribimos un guion original para tu producto con el formato elegido y preparamos la escena de cada toma. No gasta."
+              : `Adaptamos ${visible.referencia?.analisis.estado === "lista" ? plural(visible.referencia.analisis.cortes, "corte", "cortes") : "los cortes"} a tu producto, con tu ángulo, y preparamos la escena de cada toma. No gasta.`
+          }
           progreso={visible.adaptacion ?? 0}
         />
         <ClipsSkeleton />
@@ -514,10 +600,10 @@ export function VideoView() {
 
 // ── Estados previos al plan ─────────────────────────────────────────
 
-function SinReferencia({ onFile, busy, error, plantilla }: { onFile: (f: File) => void; busy: boolean; error: string | null; plantilla: ReactNode }) {
+function SinReferencia({ onFile, busy, disabled, error, plantilla }: { onFile: (f: File) => void; busy: boolean; disabled?: boolean; error: string | null; plantilla: ReactNode }) {
   const input = useRef<HTMLInputElement>(null);
   const pasos = [
-    ["Sube la referencia o elige una plantilla", "Un video vertical que ya funciona, o uno de los formatos del equipo. Lo desglosamos corte por corte: qué se ve, qué se dice y cuánto dura cada toma."],
+    ["Sube la referencia o elige una plantilla", "Un video vertical que ya funciona, o uno de los formatos del equipo que ya vienen desglosados (no hace falta esperar el análisis). Si subes el tuyo, lo desglosamos corte por corte: qué se ve, qué se dice y cuánto dura cada toma."],
     ["Escribe el ángulo y, si quieres, sube el personaje", "El guion conserva la estructura del original y cuenta tu producto con tu ángulo."],
     ["Revisa el plan y apruébalo", "Es el único paso que gasta: los clips se renderizan en tu cuenta de KIE."],
   ] as const;
@@ -526,7 +612,7 @@ function SinReferencia({ onFile, busy, error, plantilla }: { onFile: (f: File) =
       title="El guion de un video que ya funciona, listo para tu producto"
       actions={
         <>
-          <Button variant="secondary" size="lg" icon={<Upload className="h-4 w-4" aria-hidden />} onClick={() => input.current?.click()} loading={busy}>
+          <Button variant="secondary" size="lg" icon={<Upload className="h-4 w-4" aria-hidden />} onClick={() => input.current?.click()} disabled={disabled} loading={busy}>
             Subir video de referencia
           </Button>
           {plantilla}
@@ -534,6 +620,7 @@ function SinReferencia({ onFile, busy, error, plantilla }: { onFile: (f: File) =
             ref={input}
             type="file"
             accept="video/*"
+            disabled={disabled || busy}
             className="sr-only"
             tabIndex={-1}
             aria-hidden
@@ -583,20 +670,31 @@ function Progreso({ titulo, detalle, progreso }: { titulo: string; detalle: stri
 
 function SiguientePaso({ s, entrada }: { s: VideoSesion; entrada: VideoEntrada }) {
   const a = s.referencia?.analisis;
+  const plantilla = s.plantillaId ? plantillaVideoDe(s.plantillaId) : null;
+  const sinPersona = !!plantilla && !plantilla.blueprint.requierePersona && !s.personaje;
   const items: { ok: boolean; texto: string; opcional?: boolean }[] = [
-    { ok: a?.estado === "lista", texto: a?.estado === "lista" ? `Referencia desglosada en ${a.cortes} cortes` : "Referencia desglosada" },
+    {
+      ok: a?.estado === "lista",
+      texto: plantilla
+        ? `Plantilla lista: ${plantilla.nombre}`
+        : a?.estado === "lista"
+          ? `Referencia desglosada en ${a.cortes} cortes`
+          : "Referencia desglosada",
+    },
     { ok: !!entrada.angulo.trim(), texto: entrada.angulo.trim() ? `Ángulo: ${entrada.angulo.trim()}` : "Escribe el ángulo del video" },
     { ok: !!entrada.problema.trim(), texto: entrada.problema.trim() ? "Problema o deseo principal" : "Escribe el problema o deseo principal" },
     {
-      ok: s.personaje?.avatar.estado === "listo",
-      texto: s.personaje
-        ? s.personaje.avatar.estado === "listo"
-          ? "Avatar listo"
-          : s.personaje.avatar.estado === "error"
-            ? "No salió el avatar: vuelve a adaptar o sube otra foto"
-            : "Construyendo el avatar"
-        : "Personaje: se crea desde la referencia al adaptar (o sube una foto)",
-      opcional: !s.personaje || s.personaje.avatar.estado === "construyendo",
+      ok: sinPersona || s.personaje?.avatar.estado === "listo",
+      texto: sinPersona
+        ? "Sin personaje a cámara: este formato no necesita foto"
+        : s.personaje
+          ? s.personaje.avatar.estado === "listo"
+            ? "Avatar listo"
+            : s.personaje.avatar.estado === "error"
+              ? "No salió el avatar: vuelve a adaptar o sube otra foto"
+              : "Construyendo el avatar"
+          : "Personaje: se crea desde la referencia al adaptar (o sube una foto)",
+      opcional: !sinPersona && (!s.personaje || s.personaje.avatar.estado === "construyendo"),
     },
   ];
   return (
@@ -613,8 +711,9 @@ function SiguientePaso({ s, entrada }: { s: VideoSesion; entrada: VideoEntrada }
       </ul>
       <Card pad="sm" className="bg-panel">
         <p className="text-ui text-ink-muted">
-          Adaptar no gasta. El guion conserva los cortes, el ritmo y los encuadres de tu referencia; el plan que sale lo revisas antes
-          de renderizar.
+          {plantilla
+            ? "Adaptar no gasta. El guion se crea 100 % original para tu producto con el lenguaje visual de la plantilla y tus opciones de duración y voz; el plan que sale lo revisas antes de renderizar."
+            : "Adaptar no gasta. El guion conserva los cortes, el ritmo y los encuadres de tu referencia; el plan que sale lo revisas antes de renderizar."}
         </p>
       </Card>
     </Panel>

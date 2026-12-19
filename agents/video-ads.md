@@ -30,6 +30,52 @@ tope y una plantilla más pesada fallaría recién al adaptar. Medido: el UGC de
 2026-12-15 con la key de KIE de la cuenta que el dueño autorizó: 21 renders (uno falló con "Internal
 Error" de KIE y se rehízo); 4 cortes por plantilla en el desglose.
 
+🟢 **ESTILO VISUAL, PERSONAJE ANIMADO Y VIDEOS SIN ROSTRO (2026-12-19).** El pipeline por toma ya no asume
+que toda referencia es foto real protagonizada por un humano:
+- `storyboard` clasifica `estilo` (`foto` | `animacion_3d` | `motion_graphics`, default `foto` para jsonb viejos), ahora incluye `espacio` en `StoryboardOut` (faltaba en el schema de salida) y agrega `personaje_animado` a `QUIEN_HABLA` (válido con `persona: 'ninguna' | 'sin_rostro'`).
+- `prompts-toma` y `textoDeAncla`/`generarAnclas` respetan `estilo` (en vez de forzar "Fotografía real, tomada con un teléfono"), redactan y verifican `hablante` cuando `quienHabla === 'personaje_animado'`, y `lineaDeVoz`/`armarPromptVideo` lo pegan al movimiento en el mismo párrafo. `huellaPorToma` solo agrega `v.hablante` si no está vacío (las huellas `v15-toma` guardadas quedan byte-idénticas).
+- `adaptarWorkflow` corre `pasoStoryboard` antes del avatar: sin `character_url` y sin ningún corte `persona === 'rostro'` (`necesitaAvatar`), no se genera avatar humano — `pasoVozSinPersonaje` guarda `VOZ_SIN_PERSONA`, `generarAnclas` corre con `persona: null` (omitiendo referencia de persona en `sin_rostro`), y `sesion-vista.ts` / `plan-render.ts` / `motor.ts` permiten aprobar y renderizar sin `avatar_url` ni `consistency_block`.
+
+🟢 **BLINDAJE ANTI-16:9 Y REGENERACIÓN 3D DE `esqueleto-timeline` (2026-12-19).** El primer
+`esqueleto-timeline.mp4` mezclaba frames `720x1280` y `1280x720`: las 4 anclas eran verticales
+aproximadas (`1536x2752`, `0.558`), pero con una sola imagen KIE prohíbe `aspect_ratio` y Grok devolvió
+un clip horizontal que se pegó con `-c copy`. Blindaje en 3 capas:
+- `asegurarAnclaVertical` (`vertical.ts`, usada en `visuales.ts` y `generar-plantillas-video.ts`):
+  rechaza anclas horizontales/cuadradas y normaliza a `1080x1920` JPEG exacto (9:16).
+- `mirror`/`sondearLotes` (`motor.ts`) y `generar-plantillas-video.ts`: verifican dimensiones reales
+  del MP4 con `dimensionesDeBuffer`; un clip horizontal (`width >= height`) se marca `fail` (o se
+  descarta en el script) para reintentar.
+- `concatenarClips` (`concat.ts`): antes de `-c copy`, comprueba que todos los clips sean verticales
+  y de igual resolución; si no, normaliza a `720x1280`.
+`esqueleto-timeline` se regeneró en 3D translúcido ámbar (producto inventado `Kinetix`, 4 tomas,
+`9.5 MB`, 100 % `720x1280`, 4 cortes en el desglose; `PLANTILLAS_VIDEO_VERSION = '2026-12-19'`). En
+KIE las tomas 2 y 4 cayeron en moderación con cuerpo entero + cápsula suelta; pasaron al primer
+reintento con plano medio de cintura para arriba y sin cápsula suelta.
+
+🟢 **PLANTILLAS COMO BLUEPRINT CREATIVO (2026-12-19, Fase 1).** Para evitar que dos marcas con la
+misma plantilla saquen videos clonados, las sesiones cuyo `reference_video_url` matchea
+`plantillaIdDeUrl` (`video-plantillas/<id>.mp4`) ya NO corren `analizarStoryboard` ni Fill-in-the-Blank
+al adaptar: corren **`pasoGuionDePlantilla`** (`lib/video-ads/formato-guion.ts`) usando el
+`blueprint` de la plantilla (`plantillas.ts`: estilo, modalidad de voz, `requierePersona`, rango de
+tomas, `arcoNarrativo`, `lenguajeVisual` y `ejesDeVariacion`). El modelo redacta un guion 100 %
+original para el producto, ángulo, problema y público del usuario; el código calcula `duracionSeg`
+por toma según la longitud real de su locución (`duracionDeLocucion`, `15.5` car/s, rango 3–15 s),
+verifica invariantes (`verificarGuionFormato`) y arma `AdaptedScript`, `ForensicReport`, `Storyboard`
+sintético y `VoiceProfile` sincronizados. Reutiliza tal cual `pasoAvatar` (solo si `requierePersona`),
+`pasoAnclas` (`escribirPromptsToma`, `generarAnclas`, `asegurarAnclaVertical`) y `render-toma.ts`. Las
+referencias subidas por el usuario siguen intactas por el camino forense + Fill-in-the-Blank.
+
+🟢 **CONTROLES DE DURACIÓN Y VOZ PARA PLANTILLAS (2026-12-19, Fase 2).** Cuando
+`VideoSesion.plantillaId !== null` (derivado de `plantillaIdDeUrl(row.reference_video_url)`), el
+panel (`VideoView.tsx`) muestra selectores de **duración objetivo** (`auto | corto | estandar | largo`)
+y **voz** (`auto | mujer | varon`). Se persisten sin migración en `reference_meta.duracionObjetivo`
+(jsonb) y en la columna existente `voice` (`text`, `null` = `auto`). `adaptar` limpia el avatar
+autogenerado si no hay `character_url` y cambió el género de voz; `verificarGuionFormato` comprueba
+el rango de tomas, la suma de `duracionDeLocucion` y el género de `perfilVocal` (con respaldo en
+`construirPlanDeFormato`). En `locucion` solo se bloquean fugas de meta-prompt (`plantilla`,
+`video de referencia`, `blueprint`) para permitir copy natural como *"fórmula original"* o
+*"fuente de colágeno"*.
+
 🟢 **LA FOTO DEL PERSONAJE ES OPCIONAL (2026-12-11, decisión del dueño).** Sin foto, el avatar se
 construye AL ADAPTAR (no al terminar el desglose: una foto que llegue después lo dejaría inservible)
 desde el `sujeto` del forense — `buildIdentityInstruction(…, { sinFoto: true })`, sin part de imagen.

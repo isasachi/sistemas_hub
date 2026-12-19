@@ -3,7 +3,7 @@ import { generarAnclas, planAnclas, textoDeAncla, type DepsAnclas, type TomaVisu
 import { fugasDeFuente } from './autonomo'
 
 const t = (n: number, over: Partial<TomaVisual> = {}): TomaVisual => ({
-  n, espacio: 1, persona: 'rostro', producto: false, vozEnOff: false,
+  n, espacio: 1, persona: 'rostro', producto: false, vozEnOff: false, hablante: '',
   promptImagen: `escena ${n}`, promptMovimiento: 'se mueve', adaptacion: '', ancla: null, anclaModelo: null, ...over,
 })
 
@@ -50,6 +50,20 @@ describe('planAnclas', () => {
     // la 10 sigue siendo ola 2 con el lugar de la 1, que ya existe
     expect(p.find((x) => x.tomas.includes(10))).toMatchObject({ ola: 2, lugarDe: 1 })
   })
+
+  it('sin avatar (conPersona: false), omite persona en sin_rostro y ninguna pero la exige en rostro', () => {
+    const p = planAnclas(
+      [
+        t(1, { espacio: 1, persona: 'sin_rostro', producto: true }),
+        t(2, { espacio: 2, persona: 'ninguna', producto: true }),
+        t(3, { espacio: 3, persona: 'rostro', producto: false }),
+      ],
+      { conPersona: false },
+    )
+    expect(p[0].referencias).toEqual(['producto'])
+    expect(p[1].referencias).toEqual(['producto'])
+    expect(p[2].referencias).toEqual(['persona'])
+  })
 })
 
 describe('textoDeAncla', () => {
@@ -60,6 +74,17 @@ describe('textoDeAncla', () => {
     expect(fugasDeFuente(x)).toEqual([])
     // la taza inventada del A/B sobre bb530417: lo que no está descrito no va
     expect(x).toMatch(/no agregues personas, objetos/)
+  })
+
+  it('respeta el estilo visual: 3D y motion graphics no piden foto de teléfono', () => {
+    const foto = textoDeAncla('Escena', ['producto'], 'foto')
+    expect(foto).toContain('Fotografía real, vertical, tomada con un teléfono')
+    const tresD = textoDeAncla('Escena', ['producto'], 'animacion_3d')
+    expect(tresD).toContain('animación 3D estilo película animada')
+    expect(tresD).not.toContain('Fotografía real, vertical, tomada con un teléfono')
+    const mg = textoDeAncla('Escena', ['producto'], 'motion_graphics')
+    expect(mg).toContain('motion graphics 3D')
+    expect(mg).not.toContain('Fotografía real, vertical, tomada con un teléfono')
   })
 })
 
@@ -103,5 +128,19 @@ describe('generarAnclas', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const r = await generarAnclas([t(1), t(2)], { persona: img('a'), producto: null }, d)
     expect(r.fallidas).toEqual([1, 2])
+  })
+
+  it('sin persona y con estilo 3D o motion graphics genera anclas con solo el producto', async () => {
+    const d = deps()
+    const r = await generarAnclas(
+      [t(1, { persona: 'sin_rostro', producto: true }), t(2, { espacio: 2, persona: 'ninguna', producto: true })],
+      { persona: null, producto: img('prod') },
+      d,
+      'motion_graphics',
+    )
+    expect(r.fallidas).toEqual([])
+    expect(r.generadas).toBe(2)
+    expect(vi.mocked(d.generar).mock.calls[0][0]).toContain('motion graphics 3D')
+    expect(vi.mocked(d.generar).mock.calls[0][1].map((x) => x.data.toString())).toEqual(['prod'])
   })
 })

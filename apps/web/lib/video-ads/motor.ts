@@ -30,7 +30,8 @@ import { resyncTomaDurations, SlotValuesSchema, buildAdaptInstruction, AdaptedSc
 import { extractPending } from './pending'
 import { createVideoTask, getTaskDetail, KIE_PROMPT_MAX, SIN_KEY } from './kie'
 import { totalDuration, resumeSeed, mergeRescue, isPaidResume, renderDone } from './render-lotes'
-import { planDeRender, type PlanDeRender } from './plan-render'
+import { planDeRender, vaPorToma, type PlanDeRender } from './plan-render'
+import { dimensionesDeBuffer } from './concat'
 import type { VideoSessionResponse } from './types'
 import { isInFlight } from './lote-ui'
 
@@ -483,8 +484,9 @@ async function saveRescue(id: string, lotes: Lote[]) {
 export async function generarLotes(id: string, userId: string | null, resume: boolean, obtenerKey: ObtenerKey): Promise<Resultado<{ lotes: Lote[] }>> {
   const session = await getVideoSession(id, userId)
   if (!session) return falla(404, 'Not found')
-  if (!session.adapted || !session.consistency_block || !session.voice_profile) return falla(409, 'Completa los pasos anteriores')
-  if (!(session.avatar_url ?? session.character_url) || !session.product_url) return falla(409, 'Faltan las imágenes de personaje y producto')
+  const porToma = vaPorToma(session)
+  if (!session.adapted || !session.voice_profile || (!porToma && !session.consistency_block)) return falla(409, 'Completa los pasos anteriores')
+  if (!session.product_url || (!porToma && !(session.avatar_url ?? session.character_url))) return falla(409, 'Faltan las imágenes de personaje y producto')
 
   let adapted: AdaptedScript
   try {
@@ -614,15 +616,26 @@ export async function generarLotes(id: string, userId: string | null, resume: bo
 
 // ─── El sondeo de KIE ────────────────────────────────────────────────────────
 
-// KIE borra sus archivos a los 14 días: el mp4 se copia al bucket.
-async function mirror(sessionId: string, name: string, kieUrl: string): Promise<string> {
+type MirrorResult = { horizontal: false; url: string } | { horizontal: true; dims: { ancho: number; alto: number } }
+
+const MSG_CLIP_HORIZONTAL = 'KIE devolvió este clip en formato horizontal (16:9) en vez de vertical (9:16). Reinténtalo para regenerarlo.'
+
+// KIE borra sus archivos a los 14 días: el mp4 se copia al bucket. Antes de subirlo se verifica
+// que sea vertical: con una sola imagen Grok ignora `aspect_ratio` y a veces devuelve 16:9.
+async function mirror(sessionId: string, name: string, kieUrl: string): Promise<MirrorResult> {
   try {
     const res = await fetch(kieUrl, { signal: AbortSignal.timeout(120_000) })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    return await uploadToStorage(sessionId, Buffer.from(await res.arrayBuffer()), 'video/mp4', name)
+    const buf = Buffer.from(await res.arrayBuffer())
+    const dims = await dimensionesDeBuffer(buf).catch(() => null)
+    if (dims && dims.ancho >= dims.alto) {
+      console.warn('[video-ads/lote-status] KIE devolvió clip horizontal', sessionId, name, dims)
+      return { horizontal: true, dims }
+    }
+    return { horizontal: false, url: await uploadToStorage(sessionId, buf, 'video/mp4', name) }
   } catch (err) {
     console.error('[video-ads/lote-status] no se pudo copiar al bucket', err)
-    return kieUrl
+    return { horizontal: false, url: kieUrl }
   }
 }
 
@@ -660,18 +673,33 @@ export async function sondearLotes(id: string, userId: string | null, obtenerKey
     if (l.videoUrl && isMirrored(l.videoUrl)) { lotes.push(l); continue }
     if (l.videoUrl) {
       // El mirror de la vez anterior falló: el video ya está listo, solo falta copiarlo.
-      const videoUrl = await mirror(id, `lote-${l.n}`, l.videoUrl)
-      if (videoUrl !== l.videoUrl) changed = true
-      lotes.push({ ...l, videoUrl })
+      const m = await mirror(id, `lote-${l.n}`, l.videoUrl)
+      if (m.horizontal) {
+        changed = true
+        lotes.push({ ...l, status: 'fail', videoUrl: null, failMsg: MSG_CLIP_HORIZONTAL })
+        continue
+      }
+      if (m.url !== l.videoUrl) changed = true
+      lotes.push({ ...l, videoUrl: m.url })
       continue
     }
     if (!l.taskId || !kieKey) { lotes.push(l); continue }
     try {
       const d = await getTaskDetail(l.taskId, kieKey)
-      const videoUrl = d.videoUrl ? await mirror(id, `lote-${l.n}`, d.videoUrl) : null
+      if (d.videoUrl) {
+        const m = await mirror(id, `lote-${l.n}`, d.videoUrl)
+        if (m.horizontal) {
+          changed = true
+          lotes.push({ ...l, status: 'fail', videoUrl: null, failMsg: MSG_CLIP_HORIZONTAL, progreso: progreso01(d.progress) })
+          continue
+        }
+        changed = true
+        lotes.push({ ...l, status: d.state, videoUrl: m.url, failMsg: d.failMsg, progreso: progreso01(d.progress) })
+        continue
+      }
       const progreso = progreso01(d.progress)
-      if (d.state !== l.status || videoUrl || d.failMsg !== l.failMsg || progreso !== (l.progreso ?? 0)) changed = true
-      lotes.push({ ...l, status: d.state, videoUrl, failMsg: d.failMsg, progreso })
+      if (d.state !== l.status || d.failMsg !== l.failMsg || progreso !== (l.progreso ?? 0)) changed = true
+      lotes.push({ ...l, status: d.state, videoUrl: null, failMsg: d.failMsg, progreso })
     } catch (err) {
       console.error('[video-ads/lote-status]', err)
       lotes.push(l)

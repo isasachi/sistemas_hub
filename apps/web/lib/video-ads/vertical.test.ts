@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import sharp from 'sharp'
-import { toVerticalCanvas, VERTICAL_WIDTH, VERTICAL_HEIGHT } from './vertical'
+import { toVerticalCanvas, asegurarAnclaVertical, VERTICAL_WIDTH, VERTICAL_HEIGHT } from './vertical'
 
 // Esto prueba que la IMAGEN sale 9:16, que es lo que Grok mira cuando el array trae
 // una sola. NO prueba que el video salga vertical ni que el modelo no anime las
@@ -45,5 +45,20 @@ describe('toVerticalCanvas', () => {
   it('sale JPEG (el mimeType que se le pasa a uploadToStorage debe coincidir)', async () => {
     const meta = await sharp(await toVerticalCanvas(await solid(800, 800))).metadata()
     expect(meta.format).toBe('jpeg')
+  })
+})
+
+describe('asegurarAnclaVertical', () => {
+  it('normaliza una imagen vertical aproximada (1536x2752) a 1080x1920 JPEG exacto', async () => {
+    const out = await asegurarAnclaVertical(await solid(1536, 2752))
+    const meta = await sharp(out).metadata()
+    expect(meta.width).toBe(VERTICAL_WIDTH)
+    expect(meta.height).toBe(VERTICAL_HEIGHT)
+    expect(meta.format).toBe('jpeg')
+  })
+
+  it('rechaza un ancla horizontal o cuadrada en vez de recortarla a ciegas', async () => {
+    await expect(asegurarAnclaVertical(await solid(1280, 720))).rejects.toThrow(/horizontal/i)
+    await expect(asegurarAnclaVertical(await solid(1024, 1024))).rejects.toThrow(/horizontal/i)
   })
 })

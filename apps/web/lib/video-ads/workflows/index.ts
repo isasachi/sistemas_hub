@@ -6,8 +6,8 @@
 // de KIE lo hacía el navegador: con la pestaña cerrada, el mp4 no se copiaba al bucket.
 import { sleep } from 'workflow'
 import {
-  cerrarAdaptacion, errorDeAnclas, estadoAvatar, fallarAdaptacion, pasoAnalizar, pasoAnclas, pasoAvatar, pasoGuion, pasoPlantilla,
-  pasoPrepararAdaptacion, pasoReclamarSondeo, pasoSoltarSondeo, pasoSondear,
+  cerrarAdaptacion, errorDeAnclas, estadoAvatar, fallarAdaptacion, pasoAnalizar, pasoAnclas, pasoAvatar, pasoGuion, pasoGuionDePlantilla, pasoPlantilla,
+  pasoPrepararAdaptacion, pasoReclamarSondeo, pasoSoltarSondeo, pasoSondear, pasoStoryboard, pasoVozSinPersonaje,
 } from './pasos'
 
 /** El desglose y, si la foto del personaje llegó mientras tanto, su avatar. */
@@ -41,11 +41,42 @@ export async function adaptarWorkflow(id: string) {
   }
   if (falla) { await fallarAdaptacion(id, falla); return 'error' }
 
-  // Sin foto del personaje, el avatar sale de la descripción del desglose y se construye acá.
-  if ((await estadoAvatar(id)) === 'sin_foto') await pasoAvatar(id, { sinFoto: true })
-  for (let i = 0; i < ESPERAS_AVATAR; i++) {
-    if ((await estadoAvatar(id)) !== 'construyendo') break
-    await sleep(PAUSA_AVATAR)
+  // Plantillas del catálogo: blueprint de formato (guion 100 % original, duración derivada de la
+  // locución y escenarios propios), sin volver a analizar el video demo ni copiar sus frases.
+  const dePlantilla = await pasoGuionDePlantilla(id)
+  if (dePlantilla.esPlantilla) {
+    if (!dePlantilla.ok) { await fallarAdaptacion(id, dePlantilla.error); return 'error' }
+    const av = await estadoAvatar(id)
+    if (av === 'sin_foto' && dePlantilla.requierePersona) await pasoAvatar(id, { sinFoto: true })
+    if (av === 'construyendo' || (av === 'sin_foto' && dePlantilla.requierePersona)) {
+      for (let i = 0; i < ESPERAS_AVATAR; i++) {
+        if ((await estadoAvatar(id)) !== 'construyendo') break
+        await sleep(PAUSA_AVATAR)
+      }
+    }
+    if ((await pasoAnclas(id, dePlantilla.storyboard)) === 'error') {
+      await fallarAdaptacion(id, (await errorDeAnclas(id)) ?? 'No pudimos preparar las escenas del video. Vuelve a adaptar.')
+      return 'error'
+    }
+    await cerrarAdaptacion(id)
+    return 'listo'
+  }
+
+  const sb = await pasoStoryboard(id)
+  if (!sb.ok) { await fallarAdaptacion(id, sb.error); return 'error' }
+
+  // Sin foto del personaje: si algún corte muestra rostro humano, el avatar sale del desglose;
+  // si no (b-roll, animación 3D, motion graphics), solo guardamos una voz neutra sin avatar.
+  const av = await estadoAvatar(id)
+  if (av === 'sin_foto') {
+    if (sb.requierePersona) await pasoAvatar(id, { sinFoto: true })
+    else await pasoVozSinPersonaje(id)
+  }
+  if (av === 'construyendo' || (av === 'sin_foto' && sb.requierePersona)) {
+    for (let i = 0; i < ESPERAS_AVATAR; i++) {
+      if ((await estadoAvatar(id)) !== 'construyendo') break
+      await sleep(PAUSA_AVATAR)
+    }
   }
 
   falla = await pasoPlantilla(id)
@@ -54,7 +85,7 @@ export async function adaptarWorkflow(id: string) {
   if (falla) { await fallarAdaptacion(id, falla); return 'error' }
   // 'saltado' = otro trabajo ya las está generando (reclamo atómico): el plan las muestra al terminar
   // y el check "Escenas" bloquea la aprobación mientras tanto.
-  if ((await pasoAnclas(id)) === 'error') {
+  if ((await pasoAnclas(id, sb.storyboard)) === 'error') {
     await fallarAdaptacion(id, (await errorDeAnclas(id)) ?? 'No pudimos preparar las escenas del video. Vuelve a adaptar.')
     return 'error'
   }

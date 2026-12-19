@@ -34,13 +34,14 @@ const sesion = (over: Record<string, unknown> = {}) => ({
 }) as never
 
 const storyboard = {
+  estilo: 'foto' as const,
   cortes: [
     { n: 1, vozEnOff: false, espacio: 1, persona: 'rostro', producto: false, primerCuadro: 'joven', movimiento: 'habla' },
     { n: 2, vozEnOff: true, espacio: 2, persona: 'sin_rostro', producto: true, primerCuadro: 'tubo', movimiento: 'gira' },
   ],
 }
 const deps = () => ({
-  generar: vi.fn(async (texto: string) => ({ data: Buffer.from(texto), mediaType: 'image/png', model: 'gemini-3.1-flash-image' })),
+  generar: vi.fn(async (texto: string, _refs: { data: Buffer; mediaType: string }[]) => ({ data: Buffer.from(texto), mediaType: 'image/png', model: 'gemini-3.1-flash-image' })),
   subir: vi.fn(async (_i: unknown, nombre: string) => `https://b/${nombre}.png`),
   bajar: vi.fn(async (url: string) => ({ data: Buffer.from(url), mediaType: 'image/png' })),
 })
@@ -86,14 +87,43 @@ describe('prepararVisuales', () => {
     await expect(prepararVisuales(sesion({ avatar_url: null }), 'u1', deps())).rejects.toThrow(/avatar/)
     expect(analizarStoryboard).not.toHaveBeenCalled()
   })
+
+  it('sin avatar pero con storyboard 3D sin rostro: propaga estilo, guarda hablante y no descarga avatar', async () => {
+    const sb3d = {
+      estilo: 'animacion_3d' as const,
+      cortes: [
+        { n: 1, quienHabla: 'personaje_animado' as const, evidenciaVoz: 'boca', vozEnOff: false, espacio: 1, persona: 'ninguna' as const, producto: true, primerCuadro: 'gomita', movimiento: 'salta' },
+        { n: 2, quienHabla: 'voz_en_off' as const, evidenciaVoz: 'no', vozEnOff: true, espacio: 2, persona: 'sin_rostro' as const, producto: true, primerCuadro: 'mano', movimiento: 'sirve' },
+      ],
+    }
+    escribirPromptsToma.mockResolvedValue({
+      tomas: [
+        { n: 1, encaja: true, adaptacion: '', cambiaLugar: false, muestraProducto: true, promptImagen: 'gomita 3d', promptMovimiento: 'salta', hablante: 'la gomita naranja' },
+        { n: 2, encaja: true, adaptacion: '', cambiaLugar: false, muestraProducto: true, promptImagen: 'mano 3d', promptMovimiento: 'sirve', hablante: '' },
+      ],
+    })
+    const d = deps()
+    const r = await prepararVisuales(sesion({ avatar_url: null }), 'u1', d, sb3d)
+    expect(analizarStoryboard).not.toHaveBeenCalled()
+    expect(escribirPromptsToma).toHaveBeenCalledWith(expect.objectContaining({ estilo: 'animacion_3d' }))
+    expect(r.visuales.tomas[0].hablante).toBe('la gomita naranja')
+    expect(r.visuales.tomas[1].hablante).toBe('')
+    expect(vi.mocked(d.generar).mock.calls[0][0]).toContain('animación 3D estilo película animada')
+    // La toma 2 es `sin_rostro` pero no hay avatar: solo se envía la foto del producto.
+    expect(vi.mocked(d.generar).mock.calls[1][1].map((x) => x.data.toString())).toEqual(['https://b/producto.png'])
+  })
+
+  it('sin avatar y con storyboard que SÍ tiene rostro: falla exigiendo avatar', async () => {
+    await expect(prepararVisuales(sesion({ avatar_url: null }), 'u1', deps(), storyboard as never)).rejects.toThrow(/avatar/)
+  })
 })
 
 describe('la adaptación visual en las tomas visuales', () => {
   it('el producto en cuadro lo decide la escena NUEVA, y se guarda qué se adaptó', () => {
     const tomas = tomasVisualesDe(sesion(), storyboard as never, {
       tomas: [
-        { n: 1, encaja: false, adaptacion: 'gimnasio en vez de baño', cambiaLugar: false, muestraProducto: true, promptImagen: 'a', promptMovimiento: 'b' },
-        { n: 2, encaja: true, adaptacion: 'ignorado', cambiaLugar: false, muestraProducto: null, promptImagen: 'c', promptMovimiento: 'd' },
+        { n: 1, encaja: false, adaptacion: 'gimnasio en vez de baño', cambiaLugar: false, muestraProducto: true, promptImagen: 'a', promptMovimiento: 'b', hablante: '' },
+        { n: 2, encaja: true, adaptacion: 'ignorado', cambiaLugar: false, muestraProducto: null, promptImagen: 'c', promptMovimiento: 'd', hablante: '' },
       ],
     })
     // toma 1: el original no mostraba el producto, la escena nueva sí → va la foto del producto

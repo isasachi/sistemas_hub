@@ -15,9 +15,10 @@ import { fetchAsBase64, headStorageFile, uploadToStorage } from '@/lib/storage'
 import { recordGenQuota } from '@/lib/gen-quota'
 import { MAX_VIDEO_MB } from './limits'
 import { productoFisico } from './lotes'
-import { analizarStoryboard } from './storyboard'
+import { analizarStoryboard, necesitaAvatar, type Storyboard } from './storyboard'
 import { escribirPromptsToma, tomasVistas, type PromptsToma } from './prompts-toma'
 import { generarAnclas, TomasVisualesSchema, type DepsAnclas, type Imagen, type TomasVisuales } from './anclas'
+import { asegurarAnclaVertical } from './vertical'
 import type { VideoSessionResponse } from './types'
 
 type Sesion = Pick<
@@ -55,8 +56,8 @@ const aImagen = async (url: string, max = 20 * 1024 * 1024): Promise<Imagen> => 
 
 export function depsDeProduccion(sesionId: string): DepsAnclas {
   return {
-    generar: (texto, referencias) =>
-      imagen({
+    generar: async (texto, referencias) => {
+      const r = await imagen({
         name: 'video_ancla',
         imagenes: referencias,
         texto,
@@ -69,10 +70,27 @@ export function depsDeProduccion(sesionId: string): DepsAnclas {
         maxRetries: 0,
         imageSizeGoogle: '2K',
         timeoutGoogleMs: 60_000,
-      }),
+      })
+      const data = await asegurarAnclaVertical(r.data)
+      return { data, mediaType: 'image/jpeg', model: r.model }
+    },
     subir: (img, nombre) => uploadToStorage(sesionId, img.data, img.mediaType, nombre),
     bajar: (url) => aImagen(url),
   }
+}
+
+/** Obtiene el storyboard del video de referencia (llamada de video del hub) y deja constancia en `ph_gen_usage`. */
+export async function obtenerStoryboard(
+  videoUrl: string,
+  cortes: Pick<NonNullable<Sesion['forensic_analysis']>['cortes'][number], 'n' | 'tiempo' | 'dialogo'>[],
+  sessionId: string,
+  userId: string | null,
+): Promise<Storyboard> {
+  await headStorageFile(videoUrl, MAX_VIDEO_MB * 1024 * 1024)
+  const inline = await fetchAsBase64(videoUrl, MAX_VIDEO_MB * 1024 * 1024)
+  const storyboard = await analizarStoryboard({ data: Buffer.from(inline.data, 'base64'), mediaType: inline.mimeType }, cortes)
+  await recordGenQuota(sessionId, 'video-storyboard', userId)
+  return storyboard
 }
 
 /** Los prompts de cada toma para esta sesión, con la adaptación visual (o sin ella: control de la sonda). */
@@ -86,6 +104,7 @@ export function promptsParaSesion(s: Sesion, storyboard: TomasVisuales['storyboa
     },
     personaje: s.consistency_block ?? '',
     angulo: s.angle ?? '',
+    estilo: storyboard.estilo,
     adaptarVisual,
   })
 }
@@ -104,6 +123,7 @@ export function tomasVisualesDe(s: Sesion, storyboard: TomasVisuales['storyboard
       persona: v.corte.persona,
       producto: p.muestraProducto ?? v.corte.producto,
       vozEnOff: v.corte.vozEnOff,
+      hablante: v.corte.quienHabla === 'personaje_animado' ? (p.hablante ?? '').trim() : '',
       promptImagen: p.promptImagen,
       promptMovimiento: p.promptMovimiento,
       adaptacion: p.encaja ? '' : p.adaptacion,
@@ -123,32 +143,37 @@ export interface ResultadoVisuales {
  * Prepara (o completa) las tomas visuales de una sesión. No persiste: devuelve lo que hay que
  * guardar, para que el paso del workflow y la sonda decidan. `deps` se inyecta en los tests.
  */
-export async function prepararVisuales(s: Sesion, userId: string | null, deps: DepsAnclas = depsDeProduccion(s.id)): Promise<ResultadoVisuales> {
+export async function prepararVisuales(
+  s: Sesion,
+  userId: string | null,
+  deps: DepsAnclas = depsDeProduccion(s.id),
+  storyboardYaHecho?: Storyboard,
+): Promise<ResultadoVisuales> {
   if (!s.forensic_analysis || !s.adapted) throw new Error('falta el guion adaptado')
   if (!s.reference_video_url) throw new Error('falta el video de referencia')
-  if (!s.avatar_url || !s.product_url) throw new Error('faltan el avatar o la foto del producto')
+  if (!s.product_url) throw new Error('falta la foto del producto')
 
   const huella = huellaVisual(s)
   const guion = huellaGuion(s.adapted)
   let previas = visualesVigentes(s)
   // Otro guion (se volvió a adaptar): el storyboard sirve, los prompts y las anclas no.
-  const storyboardPrevio = previas?.storyboard ?? null
+  const storyboardConocido = storyboardYaHecho ?? previas?.storyboard ?? null
+  if (!s.avatar_url && (!storyboardConocido || necesitaAvatar(storyboardConocido.cortes)))
+    throw new Error('falta el avatar del personaje')
   if (previas && previas.huellaGuion !== guion) previas = null
   if (!previas) {
-    let storyboard = storyboardPrevio
-    if (!storyboard) {
-      await headStorageFile(s.reference_video_url, MAX_VIDEO_MB * 1024 * 1024)
-      const inline = await fetchAsBase64(s.reference_video_url, MAX_VIDEO_MB * 1024 * 1024)
-      storyboard = await analizarStoryboard({ data: Buffer.from(inline.data, 'base64'), mediaType: inline.mimeType }, s.forensic_analysis.cortes)
-      await recordGenQuota(s.id, 'video-storyboard', userId)
-    }
+    const storyboard = storyboardConocido ?? await obtenerStoryboard(s.reference_video_url, s.forensic_analysis.cortes, s.id, userId)
+    if (!s.avatar_url && necesitaAvatar(storyboard.cortes)) throw new Error('falta el avatar del personaje')
     const prompts = await promptsParaSesion(s, storyboard)
     await recordGenQuota(s.id, 'video-prompts-toma', userId)
     previas = { version: 1, huella, huellaGuion: guion, storyboard, tomas: tomasVisualesDe(s, storyboard, prompts) }
   }
 
-  const [persona, producto] = await Promise.all([aImagen(s.avatar_url), aImagen(s.product_url)])
-  const r = await generarAnclas(previas.tomas, { persona, producto }, deps)
+  const [persona, producto] = await Promise.all([
+    s.avatar_url ? aImagen(s.avatar_url) : Promise.resolve(null),
+    aImagen(s.product_url),
+  ])
+  const r = await generarAnclas(previas.tomas, { persona, producto }, deps, previas.storyboard.estilo)
   for (let i = 0; i < r.generadas; i++) await recordGenQuota(s.id, 'video-ancla', userId)
   return { visuales: { ...previas, huella, tomas: r.tomas }, fallidas: r.fallidas, generadas: r.generadas }
 }

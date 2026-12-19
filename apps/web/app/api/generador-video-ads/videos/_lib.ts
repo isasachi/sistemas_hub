@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { lanzar } from '@/lib/video-ads/lanzar'
 import { VideoError, type Ctx } from '@/lib/video-ads/sesiones'
 import { readUserId } from '@/lib/product-hunter/session'
+import { VIDEO_DURACIONES, VIDEO_VOCES } from '@/lib/video-ads/plantillas'
 
 export const noAuth = () => NextResponse.json({ error: 'Inicia sesión para crear tu video.' }, { status: 401 })
 
@@ -33,6 +34,8 @@ export const EntradaSchema = z.object({
   angulo: z.string().max(300),
   problema: z.string().max(600),
   restricciones: z.string().max(600),
+  duracion: z.enum(VIDEO_DURACIONES).optional(),
+  voz: z.enum(VIDEO_VOCES).optional(),
 })
 
 export type P = { params: Promise<{ id: string }> }

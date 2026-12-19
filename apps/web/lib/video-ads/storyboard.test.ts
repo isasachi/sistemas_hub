@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { buildStoryboardInstruction, contradiccionesDeVoz, normalizarStoryboard, StoryboardOut, StoryboardSchema, verificarStoryboard, type Storyboard } from './storyboard'
+import {
+  buildStoryboardInstruction, contradiccionesDeVoz, necesitaAvatar, normalizarStoryboard,
+  StoryboardOut, StoryboardSchema, verificarStoryboard, type Storyboard,
+} from './storyboard'
 
 const CORTES = [
   { n: 1, tiempo: '00:00 - 00:03', dialogo: '¿Y odias depilarte?' },
@@ -14,10 +17,19 @@ const corte = (n: number, over: Partial<Storyboard['cortes'][number]> = {}): Sto
 })
 
 describe('StoryboardOut', () => {
-  it('todo campo va en required con io:input', () => {
-    const j = z.toJSONSchema(StoryboardOut, { io: 'input' }) as unknown as { properties: { cortes: { items: { properties: object; required: string[] } } } }
+  it('todo campo va en required con io:input (incluidos estilo en la raíz y espacio en cada corte)', () => {
+    const j = z.toJSONSchema(StoryboardOut, { io: 'input' }) as unknown as {
+      required: string[]
+      properties: {
+        estilo: { enum: string[] }
+        cortes: { items: { properties: object; required: string[] } }
+      }
+    }
+    expect(j.required).toEqual(expect.arrayContaining(['estilo', 'cortes']))
+    expect(j.properties.estilo.enum).toEqual(['foto', 'animacion_3d', 'motion_graphics'])
     const item = j.properties.cortes.items
     expect(Object.keys(item.properties).sort()).toEqual([...item.required].sort())
+    expect(item.required).toContain('espacio')
   })
 })
 
@@ -37,6 +49,14 @@ describe('buildStoryboardInstruction', () => {
     const p = buildStoryboardInstruction(CORTES)
     expect(p).toMatch(/NO describas la cara/)
     expect(p).toMatch(/Solo acciones\s+que se ven/)
+  })
+
+  it('explica los estilos visuales y personaje_animado', () => {
+    const p = buildStoryboardInstruction(CORTES)
+    expect(p).toContain('"animacion_3d"')
+    expect(p).toContain('"motion_graphics"')
+    expect(p).toContain('"personaje_animado"')
+    expect(p.indexOf('`estilo`')).toBeLessThan(p.indexOf('`primerCuadro`'))
   })
 })
 
@@ -68,6 +88,10 @@ describe('contradiccionesDeVoz (el código verifica con lo que ya sabe)', () => 
   it('coherente → nada', () => {
     expect(contradiccionesDeVoz(corte(1), 'hola')).toEqual([])
     expect(contradiccionesDeVoz(corte(1, { quienHabla: 'voz_en_off', persona: 'ninguna' }), 'hola')).toEqual([])
+    expect(contradiccionesDeVoz(corte(1, { quienHabla: 'personaje_animado', persona: 'ninguna' }), 'hola')).toEqual([])
+  })
+  it('personaje_animado sin diálogo es contradicción', () => {
+    expect(contradiccionesDeVoz(corte(2, { quienHabla: 'personaje_animado', persona: 'ninguna' }), '')[0]).toMatch(/no se oye ninguna palabra/)
   })
   it('verificarStoryboard las devuelve como corrección', () => {
     expect(verificarStoryboard({ cortes: [corte(1, { quienHabla: 'nadie' }), corte(2), corte(3)] }, CORTES)).toMatch(/corte 1: dice "nadie"/)
@@ -80,19 +104,29 @@ describe('normalizarStoryboard', () => {
     expect(s.cortes.map((c) => c.vozEnOff)).toEqual([true, false, false])
   })
 
-  it('ordena como el forense, descarta n inventados y renumera los espacios por aparición', () => {
+  it('ordena como el forense, descarta n inventados, renumera espacios y preserva estilo', () => {
     const s = normalizarStoryboard(
-      { cortes: [corte(3, { espacio: 7 }), corte(9), corte(1, { espacio: 4 }), corte(2, { espacio: 7 })] },
+      { estilo: 'motion_graphics', cortes: [corte(3, { espacio: 7 }), corte(9), corte(1, { espacio: 4 }), corte(2, { espacio: 7 })] },
       CORTES,
     )
+    expect(s.estilo).toBe('motion_graphics')
     expect(s.cortes.map((c) => c.n)).toEqual([1, 2, 3])
     expect(s.cortes.map((c) => c.espacio)).toEqual([1, 2, 2])
+    expect(normalizarStoryboard({ cortes: [corte(1)] }, [CORTES[0]]).estilo).toBe('foto')
   })
 })
 
 describe('StoryboardSchema', () => {
-  it('un jsonb viejo sin los campos nuevos no revienta', () => {
+  it('un jsonb viejo sin los campos nuevos no revienta y cae a estilo foto', () => {
     const s = StoryboardSchema.parse({ cortes: [{ n: 1, primerCuadro: 'x', movimiento: 'y' }] })
+    expect(s.estilo).toBe('foto')
     expect(s.cortes[0]).toMatchObject({ quienHabla: 'persona_en_cuadro', vozEnOff: false, espacio: 1, persona: 'rostro', producto: false })
+  })
+})
+
+describe('necesitaAvatar', () => {
+  it('solo true si algún corte muestra el rostro de una persona real', () => {
+    expect(necesitaAvatar([{ persona: 'ninguna' }, { persona: 'sin_rostro' }])).toBe(false)
+    expect(necesitaAvatar([{ persona: 'ninguna' }, { persona: 'rostro' }])).toBe(true)
   })
 })

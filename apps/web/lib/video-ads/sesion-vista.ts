@@ -7,11 +7,13 @@ import type { CheckPlan, ClipPlan, ClipRender, PlanRender, VideoEstado, VideoSes
 import type { Lote } from './lotes'
 import { lotesDelPlan, vaPorToma } from './plan-render'
 import { anclasListas, visualesVigentes } from './visuales'
+import { necesitaAvatar } from './storyboard'
 import { TomasVisualesSchema } from './anclas'
 import { MontajeSchema } from './montaje'
 import { isInFlight } from './lote-ui'
 import { claveAvatar } from './character'
 import { extractPending } from './pending'
+import { leerDuracionObjetivo, leerVozPreferida, plantillaIdDeUrl } from './plantillas'
 import type { SesionRow } from './sesiones-db'
 
 /**
@@ -103,6 +105,8 @@ function checksDe(row: SesionRow, ficha: FichaParaVideo, avatarListo: boolean): 
   const meta = row.reference_meta
   const vertical = !meta || meta.alto >= meta.ancho
   const pendientes = row.adapted ? [...new Set([...extractPending(row.adapted.guionFinal), ...row.adapted.variablesPendientes])] : []
+  const tvVigente = vaPorToma(row) ? visualesVigentes(row) : null
+  const sinPersonaje = !!tvVigente && !necesitaAvatar(tvVigente.tomas) && !row.character_url
   return [
     {
       id: 'referencia', ok: !!row.forensic_analysis && vertical, bloquea: true,
@@ -114,10 +118,12 @@ function checksDe(row: SesionRow, ficha: FichaParaVideo, avatarListo: boolean): 
       id: 'foto', ok: !!row.product_url || ficha.tieneFoto, bloquea: true, label: 'Foto de tu producto',
       ayuda: 'Agrega una foto de tu producto en la ficha o genera tu marca en Branding',
     },
-    {
-      id: 'personaje', ok: avatarListo, bloquea: true, label: 'Avatar del personaje listo',
-      ayuda: row.character_url ? 'Espera a que el avatar esté listo' : 'Vuelve a adaptar para crear el avatar desde la referencia, o sube una foto',
-    },
+    sinPersonaje && !!row.voice_profile
+      ? { id: 'personaje', ok: true, bloquea: false, label: 'Sin personaje en cámara' }
+      : {
+          id: 'personaje', ok: avatarListo, bloquea: true, label: 'Avatar del personaje listo',
+          ayuda: row.character_url ? 'Espera a que el avatar esté listo' : 'Vuelve a adaptar para crear el avatar desde la referencia, o sube una foto',
+        },
     {
       id: 'guion', ok: pendientes.length === 0, bloquea: true, label: 'Guion completo',
       ayuda: `Completa en "Editar guion" lo que falta: ${pendientes.join(', ')}`,
@@ -125,7 +131,7 @@ function checksDe(row: SesionRow, ficha: FichaParaVideo, avatarListo: boolean): 
     // Solo en las sesiones de un clip por toma: sin la escena de cada toma no hay de dónde arrancar.
     ...(vaPorToma(row)
       ? [{
-          id: 'escenas' as const, ok: anclasListas(visualesVigentes(row)), bloquea: true,
+          id: 'escenas' as const, ok: anclasListas(tvVigente), bloquea: true,
           label: 'Escenas del video preparadas',
           ayuda: row.anclas_error ?? 'Vuelve a adaptar para preparar las escenas que faltan',
         }]
@@ -211,6 +217,8 @@ export function aVideoSesion(row: SesionRow, ficha: FichaParaVideo, ahora = Date
       ? 'La adaptación se cortó y no se cobró. Vuelve a adaptar el guion.'
       : null
 
+  const plantillaId = plantillaIdDeUrl(row.reference_video_url)
+
   return {
     id: row.id,
     fichaId: row.ficha_id ?? '',
@@ -218,9 +226,16 @@ export function aVideoSesion(row: SesionRow, ficha: FichaParaVideo, ahora = Date
     creadaEn: row.created_at,
     estado,
     origen: 'referencia',
+    plantillaId,
     referencia,
     personaje,
-    entrada: { angulo: row.angle ?? '', problema: row.problem ?? '', restricciones: row.constraints ?? '' },
+    entrada: {
+      angulo: row.angle ?? '',
+      problema: row.problem ?? '',
+      restricciones: row.constraints ?? '',
+      duracion: leerDuracionObjetivo(row.reference_meta?.duracionObjetivo),
+      voz: leerVozPreferida(row.voice),
+    },
     // Guion (~2,5 min) + escenas: storyboard ~30 s, prompts y dos olas de imágenes (~1,5 min).
     adaptacion: adaptandoVivo ? avance(row.adaptacion_desde, ahora, 240_000) : null,
     adaptacionError,

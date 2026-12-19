@@ -68,6 +68,9 @@ export const VOZ_ESTANDAR: Record<PerfilVocal, VoiceProfile> = {
   'varon-mayor': { ...BASE, tono: 'Medio-grave', timbre: 'Grave y sereno', edadVocal: '45-60 años' },
 }
 
+/** Perfil vocal por defecto cuando el video no tiene persona en cuadro (b-roll, 3D, motion graphics). */
+export const VOZ_SIN_PERSONA: VoiceProfile = { ...VOZ_ESTANDAR['mujer-joven'], acento: 'Español latino neutro' }
+
 export const CharacterIdentitySchema = z.object({
   promptCreacion: z.string(),
   bloqueConsistencia: z.string(),

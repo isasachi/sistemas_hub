@@ -15,8 +15,13 @@ import { escanearProducto } from '../producto'
 import { buildValidationMatrix } from '../validation'
 import { isInFlight } from '../lote-ui'
 import { actualizarSesion, getSesionInterna, reclamarAnclas, reclamarAvatar, reclamarAvatarSinFoto, reclamarSondeo, type SesionRow } from '../sesiones-db'
-import { AVATAR_SIN_FOTO, claveAvatar } from '../character'
-import { prepararVisuales } from '../visuales'
+import { AVATAR_SIN_FOTO, claveAvatar, VOZ_SIN_PERSONA } from '../character'
+import { escribirGuionDesdeFormato } from '../formato-guion'
+import { productoFisico } from '../lotes'
+import { leerDuracionObjetivo, leerVozPreferida, plantillaIdDeUrl, plantillaVideoDe } from '../plantillas'
+import { STEP } from '../steps'
+import { necesitaAvatar, type Storyboard } from '../storyboard'
+import { obtenerStoryboard, prepararVisuales, visualesVigentes } from '../visuales'
 
 const MAX_FOTO = 10 * 1024 * 1024
 
@@ -192,6 +197,113 @@ export async function pasoSoltarSondeo(id: string): Promise<void> {
   await actualizarSesion(id, { sondeo_hasta: null })
 }
 
+// ─── El guion original desde blueprint (plantillas del catálogo) ────────────
+
+/**
+ * Cuando la sesión viene de una plantilla del catálogo (`plantillaIdDeUrl`), redacta un guion
+ * 100 % original con su propia duración, escenarios, paleta y voz a partir del `BlueprintFormato`,
+ * evitando clonar el MP4 demo. Devuelve `esPlantilla: false` para referencias subidas por el
+ * usuario (siguen el camino forense + Fill-in-the-Blank intacto). NO tira: es una llamada pagada.
+ */
+export async function pasoGuionDePlantilla(
+  id: string,
+): Promise<
+  | { esPlantilla: false }
+  | { esPlantilla: true; ok: true; storyboard: Storyboard; requierePersona: boolean }
+  | { esPlantilla: true; ok: false; error: string }
+> {
+  'use step'
+  try {
+    const row = await cargar(id)
+    const pid = plantillaIdDeUrl(row.reference_video_url)
+    if (!pid) return { esPlantilla: false }
+    const plantilla = plantillaVideoDe(pid)
+    if (!plantilla) return { esPlantilla: false }
+
+    const { blocked } = await checkGenQuota('video-adapt')
+    if (blocked) {
+      const error = ((await blocked.json().catch(() => ({}))) as { error?: string }).error ?? 'No se pudo escribir el guion desde la plantilla. Vuelve a intentarlo.'
+      return { esPlantilla: true, ok: false, error }
+    }
+
+    const r = await escribirGuionDesdeFormato({
+      plantilla,
+      producto: {
+        nombre: row.product_name ?? 'el producto',
+        queHace: row.what_it_does ?? '',
+        descripcionFisica: productoFisico(row.product_scan?.productDescription ?? ''),
+        publico: row.target_audience ?? '',
+      },
+      entrada: {
+        angulo: row.angle ?? '',
+        problema: row.problem ?? '',
+        restricciones: row.constraints ?? '',
+        duracion: leerDuracionObjetivo(row.reference_meta?.duracionObjetivo),
+        voz: row.character_url ? 'auto' : leerVozPreferida(row.voice),
+      },
+    })
+
+    await actualizarSesion(id, {
+      forensic_analysis: r.forensic,
+      adapted: r.adapted,
+      template: null,
+      step: STEP.SCRIPT,
+      tomas_visuales: null,
+      anclas_estado: null,
+      anclas_error: null,
+      ...(row.character_url ? {} : { voice_profile: r.voiceProfile }),
+    })
+    await recordGenQuota(id, 'video-adapt', row.user_id)
+
+    return {
+      esPlantilla: true,
+      ok: true,
+      storyboard: r.storyboard,
+      requierePersona: plantilla.blueprint.requierePersona,
+    }
+  } catch (e) {
+    console.error(`[video] guion desde plantilla de ${id} falló`, e)
+    return {
+      esPlantilla: true,
+      ok: false,
+      error: 'No pudimos escribir el guion desde la plantilla. Vuelve a adaptar.',
+    }
+  }
+}
+
+// ─── El storyboard (qué se ve, estilo y si hay rostro) ──────────────────────
+
+/**
+ * Storyboard ANTES del avatar (2026-12-19): así las referencias sin persona real (b-roll de
+ * producto, animación 3D, motion graphics) no generan un avatar humano innecesario. Reusa el
+ * storyboard vigente si ya está guardado; NO tira (es una llamada de video del hub).
+ */
+export async function pasoStoryboard(
+  id: string,
+): Promise<{ ok: true; storyboard: Storyboard; requierePersona: boolean } | { ok: false; error: string }> {
+  'use step'
+  try {
+    const row = await cargar(id)
+    if (!row.forensic_analysis || !row.reference_video_url) {
+      return { ok: false, error: 'Falta la referencia desglosada. Sube el video de referencia.' }
+    }
+    const previo = visualesVigentes(row)?.storyboard ?? null
+    const storyboard = previo ?? await obtenerStoryboard(row.reference_video_url, row.forensic_analysis.cortes, row.id, row.user_id)
+    return { ok: true, storyboard, requierePersona: necesitaAvatar(storyboard.cortes) }
+  } catch (e) {
+    console.error(`[video] storyboard de ${id} falló`, e)
+    return { ok: false, error: 'No pudimos leer las escenas del video de referencia. Vuelve a adaptar.' }
+  }
+}
+
+/** Perfil vocal por defecto cuando la referencia no tiene persona en cuadro y no se subió foto. */
+export async function pasoVozSinPersonaje(id: string): Promise<void> {
+  'use step'
+  const row = await cargar(id)
+  if (row.voice_profile) return
+  await actualizarSesion(id, { voice_profile: VOZ_SIN_PERSONA })
+}
+
 // ─── Las anclas por toma (2026-12-11) ────────────────────────────────────────
 
 /**
@@ -203,12 +315,12 @@ export async function pasoSoltarSondeo(id: string): Promise<void> {
  * docs/refactors/video-ads-2026-12-11.md): toda sesión adaptada desde entonces renderiza un clip por
  * toma (`plan-render.ts`).
  */
-export async function pasoAnclas(id: string): Promise<'listas' | 'error' | 'saltado'> {
+export async function pasoAnclas(id: string, storyboard?: Storyboard): Promise<'listas' | 'error' | 'saltado'> {
   'use step'
   try {
     if (!(await reclamarAnclas(id))) return 'saltado'
     const row = await cargar(id)
-    const r = await prepararVisuales(row, row.user_id)
+    const r = await prepararVisuales(row, row.user_id, undefined, storyboard)
     const falla = r.fallidas.length
       ? `No salieron las escenas de ${r.fallidas.length === 1 ? 'la toma' : 'las tomas'} ${r.fallidas.join(', ')}. Vuelve a intentarlo.`
       : null

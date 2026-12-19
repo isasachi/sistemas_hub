@@ -16,7 +16,7 @@ import { z } from 'zod'
 import type { AdaptedScript } from './adapt'
 import type { VoiceProfile } from './character'
 import { VOZ_ESTANDAR, type PerfilVocal } from './character'
-import type { Storyboard, StoryboardCorte } from './storyboard'
+import type { EstiloVisual, Storyboard, StoryboardCorte } from './storyboard'
 import type { Corte } from './forensic'
 import { correccionDeFugas, fugasDeEncuadre, fugasDeEscenario, fugasDeGrafico } from './autonomo'
 import { callVideoAds } from './llm'
@@ -35,6 +35,7 @@ export const PromptsTomaOut = z.object({
     muestraProducto: z.boolean(),
     promptImagen: z.string(),
     promptMovimiento: z.string(),
+    hablante: z.string(),
   })),
 })
 /** El brazo de CONTROL de la sonda: la instrucción sin adaptación visual (la de antes del 2026-12-11). */
@@ -51,6 +52,7 @@ export const PromptsTomaSchema = z.object({
     muestraProducto: z.boolean().nullable().catch(null),
     promptImagen: z.string().trim().min(1),
     promptMovimiento: z.string().trim().min(1),
+    hablante: z.string().catch(''),
   })).min(1),
 })
 export type PromptsToma = z.infer<typeof PromptsTomaSchema>
@@ -64,7 +66,7 @@ export interface TomaVista {
 }
 
 /** Empareja cada toma del guion con su corte del storyboard (por la ventana del forense). */
-export function tomasVistas(adapted: AdaptedScript, cortes: Pick<Corte, 'n' | 'tiempo'>[], storyboard: Storyboard): TomaVista[] {
+export function tomasVistas(adapted: AdaptedScript, cortes: Pick<Corte, 'n' | 'tiempo'>[], storyboard: Pick<Storyboard, 'cortes'>): TomaVista[] {
   const nDeTiempo = new Map(cortes.map((c) => [c.tiempo, c.n]))
   const porN = new Map(storyboard.cortes.map((c) => [c.n, c]))
   return adapted.tomas.map((t) => {
@@ -106,16 +108,46 @@ const ADAPTAR = [
   '',
 ]
 
+const PROMPT_IMAGEN_POR_ESTILO: Record<EstiloVisual, string[]> = {
+  foto: [
+    '`promptImagen`: una fotografía vertical que es el PRIMER cuadro de la toma. Describe el encuadre,',
+    'quién o qué está en cuadro y cómo, lo que tiene en las manos, los objetos, el lugar y la luz.',
+    'Cambia el producto que se vea por el del usuario, y a la persona por la de arriba. Las tomas con',
+    'el mismo número de lugar ocurren en el MISMO sitio: descríbelo con las mismas palabras en todas,',
+    'cambiando solo lo que de verdad cambia entre ellas. No describas la cara de la persona.',
+    'Es una foto de la escena filmada: sin textos, subtítulos, flechas, stickers ni imágenes pegadas',
+    'encima (nada de cuadros comparativos), aunque la descripción de la toma los mencione.',
+  ],
+  animacion_3d: [
+    '`promptImagen`: una escena vertical de animación 3D estilo película animada que es el PRIMER cuadro',
+    'de la toma. Si habla un objeto o personaje animado en cuadro, descríbelo con ojos, boca y expresión',
+    'animada. Cambia el producto que se vea —o sus ingredientes o piezas animadas— por el del usuario.',
+    'Las tomas con el mismo número de lugar ocurren en el MISMO sitio: descríbelo con las mismas palabras',
+    'en todas, cambiando solo lo que de verdad cambia entre ellas. Sin textos, subtítulos, flechas,',
+    'stickers ni imágenes pegadas encima (nada de cuadros comparativos), aunque la descripción de la toma los mencione.',
+  ],
+  motion_graphics: [
+    '`promptImagen`: una escena vertical de motion graphics 3D limpia y publicitaria que es el PRIMER',
+    'cuadro de la toma: el producto del usuario sobre fondos de color o degradados con formas geométricas',
+    'y, cuando corresponda, piezas animadas o en vista explotada. Las tomas con el mismo número de lugar',
+    'comparten el MISMO fondo y estilo: descríbelos con las mismas palabras en todas, cambiando solo lo',
+    'que de verdad cambia entre ellas. Sin textos, subtítulos, flechas, stickers ni imágenes pegadas',
+    'encima (nada de cuadros comparativos), aunque la descripción de la toma los mencione.',
+  ],
+}
+
 export function buildPromptsTomaInstruction(input: {
   tomas: TomaVista[]
   producto: { nombre: string; descripcion: string; queHace?: string }
   personaje: string
   /** El ángulo del anuncio nuevo: orienta qué escena "cumple el mismo papel". */
   angulo?: string
+  /** El estilo visual detectado por el storyboard. Default: `'foto'`. */
+  estilo?: EstiloVisual
   /** `false` = el brazo de control de la sonda: copia la escena, sin la línea adaptada ni la decisión. */
   adaptarVisual?: boolean
 }): string {
-  const { tomas, producto, personaje, angulo, adaptarVisual = true } = input
+  const { tomas, producto, personaje, angulo, estilo = 'foto', adaptarVisual = true } = input
   return [
     ...(adaptarVisual ? ADAPTAR : []),
     'Vas a escribir, para cada toma de un anuncio vertical, dos textos que leerán dos generadores',
@@ -127,28 +159,26 @@ export function buildPromptsTomaInstruction(input: {
     ...(adaptarVisual && producto.queHace ? [`  Para qué sirve: ${producto.queHace}`] : []),
     ...(adaptarVisual && angulo ? [`  Ángulo del anuncio: ${angulo}`] : []),
     '',
-    'LA PERSONA del anuncio, siempre que aparezca (entera o en parte: manos, piernas, brazos):',
-    `  ${personaje}`,
-    '',
+    ...(personaje.trim()
+      ? [
+          'LA PERSONA del anuncio, siempre que aparezca (entera o en parte: manos, piernas, brazos):',
+          `  ${personaje}`,
+          '',
+        ]
+      : []),
     adaptarVisual
       ? 'LAS TOMAS — la escena del anuncio de referencia (es la ESTRUCTURA: al arrancar y después) y lo que se dice en el anuncio nuevo:'
       : 'LAS TOMAS — qué se ve al arrancar cada una y qué pasa después:',
     ...tomas.flatMap((t) => [
       `  toma ${t.n} · lugar ${t.corte.espacio}${t.corte.producto ? ' · se ve el producto' : ''}${
         t.corte.persona === 'rostro' ? ' · se ve la cara de la persona' : t.corte.persona === 'sin_rostro' ? ' · se ve parte de la persona, sin su cara' : ' · no se ve a nadie'
-      }`,
+      }${t.corte.quienHabla === 'personaje_animado' ? ' · habla un objeto o personaje animado en cuadro' : ''}`,
       `    al arrancar: ${t.corte.primerCuadro}`,
       `    después: ${t.corte.movimiento}`,
       ...(adaptarVisual ? [`    en el anuncio nuevo se dice: ${t.locucion ? `"${t.locucion}"` : '(nada)'}`] : []),
     ]),
     '',
-    '`promptImagen`: una fotografía vertical que es el PRIMER cuadro de la toma. Describe el encuadre,',
-    'quién o qué está en cuadro y cómo, lo que tiene en las manos, los objetos, el lugar y la luz.',
-    'Cambia el producto que se vea por el del usuario, y a la persona por la de arriba. Las tomas con',
-    'el mismo número de lugar ocurren en el MISMO sitio: descríbelo con las mismas palabras en todas,',
-    'cambiando solo lo que de verdad cambia entre ellas. No describas la cara de la persona.',
-    'Es una foto de la escena filmada: sin textos, subtítulos, flechas, stickers ni imágenes pegadas',
-    'encima (nada de cuadros comparativos), aunque la descripción de la toma los mencione.',
+    ...PROMPT_IMAGEN_POR_ESTILO[estilo],
     '',
     '`promptMovimiento`: lo que pasa A PARTIR de esa imagen, en orden: lo que hacen las manos y el',
     'cuerpo, lo que pasa con el producto y si la cámara se mueve. Solo lo que pasa en la toma; nada',
@@ -167,6 +197,9 @@ export function buildPromptsTomaInstruction(input: {
     'No describas el lugar ni cómo son los objetos: eso ya está en la imagen. Nombra el objeto con',
     'una palabra (el tarro, el espejo, el lavabo) y escribe solo lo que cambia.',
     '',
+    '`hablante`: SOLO cuando la toma indica que habla un objeto o personaje animado en cuadro, nombra',
+    'en pocas palabras qué objeto o personaje de tu escena mueve la boca; en cualquier otra toma, déjalo vacío ("").',
+    '',
     'En los dos: español, lenguaje natural, sin marcas de tiempo, sin duraciones, sin numerar tomas,',
     'sin jerga técnica y sin nombrar ningún otro video ni de dónde sale la escena.',
     '',
@@ -176,17 +209,28 @@ export function buildPromptsTomaInstruction(input: {
 
 /** Cada toma con sus dos textos, autónomos y sin tiempos, y sin la locución citada. */
 type TextosToma = Pick<PromptsToma['tomas'][number], 'n' | 'promptImagen' | 'promptMovimiento'> &
-  Partial<Pick<PromptsToma['tomas'][number], 'encaja' | 'adaptacion' | 'cambiaLugar'>>
+  Partial<Pick<PromptsToma['tomas'][number], 'encaja' | 'adaptacion' | 'cambiaLugar' | 'hablante'>>
 
 export function verificarPromptsToma(
   p: { tomas: TextosToma[] },
-  tomas: (Pick<TomaVista, 'n'> & { corte?: Pick<StoryboardCorte, 'espacio'> })[],
+  tomas: (Pick<TomaVista, 'n'> & { corte?: Pick<StoryboardCorte, 'espacio'> & Partial<Pick<StoryboardCorte, 'quienHabla'>> })[],
 ): string | null {
   const vistos = new Set(p.tomas.map((t) => t.n))
   const faltan = tomas.filter((t) => !vistos.has(t.n)).map((t) => t.n)
   const fugas = p.tomas.map((t) =>
-    correccionDeFugas({ [`toma ${t.n} promptImagen`]: t.promptImagen, [`toma ${t.n} promptMovimiento`]: t.promptMovimiento }, { tiempo: true }),
+    correccionDeFugas(
+      {
+        [`toma ${t.n} promptImagen`]: t.promptImagen,
+        [`toma ${t.n} promptMovimiento`]: t.promptMovimiento,
+        ...(t.hablante?.trim() ? { [`toma ${t.n} hablante`]: t.hablante } : {}),
+      },
+      { tiempo: true },
+    ),
   ).filter(Boolean) as string[]
+  const quienHablaDe = new Map(tomas.map((t) => [t.n, t.corte?.quienHabla]))
+  const sinHablante = p.tomas
+    .filter((t) => quienHablaDe.get(t.n) === 'personaje_animado' && !(t.hablante ?? '').trim())
+    .map((t) => `toma ${t.n}: en esta toma habla un objeto o personaje animado en cuadro, pero \`hablante\` está vacío; nombra en pocas palabras quién mueve la boca en tu escena`)
   const graficos = p.tomas.flatMap((t) => {
     const g = fugasDeGrafico(t.promptImagen)
     return g.length ? [`toma ${t.n} promptImagen: describe un gráfico de edición ("${g[0]}"); es una foto de la escena filmada, sin nada pegado encima`] : []
@@ -228,6 +272,7 @@ export function verificarPromptsToma(
     ...sinMotivo,
     ...lugar,
     ...citas,
+    ...sinHablante,
   ]
   return problemas.length ? `Corrige y devuelve el JSON completo:\n- ${problemas.join('\n- ')}` : null
 }
@@ -250,7 +295,7 @@ export function perfilDe(voz: VoiceProfile): PerfilVocal {
 }
 
 /** Lo único que la voz necesita saber de la toma. */
-export interface VozDeToma { locucion: string; vozEnOff: boolean }
+export interface VozDeToma { locucion: string; vozEnOff: boolean; hablante?: string }
 
 /**
  * La voz EN CÁMARA describe la BOCA como un hecho visible ("mueve los labios y dice en voz alta"):
@@ -263,6 +308,12 @@ export function lineaDeVoz(toma: VozDeToma, voz: VoiceProfile): string {
   const como = [voz.acento ? `con acento ${voz.acento.replace(/^español\s+/i, '')}` : '', `voz ${voz.tono.toLowerCase()}`]
     .filter(Boolean).join(', ')
   if (toma.vozEnOff) return `La voz en off dice: "${toma.locucion}" (en español, ${como}).`
+  if (toma.hablante?.trim()) {
+    const raw = toma.hablante.trim()
+    const quien = raw.charAt(0).toUpperCase() + raw.slice(1)
+    const acento = voz.acento ? `con acento ${voz.acento.replace(/^español\s+/i, '')}` : ''
+    return `${quien} mueve la boca y dice en voz alta, en español, con voz ${voz.tono.toLowerCase()}, animada y expresiva${acento ? `, ${acento}` : ''}: "${toma.locucion}"`
+  }
   const sujeto = SUJETO[perfilDe(voz)].toLowerCase()
   return `Mientras tanto ${sujeto} mueve los labios y dice en voz alta, en español y ${como}: "${toma.locucion}"`
 }

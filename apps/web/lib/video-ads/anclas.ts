@@ -15,7 +15,7 @@
 // referencia del lugar (se generan en dos olas), y dos tomas con el mismo texto y las mismas
 // referencias comparten ancla (en el anuncio de la prueba, las tomas 2 y 8 eran la misma imagen).
 import { z } from 'zod'
-import { PERSONA_EN_CUADRO, StoryboardSchema } from './storyboard'
+import { PERSONA_EN_CUADRO, StoryboardSchema, type EstiloVisual } from './storyboard'
 
 export const TomaVisualSchema = z.object({
   n: z.number(),
@@ -23,6 +23,8 @@ export const TomaVisualSchema = z.object({
   persona: z.enum(PERSONA_EN_CUADRO),
   producto: z.boolean(),
   vozEnOff: z.boolean(),
+  /** Quién mueve la boca en pantalla cuando habla un objeto o personaje animado (vacío = persona o voz en off). */
+  hablante: z.string().catch(''),
   promptImagen: z.string(),
   promptMovimiento: z.string(),
   /**
@@ -71,28 +73,39 @@ const LEYENDA: Record<Referencia, string> = {
   lugar: 'el lugar: es el mismo sitio, con la misma luz y los mismos objetos',
 }
 
+const CIERRE_ANCLA: Record<EstiloVisual, string> = {
+  foto: 'Fotografía real, vertical, tomada con un teléfono. Solo lo que está descrito: no agregues personas, objetos, texto, subtítulos ni logos que no estén en esta descripción o en el producto.',
+  animacion_3d: 'Escena vertical de animación 3D estilo película animada. Solo lo que está descrito: no agregues personas, objetos, texto, subtítulos ni logos que no estén en esta descripción o en el producto.',
+  motion_graphics: 'Escena vertical de motion graphics 3D. Solo lo que está descrito: no agregues personas, objetos, texto, subtítulos ni logos que no estén en esta descripción o en el producto.',
+}
+
 /** El texto que recibe el generador: leyenda de las referencias (código) + la escena (modelo). */
-export function textoDeAncla(promptImagen: string, referencias: Referencia[]): string {
+export function textoDeAncla(promptImagen: string, referencias: Referencia[], estilo: EstiloVisual = 'foto'): string {
   const leyenda = referencias.map((r, i) => `Imagen ${i + 1}: ${LEYENDA[r]}.`)
   return [
     ...(leyenda.length ? [leyenda.join('\n')] : []),
     promptImagen.trim(),
     // Sonda A/B sobre bb530417 (2026-12-11): una taza blanca que ningún texto pedía apareció en un
     // ancla y pasó a otra por la referencia de lugar.
-    'Fotografía real, vertical, tomada con un teléfono. Solo lo que está descrito: no agregues personas, objetos, texto, subtítulos ni logos que no estén en esta descripción o en el producto.',
+    CIERRE_ANCLA[estilo],
   ].join('\n\n')
 }
 
 /** Qué imágenes hay que generar y en qué orden. Puro. Salta las tomas que ya tienen ancla. */
-export function planAnclas(tomas: TomaVisual[]): TrabajoAncla[] {
+export function planAnclas(
+  tomas: TomaVisual[],
+  opts: { estilo?: EstiloVisual; conPersona?: boolean } = {},
+): TrabajoAncla[] {
+  const { estilo = 'foto', conPersona = true } = opts
   const primeraDe = new Map<number, number>()
   for (const t of tomas) if (!primeraDe.has(t.espacio)) primeraDe.set(t.espacio, t.n)
 
   const trabajos = new Map<string, TrabajoAncla>()
   for (const t of tomas) {
     if (t.ancla) continue
+    const llevaPersona = conPersona ? t.persona !== 'ninguna' : t.persona === 'rostro'
     const propias: Referencia[] = [
-      ...(t.persona !== 'ninguna' ? (['persona'] as const) : []),
+      ...(llevaPersona ? (['persona'] as const) : []),
       ...(t.producto ? (['producto'] as const) : []),
     ]
     // Mismo texto, mismas referencias propias y mismo espacio = la misma imagen, sea cual sea la ola
@@ -104,7 +117,7 @@ export function planAnclas(tomas: TomaVisual[]): TrabajoAncla[] {
     // Si la primera del espacio ya tiene ancla (reintento), esta igual es ola 2: copia ese lugar.
     const ola: 1 | 2 = lugarDe === t.n ? 1 : 2
     const referencias: Referencia[] = [...propias, ...(ola === 2 ? (['lugar'] as const) : [])]
-    trabajos.set(clave, { tomas: [t.n], ola, referencias, lugarDe: ola === 2 ? lugarDe : null, texto: textoDeAncla(t.promptImagen, referencias) })
+    trabajos.set(clave, { tomas: [t.n], ola, referencias, lugarDe: ola === 2 ? lugarDe : null, texto: textoDeAncla(t.promptImagen, referencias, estilo) })
   }
   return [...trabajos.values()].sort((a, b) => a.ola - b.ola)
 }
@@ -128,11 +141,12 @@ export async function generarAnclas(
   tomas: TomaVisual[],
   refs: { persona: Imagen | null; producto: Imagen | null },
   deps: DepsAnclas,
+  estilo: EstiloVisual = 'foto',
 ): Promise<{ tomas: TomaVisual[]; fallidas: number[]; generadas: number }> {
   const porN = new Map(tomas.map((t) => [t.n, { ...t }]))
   const fallidas: number[] = []
   let generadas = 0
-  const plan = planAnclas(tomas)
+  const plan = planAnclas(tomas, { estilo, conPersona: !!refs.persona })
 
   const correr = async (tr: TrabajoAncla) => {
     try {
