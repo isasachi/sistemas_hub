@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button, Dialog, EmptyState, Input, Skeleton } from "@/components/ds";
-import { HistoryButton, ToolHeader, ToolLayout } from "@/components/tool/ToolLayout";
+import { HistoryButton, RehacerButton, ToolHeader, ToolLayout } from "@/components/tool/ToolLayout";
 import { HistoryDrawer } from "@/components/tool/HistoryDrawer";
 import { useFicha, useHub, usePorts } from "@/lib/client/HubProvider";
 import { useAction, useAsync, usePoll } from "@/lib/client/hooks";
@@ -72,11 +72,12 @@ export function AnunciosView() {
   const [renombrar, setRenombrar] = useState<{ id: string; titulo: string } | null>(null);
   const [eliminar, setEliminar] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [enBlanco, setEnBlanco] = useState(false);
 
   const plantillas = useAsync(() => port.plantillas(), [port]);
   const lote = useAsync<Lote | null>(
-    () => (s ? port.lote(s) : fichaId ? port.ultimo(fichaId) : Promise.resolve(null)),
-    [port, s, fichaId],
+    () => (s ? port.lote(s) : enBlanco ? Promise.resolve(null) : fichaId ? port.ultimo(fichaId) : Promise.resolve(null)),
+    [port, s, fichaId, enBlanco],
     { enabled: !fichaLoading },
   );
   const anteriores = useAsync(() => (fichaId ? port.anteriores(fichaId) : Promise.resolve([])), [port, fichaId, pulse]);
@@ -87,6 +88,7 @@ export function AnunciosView() {
   // Cambiar de ficha suelta el lote abierto por URL: muestra el último de la nueva.
   const fichaPrevia = useRef(fichaId);
   useEffect(() => {
+    if (fichaPrevia.current !== fichaId) setEnBlanco(false);
     if (fichaPrevia.current && fichaId && fichaPrevia.current !== fichaId && s) router.replace(pathname, { scroll: false });
     fichaPrevia.current = fichaId;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -122,7 +124,10 @@ export function AnunciosView() {
     !!actual && !actual.terminado,
   );
 
-  const abrirLote = (id: string) => router.push(`${pathname}?s=${encodeURIComponent(id)}`, { scroll: false });
+  const abrirLote = (id: string) => {
+    setEnBlanco(false);
+    router.push(`${pathname}?s=${encodeURIComponent(id)}`, { scroll: false });
+  };
 
   const mostrar = (l: Lote) => {
     lote.setData(l);
@@ -131,10 +136,23 @@ export function AnunciosView() {
 
   const generar = useAction(async () => {
     if (!fichaId) return;
+    setEnBlanco(false);
     const l = await port.generar({ ...aEntrada(form), fichaId });
     mostrar(l);
     router.replace(`${pathname}?s=${encodeURIComponent(l.id)}`, { scroll: false });
   });
+
+  const rehacerLote = async () => {
+    if (!actual) return;
+    await port.history.run(actual.id, "eliminar");
+    setEnBlanco(true);
+    lote.setData(null);
+    sembradoPara.current = null;
+    setForm({ ...FORM_INICIAL, nicho: ficha?.nicho ?? FORM_INICIAL.nicho });
+    setAviso(null);
+    if (s) router.replace(pathname, { scroll: false });
+    bump();
+  };
 
   const ajustar = useAction(async (anuncioId: string, instruccion: string) => {
     if (!actual) return false;
@@ -349,7 +367,12 @@ export function AnunciosView() {
       <ToolHeader
         title="Generador de anuncios"
         subtitle={actual ? subtitulo(actual) : "Elige una plantilla ganadora, deja que la IA proponga los ángulos o replica un anuncio que te guste."}
-        actions={<HistoryButton count={historial.data?.length} onClick={() => setHistorialOpen(true)} expanded={historialOpen} />}
+        actions={
+          <>
+            {actual && <RehacerButton onConfirm={rehacerLote} title="¿Borrar este lote y empezar de cero?" />}
+            <HistoryButton count={historial.data?.length} onClick={() => setHistorialOpen(true)} expanded={historialOpen} />
+          </>
+        }
       />
       {resultados}
 

@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import { elegirLogo, obtenerMarca } from '@/lib/branding/marcas'
+import { borrarMarca, elegirLogo, obtenerMarca } from '@/lib/branding/marcas'
 import { cuerpo, fallo, noAuth, usuario } from '../../_lib'
 
 // GET              → { marca }   (lo que relee la vista mientras hay una generación en curso)
 // PATCH { logoId } → { marca }   (elegir logo: sin costo)
+// DELETE           → { ok: true }
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -34,5 +35,17 @@ export async function PATCH(req: NextRequest, { params }: P) {
     return NextResponse.json({ marca: await elegirLogo(uid, id, b.data.logoId) })
   } catch (e) {
     return fallo('PATCH marca', e, 'No pudimos elegir ese logo. Vuelve a intentarlo.')
+  }
+}
+
+export async function DELETE(_req: NextRequest, { params }: P) {
+  const uid = await usuario()
+  if (!uid) return noAuth()
+  const { id } = await params
+  try {
+    await borrarMarca(uid, id)
+    return NextResponse.json({ ok: true })
+  } catch (e) {
+    return fallo('DELETE marca', e, 'No pudimos borrar esta marca. Vuelve a intentarlo.')
   }
 }

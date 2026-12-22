@@ -160,6 +160,29 @@ export async function updateMarca(id: string, patch: Record<string, unknown>): P
   if (error) throw new Error(error.message)
 }
 
+export async function borrarMarcaRow(id: string, userId: string): Promise<boolean> {
+  const { error, count } = await getDb()
+    .from('branding_sessions')
+    .delete({ count: 'exact' })
+    .eq('id', id)
+    .eq('user_id', userId)
+    .not('ficha_id', 'is', null)
+  if (error) throw new Error(error.message)
+  return (count ?? 0) > 0
+}
+
+export async function borrarRebrandingRow(id: string, userId: string): Promise<boolean> {
+  const { error, count } = await getDb()
+    .from('branding_sessions')
+    .delete({ count: 'exact' })
+    .eq('id', id)
+    .eq('user_id', userId)
+    .eq('source_mode', MODO_REBRANDING)
+    .is('ficha_id', null)
+  if (error) throw new Error(error.message)
+  return (count ?? 0) > 0
+}
+
 /** Un logo terminó (o falló, con `logo` null): se agrega y la tanda avanza. Atómico (función SQL). */
 export async function logoAvance(id: string, logo: LogoGuardado | null): Promise<void> {
   const { error } = await getDb().rpc('branding_logo_avance', { p_id: id, p_logo: logo })

@@ -77,11 +77,14 @@ function entrada(m: MarcaFila, scope: "ficha" | "todas", fichaId: string | null)
       ? { kind: "swatch", letter: m.brief.nombre.charAt(0).toUpperCase(), bg: color(m, "fondo"), fg: color(m, "texto") }
       : undefined,
     cta: completa(m) ? { id: "descargar-kit", label: "Descargar el kit" } : undefined,
-    acciones: m.direccion
-      ? completa(m)
-        ? e ? [{ id: "descargar-logo", label: "Descargar el logo", icon: "download" }] : undefined
-        : [{ id: "descargar-kit", label: "Descargar lo generado", icon: "download" }]
-      : undefined,
+    acciones: [
+      ...(m.direccion
+        ? completa(m)
+          ? e ? [{ id: "descargar-logo", label: "Descargar el logo", icon: "download" as const }] : []
+          : [{ id: "descargar-kit", label: "Descargar lo generado", icon: "download" as const }]
+        : []),
+      { id: "eliminar", label: "Eliminar", icon: "trash" as const, danger: true },
+    ],
   };
 }
 
@@ -125,6 +128,7 @@ function entradaReb(r: RebrandingFila): HistoryEntry {
     estado,
     thumb: r.mockup.estado === "listo" && r.mockup.imagenUrl ? { kind: "image", src: r.mockup.imagenUrl, alt: "" } : r.referenciaUrl ? { kind: "image", src: r.referenciaUrl, alt: "" } : undefined,
     cta: listas ? { id: "descargar-kit", label: listoReb(r) ? "Descargar el kit" : "Descargar lo generado" } : undefined,
+    acciones: [{ id: "eliminar", label: "Eliminar", icon: "trash" as const, danger: true }],
   };
 }
 
@@ -226,6 +230,10 @@ export const httpBranding: BrandingPort = {
       return (await api<{ rebrandings: RebrandingFila[] }>(`${BASE}/rebrandings`)).rebrandings.map(entradaReb);
     },
     async run(entryId, actionId) {
+      if (actionId === "eliminar") {
+        await api(urlReb(entryId), { method: "DELETE" });
+        return;
+      }
       if (actionId !== "descargar-kit") throw new Error("Esa acción no existe. Recarga el historial.");
       bajar(descargaReb(await httpBranding.obtenerRebranding(entryId), "kit"));
     },
@@ -241,6 +249,10 @@ export const httpBranding: BrandingPort = {
       return (await filas(scope === "ficha" ? fichaId : null)).map((m) => entrada(m, scope, fichaId));
     },
     async run(entryId, actionId) {
+      if (actionId === "eliminar") {
+        await api(url(entryId), { method: "DELETE" });
+        return;
+      }
       const m = await httpBranding.obtener(entryId);
       if (actionId === "descargar-kit") bajar(descarga(m, "kit"));
       else if (actionId === "descargar-logo") bajar(descarga(m, "logo"));

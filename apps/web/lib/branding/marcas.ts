@@ -22,7 +22,7 @@ import { CATALOGO_MARCA, COSTOS, ESTILOS, LOGOS_POR_TANDA, MAX_LOGOS } from './c
 import { buildKit } from './kit'
 import { isFlagged } from './moderation'
 import {
-  crearMarcaRow, creditosDe, getMarcaRow, listarMarcaRows, updateMarca, type ClavePieza, type EnCursoGuardado, type MarcaRow,
+  borrarMarcaRow, crearMarcaRow, creditosDe, getMarcaRow, listarMarcaRows, updateMarca, type ClavePieza, type EnCursoGuardado, type MarcaRow,
 } from './marcas-db'
 
 export class BrandingError extends Error {
@@ -334,4 +334,10 @@ export async function archivoDeMarca(userId: string, marcaId: string, que: QueDe
     throw new BrandingError(`${que === 'etiqueta' ? 'La etiqueta todavía no está lista' : 'El mockup todavía no está listo'}. Espera a que termine de generarse.`, 409)
   const { buffer, mimeType } = await fetchAsBuffer(p.imagenUrl)
   return { data: buffer, mimeType, nombre: `${slug}-${que}.png` }
+}
+
+export async function borrarMarca(userId: string, id: string): Promise<void> {
+  if (!(await borrarMarcaRow(id, userId))) {
+    throw new BrandingError('No encontramos esa marca. Recarga el historial.', 404)
+  }
 }

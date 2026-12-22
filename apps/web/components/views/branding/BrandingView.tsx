@@ -18,7 +18,7 @@ import {
   Spinner,
   StatusLine,
 } from "@/components/ds";
-import { FichaCard, GenerateBar, HistoryButton, PanelSection, PendingSlot, ToolHeader, ToolLayout } from "@/components/tool/ToolLayout";
+import { FichaCard, GenerateBar, HistoryButton, PanelSection, PendingSlot, RehacerButton, ToolHeader, ToolLayout } from "@/components/tool/ToolLayout";
 import { HistoryDrawer } from "@/components/tool/HistoryDrawer";
 import { useFicha, useHub, usePorts } from "@/lib/client/HubProvider";
 import { useAction, useAsync, usePoll } from "@/lib/client/hooks";
@@ -144,6 +144,18 @@ function MarcaNuevaView({ tabs }: { tabs: ReactNode }) {
   const pathname = usePathname();
   const s = useSearchParams().get("s");
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [empezarDeCero, setEmpezarDeCero] = useState(false);
+
+  const fichaPrevia = useRef(fichaId);
+  useEffect(() => {
+    if (fichaPrevia.current !== fichaId) {
+      fichaPrevia.current = fichaId;
+      setEmpezarDeCero(false);
+    }
+  }, [fichaId]);
+  useEffect(() => {
+    if (s) setEmpezarDeCero(false);
+  }, [s]);
 
   const catalogo = useAsync(() => ports.branding.catalogo(), [ports]);
   const cat: BrandingCatalogo | undefined = catalogo.data;
@@ -152,9 +164,11 @@ function MarcaNuevaView({ tabs }: { tabs: ReactNode }) {
   const marcaQ = useAsync(
     async () => {
       if (!fichaId) return null;
-      return s ? ports.branding.obtener(s) : ports.branding.actual(fichaId);
+      if (s) return ports.branding.obtener(s);
+      if (empezarDeCero) return null;
+      return ports.branding.actual(fichaId);
     },
-    [ports, s, fichaId],
+    [ports, s, fichaId, empezarDeCero],
     { enabled: !fichaLoading },
   );
   // Solo vale si es de la ficha activa (al cambiar de ficha queda un instante la vieja).
@@ -216,10 +230,24 @@ function MarcaNuevaView({ tabs }: { tabs: ReactNode }) {
       return;
     }
     const m = await ports.branding.proponerDireccion(fichaId, draft);
+    setEmpezarDeCero(false);
     bump();
     marcaQ.setData(m);
     router.push(`${pathname}?s=${m.id}`, { scroll: false });
   });
+
+  const rehacerMarca = async () => {
+    if (!marca) return;
+    await ports.branding.history.run(marca.id, "eliminar");
+    setEmpezarDeCero(true);
+    marcaQ.setData(null);
+    setDraft(VACIO);
+    setEnvase(null);
+    setTocado(false);
+    setSugeridos([]);
+    if (s) router.replace(pathname, { scroll: false });
+    bump();
+  };
 
   const generarLogos = useAction(async () => {
     if (!marca) return;
@@ -647,7 +675,10 @@ function MarcaNuevaView({ tabs }: { tabs: ReactNode }) {
             : "La identidad de tu marca, pieza por pieza. Cada una se apoya en la anterior."
         }
         actions={
-          <HistoryButton count={historial.data?.length} onClick={() => setHistoryOpen(true)} expanded={historyOpen} />
+          <>
+            {marca && <RehacerButton onConfirm={rehacerMarca} title="¿Borrar esta marca y empezar de cero?" />}
+            <HistoryButton count={historial.data?.length} onClick={() => setHistoryOpen(true)} expanded={historyOpen} />
+          </>
         }
       />
       {resultados}
@@ -659,6 +690,7 @@ function MarcaNuevaView({ tabs }: { tabs: ReactNode }) {
         port={ports.branding.history}
         activeId={marca?.id}
         onOpenEntry={(e) => {
+          setEmpezarDeCero(false);
           if (e.fichaId !== fichaId) setFichaId(e.fichaId);
           router.push(`${pathname}?s=${e.id}`, { scroll: false });
           setHistoryOpen(false);

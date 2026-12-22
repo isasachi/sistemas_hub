@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, Check, Circle, Download, RotateCcw, Sparkles } from "lucide-react";
 import { Button, Chip, EmptyState, Input, Notice, SectionHeader, SectionLabel, Skeleton, Spinner, StatusLine } from "@/components/ds";
-import { GenerateBar, HistoryButton, PanelSection, PendingSlot, ToolHeader, ToolLayout } from "@/components/tool/ToolLayout";
+import { GenerateBar, HistoryButton, PanelSection, PendingSlot, RehacerButton, ToolHeader, ToolLayout } from "@/components/tool/ToolLayout";
 import { HistoryDrawer } from "@/components/tool/HistoryDrawer";
 import { useHub, usePorts } from "@/lib/client/HubProvider";
 import { useAction, useAsync, usePoll } from "@/lib/client/hooks";
@@ -167,6 +167,20 @@ export function RebrandingView({ tabs }: { tabs: ReactNode }) {
     rebQ.setData(await ports.branding.rehacerRebranding(reb.id));
     bump();
   });
+
+  const borrarYReiniciar = async () => {
+    if (!reb) return;
+    await ports.branding.historialRebranding.run(reb.id, "eliminar");
+    rebQ.setData(null);
+    setForm(VACIO);
+    fotoActual.current = "";
+    setLeida(null);
+    setLectura(null);
+    setSugeridos([]);
+    setTocado(false);
+    router.replace(`${pathname}?modo=rebranding`, { scroll: false });
+    bump();
+  };
 
   const [bajando, setBajando] = useState<Que | null>(null);
   const descargar = useAction(async (que: Que) => {
@@ -388,7 +402,7 @@ export function RebrandingView({ tabs }: { tabs: ReactNode }) {
             title={<span id="rebranding-antes">Antes y después</span>}
             action={
               <Button variant="ghost" size="sm" cost={costo} icon={<RotateCcw className="h-4 w-4" aria-hidden />} disabled={!!job} loading={rehacer.pending} onClick={() => void rehacer.run()}>
-                Rehacer
+                Regenerar piezas
               </Button>
             }
           />
@@ -448,7 +462,12 @@ export function RebrandingView({ tabs }: { tabs: ReactNode }) {
               : `Rebranding a ${reb.nuevaMarca}: el mismo diseño, con otro nombre${reb.composicion ? " y otra composición" : ""}.`
             : "Rebranding: el mismo producto y el mismo diseño, con otro nombre."
         }
-        actions={<HistoryButton count={historial.data?.length} onClick={() => setHistoryOpen(true)} expanded={historyOpen} />}
+        actions={
+          <>
+            {reb && <RehacerButton onConfirm={borrarYReiniciar} title="¿Borrar este rebranding y empezar de cero?" />}
+            <HistoryButton count={historial.data?.length} onClick={() => setHistoryOpen(true)} expanded={historyOpen} />
+          </>
+        }
       />
       {resultados}
 

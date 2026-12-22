@@ -313,11 +313,14 @@ function entrada(r: Registro): HistoryEntry {
     estado,
     thumb: d ? { kind: "swatch", letter: m.brief.nombre.charAt(0).toUpperCase(), bg: color(d, "fondo"), fg: color(d, "texto") } : undefined,
     cta: completo(m) ? { id: "descargar-kit", label: "Descargar el kit" } : undefined,
-    acciones: d
-      ? completo(m)
-        ? [{ id: "descargar-logo", label: "Descargar el logo", icon: "download" }]
-        : [{ id: "descargar-kit", label: "Descargar lo generado", icon: "download" }]
-      : undefined,
+    acciones: [
+      ...(d
+        ? completo(m)
+          ? [{ id: "descargar-logo", label: "Descargar el logo", icon: "download" as const }]
+          : [{ id: "descargar-kit", label: "Descargar lo generado", icon: "download" as const }]
+        : []),
+      { id: "eliminar", label: "Eliminar", icon: "trash" as const, danger: true },
+    ],
   };
 }
 
@@ -398,6 +401,7 @@ function entradaReb(x: RegistroReb): HistoryEntry {
     estado: r.enCurso ? { tone: "info", texto: "Generando" } : listas === 3 ? { tone: "success", texto: "Listo" } : { tone: "warning", texto: `${listas} de 3 piezas` },
     thumb: r.mockup.imagenUrl ? { kind: "image", src: r.mockup.imagenUrl, alt: "" } : undefined,
     cta: listas ? { id: "descargar-kit", label: "Descargar el kit" } : undefined,
+    acciones: [{ id: "eliminar", label: "Eliminar", icon: "trash" as const, danger: true }],
   };
 }
 
@@ -579,6 +583,11 @@ export const mockBranding: BrandingPort = {
       return rebrandings.map(entradaReb);
     },
     async run(entryId, actionId) {
+      if (actionId === "eliminar") {
+        const i = rebrandings.findIndex((x) => x.r.id === entryId);
+        if (i >= 0) rebrandings.splice(i, 1);
+        return;
+      }
       if (actionId !== "descargar-kit") throw new Error("Esa acción no existe. Recarga el historial.");
       const d = descargaReb(leerReb(entryId), "kit");
       const a = document.createElement("a");
@@ -634,6 +643,11 @@ export const mockBranding: BrandingPort = {
     },
     async run(entryId, actionId) {
       await delay(200);
+      if (actionId === "eliminar") {
+        const i = marcas.findIndex((x) => x.marca.id === entryId);
+        if (i >= 0) marcas.splice(i, 1);
+        return;
+      }
       const m = leer(entryId);
       if (actionId === "descargar-kit") bajar(descarga(m, "kit"));
       else if (actionId === "descargar-logo") bajar(descarga(m, "logo"));

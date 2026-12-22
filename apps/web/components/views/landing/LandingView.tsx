@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Check, Download } from "lucide-react";
 import { Button, Card, EmptyState, Skeleton, StatusLine } from "@/components/ds";
 import { HistoryDrawer } from "@/components/tool/HistoryDrawer";
-import { HistoryButton, ToolHeader, ToolLayout } from "@/components/tool/ToolLayout";
+import { HistoryButton, RehacerButton, ToolHeader, ToolLayout } from "@/components/tool/ToolLayout";
 import { useFicha, useHub, usePorts } from "@/lib/client/HubProvider";
 import { useAction, useAsync, usePoll } from "@/lib/client/hooks";
 import type { LandingBloqueo, LandingDatos, LandingSeccion, LandingSeccionId, LandingSesion, LandingSistemaVisual } from "@/lib/client/ports";
@@ -374,6 +374,16 @@ export function LandingView() {
     setDraft((d) => (d ? { ...d, fotosPrueba: [...d.fotosPrueba, ...urls] } : d));
   });
 
+  const rehacerLanding = async () => {
+    if (!s) return;
+    await port.history.run(s.id, "eliminar");
+    setVista(null);
+    setSistemaAbierto(null);
+    setModo({ kind: "nueva" });
+    sesion.setData(null);
+    bump();
+  };
+
   const estados = useMemo(() => Object.fromEntries((s?.secciones ?? []).map((x) => [x.id, x.estado])), [s]);
   const aprobadas = s?.secciones.filter((x) => x.estado === "aprobada") ?? [];
   const sistema = s?.analisis.estado === "listo" ? s.analisis.sistema : null;
@@ -526,6 +536,7 @@ export function LandingView() {
         subtitle={<span className="tnum">{subtitulo(s)}</span>}
         actions={
           <>
+            {s && <RehacerButton onConfirm={rehacerLanding} title="¿Borrar esta landing y empezar de cero?" />}
             <HistoryButton count={historial.data} expanded={histOpen} onClick={() => setHistOpen(true)} />
             {s && aprobadas.length > 0 && (
               <Button

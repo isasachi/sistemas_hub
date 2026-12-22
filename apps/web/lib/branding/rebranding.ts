@@ -15,7 +15,7 @@ import { CATALOGO_MARCA, COSTO_REBRANDING } from './catalogo-marca'
 import { CANTIDAD_MAX, COMPONENTE_MAX, COMPOSICION_MAX, errorComposicion, filaComposicion, normalizarComposicion } from './composicion'
 import { arrancar, BrandingError, enCurso, exigirCreditos, vencido, type Ctx } from './marcas'
 import {
-  crearRebrandingRow, creditosDe, getRebrandingRow, listarRebrandingRows, updateMarca, type ClaveRebranding, type RebrandingRow,
+  borrarRebrandingRow, crearRebrandingRow, creditosDe, getRebrandingRow, listarRebrandingRows, updateMarca, type ClaveRebranding, type RebrandingRow,
 } from './marcas-db'
 import { isFlagged } from './moderation'
 import { esSubidaDe } from './subidas'
@@ -223,5 +223,11 @@ export async function archivoDeRebranding(userId: string, id: string, que: QueRe
   if (p.estado !== 'listo' || !p.imagenUrl) throw new BrandingError('Esa pieza todavía no está lista. Espera a que termine de generarse.', 409)
   const { buffer, mimeType } = await fetchAsBuffer(p.imagenUrl)
   return { data: buffer, mimeType, nombre: `${slug}-${que}.png` }
+}
+
+export async function borrarRebranding(userId: string, id: string): Promise<void> {
+  if (!(await borrarRebrandingRow(id, userId))) {
+    throw new BrandingError('No encontramos ese rebranding. Recarga el historial.', 404)
+  }
 }
 

@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Globe } from "lucide-react";
 import { validarUrlPublicaBasica } from "@ph/shared";
 import { Button, ChipGroup, EmptyState, Field, Input, Meter, Panel, Skeleton, StatusLine } from "@/components/ds";
-import { FichaCard, GenerateBar, HistoryButton, ToolHeader, ToolLayout } from "@/components/tool/ToolLayout";
+import { FichaCard, GenerateBar, HistoryButton, RehacerButton, ToolHeader, ToolLayout } from "@/components/tool/ToolLayout";
 import { HistoryDrawer } from "@/components/tool/HistoryDrawer";
 import { useFicha, useHub } from "@/lib/client/HubProvider";
 import { useAction, useAsync, usePoll } from "@/lib/client/hooks";
@@ -197,6 +197,17 @@ export function ClonadorView() {
     aplicar(await port.regenerarAsset(visible.id, assetId, instruccion));
     bump();
   });
+
+  const rehacerClonacion = async () => {
+    if (!visible) return;
+    await port.history.run(visible.id, "eliminar");
+    ticket.current++;
+    setSesion(null);
+    setSel({ fichaId: visible.fichaId, id: null });
+    setUrlInput("");
+    bump();
+    void historial.reload();
+  };
 
   const bloqueoFicha = motivoPorFicha("clonador-product-page", ficha);
   const urlValida = urlInput.trim().length > 0;
@@ -404,7 +415,10 @@ export function ClonadorView() {
         title={TITULO}
         subtitle={subtitulo(visible)}
         actions={
-          <HistoryButton count={historial.data?.length} onClick={() => setHistoryOpen(true)} expanded={historyOpen} />
+          <>
+            {visible && <RehacerButton onConfirm={rehacerClonacion} title="¿Borrar esta clonación y empezar de cero?" />}
+            <HistoryButton count={historial.data?.length} onClick={() => setHistoryOpen(true)} expanded={historyOpen} />
+          </>
         }
       />
       {cuerpo}

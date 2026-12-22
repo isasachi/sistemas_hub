@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Upload } from "lucide-react";
 import { Button, Card, ChipGroup, EmptyState, Field, Input, Meter, Panel, Segmented, Skeleton, StatusLine } from "@/components/ds";
-import { FichaCard, GenerateBar, HistoryButton, PanelSection, ToolHeader, ToolLayout } from "@/components/tool/ToolLayout";
+import { FichaCard, GenerateBar, HistoryButton, PanelSection, RehacerButton, ToolHeader, ToolLayout } from "@/components/tool/ToolLayout";
 import { HistoryDrawer } from "@/components/tool/HistoryDrawer";
 import { useFicha, useHub } from "@/lib/client/HubProvider";
 import { useAction, useAsync, usePoll } from "@/lib/client/hooks";
@@ -243,6 +243,18 @@ export function VideoView() {
     aplicar(await port.guardarMontaje(visible.id, m));
     return true;
   });
+
+  const rehacerVideo = async () => {
+    if (!visible) return;
+    await port.history.run(visible.id, "eliminar");
+    ticket.current++;
+    setSesion(null);
+    setSel({ fichaId: visible.fichaId, id: null });
+    setEntrada(vacia());
+    setAviso(null);
+    bump();
+    void historial.reload();
+  };
 
   const reintentarUno = async (n: number) => {
     setReintentandoN(n);
@@ -569,7 +581,10 @@ export function VideoView() {
         title={TITULO}
         subtitle={subtitulo(visible)}
         actions={
-          <HistoryButton count={historial.data?.length} onClick={() => setHistoryOpen(true)} expanded={historyOpen} />
+          <>
+            {visible && <RehacerButton onConfirm={rehacerVideo} title="¿Borrar este video y empezar de cero?" />}
+            <HistoryButton count={historial.data?.length} onClick={() => setHistoryOpen(true)} expanded={historyOpen} />
+          </>
         }
       />
       {cuerpo}

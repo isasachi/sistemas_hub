@@ -1,9 +1,9 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { History } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { History, RotateCcw } from "lucide-react";
 import { fotoDelProducto, fotoPropia } from "@ph/shared";
-import { Button, Card, SectionLabel, Spinner, StatusLine } from "@/components/ds";
+import { Button, Card, Dialog, SectionLabel, Spinner, StatusLine } from "@/components/ds";
 import { useHub } from "@/lib/client/HubProvider";
 import { requisitosDe } from "@/lib/client/requisitos";
 import type { ToolSlug } from "@/lib/client/types";
@@ -95,6 +95,75 @@ export function HistoryButton({
     >
       {label}
     </Button>
+  );
+}
+
+/** Botón "Rehacer" con diálogo de confirmación para borrar la sesión actual y empezar de cero. */
+export function RehacerButton({
+  onConfirm,
+  disabled,
+  title = "¿Borrar y empezar de cero?",
+  description = "Se eliminará esta sesión del historial y volverás al estado inicial. Los créditos usados no se devuelven.",
+  confirmLabel = "Borrar y empezar de cero",
+}: {
+  onConfirm: () => Promise<void> | void;
+  disabled?: boolean;
+  title?: string;
+  description?: string;
+  confirmLabel?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const confirmar = async () => {
+    setPending(true);
+    setError(null);
+    try {
+      await onConfirm();
+      setOpen(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No pudimos borrar esta sesión. Vuelve a intentarlo.");
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="lg"
+        disabled={disabled}
+        icon={<RotateCcw className="h-4 w-4" aria-hidden />}
+        onClick={() => {
+          setError(null);
+          setOpen(true);
+        }}
+      >
+        Rehacer
+      </Button>
+      <Dialog
+        open={open}
+        onClose={() => {
+          if (!pending) setOpen(false);
+        }}
+        title={title}
+        description={description}
+        footer={
+          <>
+            <Button variant="ghost" disabled={pending} onClick={() => setOpen(false)}>
+              Cancelar
+            </Button>
+            <Button variant="secondary" className="text-danger" loading={pending} onClick={() => void confirmar()}>
+              {confirmLabel}
+            </Button>
+          </>
+        }
+      >
+        {error ? <StatusLine tone="danger" size="small">{error}</StatusLine> : <span className="sr-only">Confirma para borrar y empezar de cero.</span>}
+      </Dialog>
+    </>
   );
 }
 
