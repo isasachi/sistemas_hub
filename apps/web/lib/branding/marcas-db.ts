@@ -4,6 +4,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { ComponenteRebranding, EtapaMarca, PiezaMarca } from '@/lib/client/ports/branding'
 import type { BrandSystem } from './brand-system'
+import type { ReferenciaVisual } from './referencias-ficha'
 
 let _db: SupabaseClient | null = null
 function getDb(): SupabaseClient {
@@ -51,6 +52,8 @@ export interface MarcaRow {
   logo_elegido: string | null
   piezas: Partial<Record<ClavePieza, PiezaMarca>>
   en_curso: EnCursoGuardado | null
+  /** Caché del análisis de referencias visuales de la ficha (en rebranding guarda `{ marcaActual, composicion }`). */
+  image_analysis?: ReferenciaVisual | null
   /** La IDENTIDAD (el board), por la convención de columnas legadas. */
   mockup_url: string | null
   logo_url: string | null
@@ -58,7 +61,7 @@ export interface MarcaRow {
   container_url: string | null
 }
 
-const COLS = 'id,user_id,created_at,actualizada_en,ficha_id,brand_name,vibras,estilos,concepto,brand_system,direccion_error,logos,logo_elegido,piezas,en_curso,mockup_url,logo_url,label_url,container_url'
+const COLS = 'id,user_id,created_at,actualizada_en,ficha_id,brand_name,vibras,estilos,concepto,brand_system,direccion_error,logos,logo_elegido,piezas,en_curso,image_analysis,mockup_url,logo_url,label_url,container_url'
 
 export async function crearMarcaRow(row: Pick<MarcaRow, 'user_id' | 'ficha_id' | 'brand_name' | 'vibras' | 'estilos' | 'en_curso'> & { target_audience: string | null; product_type: string | null }): Promise<MarcaRow> {
   const { data, error } = await getDb()

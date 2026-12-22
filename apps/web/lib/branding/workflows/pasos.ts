@@ -12,6 +12,7 @@ import { FatalError } from 'workflow'
 import { conFotoDeMarca } from '@ph/shared'
 import { imagen, type ImagenEntrada } from '@/lib/ai-sdk'
 import type { CreditOwner } from '@/lib/credits'
+import type { Ficha } from '@/lib/client/types'
 import type { PiezaMarca } from '@/lib/client/ports/branding'
 import { getFichaRow, patchFichaRow, toFicha } from '@/lib/fichas/db'
 import { checkGenQuota, recordGenQuota } from '@/lib/gen-quota'
@@ -23,6 +24,7 @@ import { getMarcaInterna, getRebrandingInterno, logoAvance, piezaAvance, updateM
 import { promptRebranding } from '../prompts-rebranding'
 import { referenciaDe, type FotoMockup } from '../marcas'
 import { promptEtiqueta, promptIdentidad, promptLogo, promptMockup } from '../prompts-marca'
+import { analizarReferenciasFicha, fotosReferenciaDeFicha, referenciaVigente, type ReferenciaVisual } from '../referencias-ficha'
 
 const MAX_FOTO = 10 * 1024 * 1024
 
@@ -43,6 +45,34 @@ const bajar = async (url: string) => {
   return { data: Buffer.from(b.data, 'base64'), mediaType: b.mimeType }
 }
 
+const bajarSeguro = async (url: string): Promise<ImagenEntrada | null> => {
+  try {
+    return await bajar(url)
+  } catch (e) {
+    console.warn(`[branding] no se pudo bajar referencia ${url}`, e)
+    return null
+  }
+}
+
+/**
+ * Reutiliza el análisis cacheado en `image_analysis` si las fotos de la ficha no cambiaron; si no,
+ * analiza las fotos de referencia (excluyendo `branding`) y guarda el resultado.
+ */
+async function asegurarReferencias(row: MarcaRow, ficha: Ficha): Promise<ReferenciaVisual | null> {
+  const vigente = referenciaVigente(row.image_analysis, ficha.fotos)
+  if (vigente) return vigente
+  const candidatas = fotosReferenciaDeFicha(ficha.fotos)
+  if (!candidatas.length) return null
+  const resultados = await Promise.allSettled(
+    candidatas.map(async (f) => ({ url: f.url, ...(await bajar(f.url)) })),
+  )
+  const descargadas = resultados.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
+  if (!descargadas.length) return null
+  const ref = await analizarReferenciasFicha(descargadas, ficha.nombre)
+  await updateMarca(row.id, { image_analysis: ref })
+  return ref
+}
+
 /** El mensaje del tope (sin créditos, límite de rehechas) para el usuario. */
 async function motivoBloqueo(blocked: Response, porDefecto: string): Promise<string> {
   const body = (await blocked.json().catch(() => ({}))) as { error?: string }
@@ -55,7 +85,16 @@ const brief = (row: MarcaRow) => ({ nombre: row.brand_name ?? '', vibras: row.vi
 
 const FALLO_DIRECCION = 'No salió la dirección de marca y no se cobró. Vuelve a proponerla.'
 
-/** El board de identidad: el prompt maestro de siempre con la ficha y el panel. Nunca tira. */
+/** Analiza y cachea las referencias visuales de la ficha. Texto barato: se reintenta si falla. */
+export async function analizarReferencias(marcaId: string): Promise<void> {
+  'use step'
+  const row = await cargar(marcaId)
+  const ficha = await fichaDe(row)
+  const ref = await asegurarReferencias(row, ficha)
+  if (ref) console.log(`[branding] marca ${marcaId}: referencias analizadas (brandingEnProducto=${ref.brandingEnProducto})`)
+}
+
+/** El board de identidad: el prompt maestro de siempre con la ficha, sus referencias y el panel. Nunca tira. */
 export async function generarIdentidad(marcaId: string, owner: CreditOwner | null): Promise<'listo' | 'error'> {
   'use step'
   try {
@@ -67,8 +106,31 @@ export async function generarIdentidad(marcaId: string, owner: CreditOwner | nul
       return 'error'
     }
     const ficha = await fichaDe(row)
+    const ref = await asegurarReferencias(row, ficha).catch((e) => {
+      console.warn(`[branding] marca ${marcaId}: análisis de referencias falló en identidad`, e)
+      return null
+    })
+    const imagenes: ImagenEntrada[] = []
+    let refUsada: ReferenciaVisual | null = null
+    if (ref) {
+      const marcaImg = await bajarSeguro(ref.fotoMarcaUrl)
+      if (marcaImg) {
+        imagenes.push(marcaImg)
+        if (ref.fotoProductoUrl && ref.fotoProductoUrl !== ref.fotoMarcaUrl) {
+          const prodImg = await bajarSeguro(ref.fotoProductoUrl)
+          if (prodImg) {
+            imagenes.push(prodImg)
+            refUsada = ref
+          } else {
+            refUsada = { ...ref, fotoProductoUrl: ref.fotoMarcaUrl }
+          }
+        } else {
+          refUsada = { ...ref, fotoProductoUrl: ref.fotoMarcaUrl }
+        }
+      }
+    }
     const out = await imagen({
-      name: 'branding_identidad', imagenes: [], texto: promptIdentidad(ficha, brief(row)),
+      name: 'branding_identidad', imagenes, texto: promptIdentidad(ficha, brief(row), refUsada),
       aspectRatio: aspectFor('identidad') as `${number}:${number}`, respaldo: RESPALDO_POR_ETAPA.identidad,
     })
     const url = await uploadToStorage(marcaId, out.data, out.mediaType, 'identidad')
@@ -120,8 +182,23 @@ export async function generarLogo(marcaId: string, logo: { id: string; opcion: n
       await logoAvance(marcaId, null)
       return 'error'
     }
+    const ficha = await fichaDe(row)
+    const ref = await asegurarReferencias(row, ficha).catch((e) => {
+      console.warn(`[branding] marca ${marcaId}: análisis de referencias falló en logo`, e)
+      return null
+    })
+    const imagenes: ImagenEntrada[] = [await bajar(row.mockup_url)]
+    let refLogoUsada: ReferenciaVisual | null = null
+    if (ref?.tieneLogoReferencia && ref.fotoMarcaUrl) {
+      const refImg = await bajarSeguro(ref.fotoMarcaUrl)
+      if (refImg) {
+        imagenes.push(refImg)
+        refLogoUsada = ref
+      }
+    }
     const out = await imagen({
-      name: 'branding_logo', imagenes: [await bajar(row.mockup_url)], texto: promptLogo(row.brand_name ?? '', logo.opcion),
+      name: 'branding_logo', imagenes,
+      texto: promptLogo(row.brand_name ?? '', logo.opcion, { brief: brief(row), ref: refLogoUsada }),
       aspectRatio: '1:1', respaldo: RESPALDO_POR_ETAPA.logo,
     })
     const url = await uploadToStorage(marcaId, out.data, out.mediaType, `logo-${logo.id}`)
@@ -164,17 +241,63 @@ export async function generarPieza(
       await piezaAvance(marcaId, clave, { ...base, estado: 'error', error: await motivoBloqueo(q.blocked, FALLO_PIEZA) }, true)
       return 'error'
     }
-    const imagenes: ImagenEntrada[] = [await bajar(row.mockup_url), await bajar(logo.url)]
-    if (clave === 'mockup' && foto) {
-      const f = await bajar(foto.url)
-      // La foto de la tienda es una infografía del anunciante y el envase puede venir en cualquier
-      // escena: se recorta el objeto para que el modelo tome su forma y no el fondo, los sellos ni la
-      // etiqueta (mismo criterio que anuncios, `recorte.ts`). Si no hay caja, va la foto entera.
-      const recorte = foto.origen !== 'subida' ? await recortarProducto(f.data, f.mediaType) : null
-      imagenes.push(recorte ? { data: recorte, mediaType: 'image/png' } : f)
+    const ficha = await fichaDe(row)
+    const ref = await asegurarReferencias(row, ficha).catch((e) => {
+      console.warn(`[branding] marca ${marcaId}: análisis de referencias falló en ${clave}`, e)
+      return null
+    })
+    const boardImg = await bajar(row.mockup_url)
+    const briefActual = brief(row)
+    let imagenes: ImagenEntrada[]
+    let texto: string
+
+    if (clave === 'etiqueta') {
+      const logoImg = await bajar(logo.url)
+      imagenes = [boardImg, logoImg]
+      if (ref?.fotoMarcaUrl) {
+        const refImg = await bajarSeguro(ref.fotoMarcaUrl)
+        if (refImg) imagenes.push(refImg)
+      }
+      texto = promptEtiqueta(row.brand_name ?? '', {
+        brief: briefActual,
+        ref,
+        conImagenReferencia: imagenes.length === 3,
+      })
+    } else {
+      // Para el mockup preferimos: (1) envase subido en Branding, (2) foto subida en la ficha,
+      // (3) foto de producto limpia elegida por el análisis (evita banners/collages), (4) foto recibida.
+      const fotoLimpia = ref?.fotoProductoUrl
+        ? ficha.fotos.find((f) => f.url === ref.fotoProductoUrl && f.origen !== 'branding')
+        : undefined
+      const fotoMockup: FotoMockup | null =
+        foto?.origen === 'envase' || foto?.origen === 'subida'
+          ? foto
+          : fotoLimpia
+            ? { url: fotoLimpia.url, origen: fotoLimpia.origen === 'tienda' ? 'tienda' : 'subida' }
+            : foto
+      let fotoProcesada: ImagenEntrada | null = null
+      if (fotoMockup) {
+        const f = await bajar(fotoMockup.url)
+        // La foto de la tienda es una infografía del anunciante y el envase puede venir en cualquier
+        // escena: se recorta el objeto para que el modelo tome su forma y no el fondo, los sellos ni la
+        // etiqueta (mismo criterio que anuncios, `recorte.ts`). Si no hay caja, va la foto entera.
+        const recorte = fotoMockup.origen !== 'subida' ? await recortarProducto(f.data, f.mediaType) : null
+        fotoProcesada = recorte ? { data: recorte, mediaType: 'image/png' } : f
+      }
+      const forma = fotoProcesada && fotoMockup ? (fotoMockup.origen === 'envase' ? 'envase' : 'producto') : null
+      if (forma === 'producto' && ref?.brandingEnProducto === 'ninguno') {
+        // Sin branding en el cuerpo físico: NO adjuntamos el logo para no tentar al modelo a estamparlo.
+        imagenes = [boardImg, fotoProcesada!]
+      } else {
+        const logoImg = await bajar(logo.url)
+        imagenes = fotoProcesada ? [boardImg, logoImg, fotoProcesada] : [boardImg, logoImg]
+      }
+      texto = promptMockup(row.brand_name ?? '', forma, {
+        brief: briefActual,
+        ref,
+        brandSystem: row.brand_system,
+      })
     }
-    const forma = imagenes.length === 3 && foto ? (foto.origen === 'envase' ? 'envase' : 'producto') : null
-    const texto = clave === 'etiqueta' ? promptEtiqueta(row.brand_name ?? '') : promptMockup(row.brand_name ?? '', forma)
     const out = await imagen({
       name: `branding_${clave}`, imagenes, texto,
       aspectRatio: aspectFor(clave) as `${number}:${number}`, respaldo: RESPALDO_POR_ETAPA[clave],

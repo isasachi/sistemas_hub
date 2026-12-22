@@ -7,11 +7,16 @@
 // es durable y la vista no lo espera.
 import type { CreditOwner } from '@/lib/credits'
 import type { FotoMockup } from '../marcas'
-import { fallarDireccion, fijarFotoDeFicha, generarIdentidad, generarLogo, generarPieza, generarPiezaRebranding, leerDireccion, terminar } from './pasos'
+import { analizarReferencias, fallarDireccion, fijarFotoDeFicha, generarIdentidad, generarLogo, generarPieza, generarPiezaRebranding, leerDireccion, terminar } from './pasos'
 
-/** Board de identidad → su lectura (paleta, tipografía, concepto). */
+/** Referencias visuales de la ficha → board de identidad → su lectura (paleta, tipografía, concepto). */
 export async function direccionWorkflow(marcaId: string, owner: CreditOwner | null) {
   'use workflow'
+  try {
+    await analizarReferencias(marcaId)
+  } catch {
+    // generarIdentidad reintenta analizar si no quedó cacheado y sigue sin bloquear si falla.
+  }
   const r = await generarIdentidad(marcaId, owner)
   if (r === 'listo') {
     try {

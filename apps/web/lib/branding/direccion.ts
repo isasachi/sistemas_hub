@@ -8,6 +8,7 @@ import { BRANDING_SYSTEM_PROMPT, SYSTEM_PROMPT } from '@/lib/gemini'
 import type { BriefMarca } from '@/lib/client/ports/branding'
 import { BRAND_FONTS, BrandSystemExtractSchema, PROMPT_BRAND_SYSTEM, type BrandSystem } from './brand-system'
 import { feelWords } from './brief'
+import { ESTILOS } from './catalogo-marca'
 
 type Imagen = { data: Buffer; mediaType: string }
 
@@ -49,6 +50,10 @@ export function verificarConcepto(c: string, producto: string): string | null {
  * va a ver) y del brief. Sin ejemplo en el prompt: un ejemplo con forma de respuesta vuelve copiado.
  */
 export async function escribirConcepto(board: Imagen, b: BriefMarca, producto: string): Promise<string> {
+  const caracter = [
+    feelWords(b.vibras),
+    ...b.estilos.map((e) => ESTILOS.find((x) => x.value === e)?.prompt ?? e),
+  ].filter(Boolean).join(', ')
   const { output } = await structured({
     name: 'branding_concepto',
     schema: ConceptoOut,
@@ -59,7 +64,7 @@ export async function escribirConcepto(board: Imagen, b: BriefMarca, producto: s
         type: 'text',
         text: [
           `La imagen es el board de identidad de la marca "${b.nombre}" para este producto: ${producto}.`,
-          b.vibras.length ? `Carácter pedido: ${feelWords(b.vibras)}.` : '',
+          caracter ? `Carácter pedido: ${caracter}.` : '',
           'concepto: el concepto de la marca en DOS frases cortas, en español del Perú.',
           'La primera, de dos a cuatro palabras, nombra la idea central. La segunda dice cómo se siente la marca',
           'para quien la compra. Sin el nombre de la marca, sin el nombre del producto, sin promesas médicas y',
